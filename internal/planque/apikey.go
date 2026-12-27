@@ -1086,18 +1086,21 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 	if why := pickedRefusal(g, args); why != "" {
 		return OpNotSent, refusal(CodeNotPicked, "Refused by planque: "+why+". Nothing was sent.")
 	}
-	if code, why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
+	if code, argument, why := s.checkOneOf(ctx, g, snap, tool, key, args); why != "" {
+		endingOf(ctx).refusedArgs(checkValues, argument)
 		return OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent.")
 	}
 	// A tool marked as making drafts only (draft_fixed.go) sends only the
 	// fields its description lists, with its draft field at draft, under the
 	// description it was marked from.
-	if why := draftCallRefused(tool, snap.Operations[i], snap.DigestOf(snap.Operations[i]), args); why != "" {
+	if argument, why := draftCallRefused(tool, snap.Operations[i], snap.DigestOf(snap.Operations[i]), args); why != "" {
+		endingOf(ctx).refusedArgs(checkDraft, argument)
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent.")
 	}
 	// A message fixed whole, on a connection approved before setup refused it.
 	if !snap.Operations[i].ReadOnly && tool.fixedWhole(snap.Operations[i].InputSchema) {
 		s.wordsFixed(ctx, g.ID, tool.Name)
+		endingOf(ctx).refusedArgs(checkWords, "")
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent.")
 	}
 	method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, args)
@@ -1106,6 +1109,7 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		if errors.Is(err, openapi.ErrServer) {
 			code = CodeDefinitionInvalid // the grant's server, never the call's arguments
 		}
+		endingOf(ctx).refusedArgs(checkAppsOwn, argumentOf(err))
 		return OpNotSent, refusal(code, "Refused by planque: "+err.Error()+". Nothing was sent.")
 	}
 	host := hostOf(g.Request.API.Base)
@@ -1218,7 +1222,7 @@ func answerText(a rest.Answer) string {
 // that can't be made, fails, or answers anything but a 2xx JSON object is
 // values_unchecked: the value may be right, and planque never sends one it
 // couldn't check.
-func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapshot, tool GrantedTool, key string, args map[string]any) (string, string) {
+func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapshot, tool GrantedTool, key string, args map[string]any) (code, argument, why string) {
 	for _, name := range slices.Sorted(maps.Keys(tool.Arguments)) {
 		a := tool.Arguments[name]
 		if a.OneOf == nil {
@@ -1231,23 +1235,23 @@ func (s *Server) checkOneOf(ctx context.Context, g *Grant, snap *openapi.Snapsho
 		}
 		i := slices.IndexFunc(snap.Operations, func(o openapi.Operation) bool { return o.Name == a.OneOf.Tool })
 		if i < 0 || !snap.Operations[i].ReadOnly {
-			return CodeValuesUnchecked, "argument " + name + " can't be checked: the API description has no read " + a.OneOf.Tool
+			return CodeValuesUnchecked, name, "argument " + name + " can't be checked: the API description has no read " + a.OneOf.Tool
 		}
 		method, target, body, err := snap.Operations[i].Request(g.Request.API.Base, nil)
 		if err != nil || hostOf(target) != hostOf(g.Request.API.Base) {
-			return CodeValuesUnchecked, "argument " + name + " can't be checked against " + a.OneOf.Tool
+			return CodeValuesUnchecked, name, "argument " + name + " can't be checked against " + a.OneOf.Tool
 		}
 		ans, err := s.REST.CallAs(ctx, method, target, snap.Operations[i].ContentType(), body, g.Request.API.Auth, key, g.Request.API.VersionPin)
 		var read any
 		if err != nil || ans.Status < 200 || ans.Status >= 300 || ans.Cut || json.Unmarshal(ans.Body, &read) != nil {
-			return CodeValuesUnchecked, "argument " + name + " can't be checked: " + a.OneOf.Tool + " couldn't be read"
+			return CodeValuesUnchecked, name, "argument " + name + " can't be checked: " + a.OneOf.Tool + " couldn't be read"
 		}
 		want, _ := pathParts(a.OneOf.Path)
 		if !slices.ContainsFunc(valuesAt(read, want), func(x string) bool { return sameValue(v[0], x) }) {
-			return CodeArgumentsRefused, "argument " + name + " isn't one the account's " + a.OneOf.Tool + " lists"
+			return CodeArgumentsRefused, name, "argument " + name + " isn't one the account's " + a.OneOf.Tool + " lists"
 		}
 	}
-	return "", ""
+	return "", "", ""
 }
 
 // keyRefusal is a description's refusal of the request's key, with planque's

@@ -1023,6 +1023,15 @@ func list(v any) []any {
 // ErrArguments is a call whose arguments don't fill its operation.
 var ErrArguments = errors.New("the arguments don't fit the operation")
 
+// argumentError is ErrArguments with the argument it's about, by its name: what's said of it may hold a value.
+type argumentError struct{ name, says string }
+
+func (e *argumentError) Error() string    { return ErrArguments.Error() + ": " + e.says }
+func (e *argumentError) Unwrap() error    { return ErrArguments }
+func (e *argumentError) Argument() string { return e.name }
+
+func argumentErr(name, says string) error { return &argumentError{name, says} }
+
 // ErrServer is a grant whose server isn't a URL to call: its definition,
 // never the call's arguments.
 var ErrServer = errors.New("the grant's server isn't a URL")
@@ -1046,7 +1055,7 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 		delete(rest, p.Name)
 		if !ok || v == nil {
 			if p.Required {
-				return "", "", nil, fmt.Errorf("%w: %s is required", ErrArguments, p.Name)
+				return "", "", nil, argumentErr(p.Name, p.Name+" is required")
 			}
 			continue
 		}
@@ -1054,12 +1063,12 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 		case "path":
 			s, ok := scalar(v)
 			if !ok {
-				return "", "", nil, fmt.Errorf("%w: %s must be a string or a number", ErrArguments, p.Name)
+				return "", "", nil, argumentErr(p.Name, p.Name+" must be a string or a number")
 			}
 			// "." and ".." aren't escaped, and a server that normalizes the
 			// path would answer another operation than the one approved.
 			if s == "" || s == "." || s == ".." {
-				return "", "", nil, fmt.Errorf("%w: %s can't be empty, . or ..", ErrArguments, p.Name)
+				return "", "", nil, argumentErr(p.Name, p.Name+" can't be empty, . or ..")
 			}
 			path = strings.ReplaceAll(path, "{"+p.Name+"}", url.PathEscape(s))
 		case "query":
@@ -1082,7 +1091,7 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 			// In a form a[b] is the field b of a: a caller's own name with a bracket would set a field inside another
 			// argument, one nobody was shown. Only a name the description lists may have one.
 			if strings.ContainsAny(k, "[]") && !op.lists(k) {
-				return "", "", nil, fmt.Errorf("%w: %s isn't one of its arguments: a field inside another goes in that argument, as an object", ErrArguments, k)
+				return "", "", nil, argumentErr(k, k+" isn't one of its arguments: a field inside another goes in that argument, as an object")
 			}
 			if err := writeField(form, k, rest[k], slices.Contains(op.Nested, k)); err != nil {
 				return "", "", nil, err
@@ -1097,11 +1106,11 @@ func (op Operation) Request(base string, args map[string]any) (method, target st
 			delete(rest, "body")
 		}
 		if len(rest) > 0 {
-			return "", "", nil, fmt.Errorf("%w: %s isn't one of its arguments", ErrArguments, firstKey(rest))
+			return "", "", nil, argumentErr(firstKey(rest), firstKey(rest)+" isn't one of its arguments")
 		}
 	default:
 		if len(rest) > 0 {
-			return "", "", nil, fmt.Errorf("%w: %s isn't one of its arguments", ErrArguments, firstKey(rest))
+			return "", "", nil, argumentErr(firstKey(rest), firstKey(rest)+" isn't one of its arguments")
 		}
 	}
 	if err != nil {
@@ -1146,7 +1155,7 @@ func writeField(out url.Values, name string, v any, nested bool) error {
 	}
 	if s, ok := scalar(v); ok {
 		if out.Has(name) {
-			return fmt.Errorf("%w: %s is given twice", ErrArguments, name)
+			return argumentErr(name, name+" is given twice")
 		}
 		out.Set(name, s)
 		return nil
@@ -1156,7 +1165,7 @@ func writeField(out url.Values, name string, v any, nested bool) error {
 		case map[string]any:
 			for _, k := range sortedKeys(t) {
 				if k == "" || strings.ContainsAny(k, "[]") {
-					return fmt.Errorf("%w: a field of %s can't be named %q: a form writes its fields' names between brackets", ErrArguments, name, k)
+					return argumentErr(name, fmt.Sprintf("a field of %s can't be named %q: a form writes its fields' names between brackets", name, k))
 				}
 				if err := writeField(out, name+"["+k+"]", t[k], true); err != nil {
 					return err
@@ -1174,12 +1183,12 @@ func writeField(out url.Values, name string, v any, nested bool) error {
 	}
 	l, ok := v.([]any)
 	if !ok {
-		return fmt.Errorf("%w: %s must be a string, a number or a list of them: the API's description doesn't say how its nested fields are written", ErrArguments, name)
+		return argumentErr(name, name+" must be a string, a number or a list of them: the API's description doesn't say how its nested fields are written")
 	}
 	for _, e := range l {
 		s, ok := scalar(e)
 		if !ok {
-			return fmt.Errorf("%w: %s must hold strings or numbers: the API's description doesn't say how its nested fields are written", ErrArguments, name)
+			return argumentErr(name, name+" must hold strings or numbers: the API's description doesn't say how its nested fields are written")
 		}
 		out.Add(name, s)
 	}
@@ -1194,7 +1203,7 @@ func (op Operation) Takes(name string, v any) error {
 			continue
 		}
 		if _, ok := scalar(v); p.In == "path" && !ok && v != nil {
-			return fmt.Errorf("%w: %s must be a string or a number", ErrArguments, name)
+			return argumentErr(name, name+" must be a string or a number")
 		} else if p.In == "path" {
 			return nil
 		}

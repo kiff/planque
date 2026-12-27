@@ -42,6 +42,8 @@ type ending struct {
 	withheld    bool                 // the app answered and planque couldn't pass it on
 	refused     *contract.AppRefused // what planque saw of the app's own refusal, for KIFF
 	busy        string               // why it was answered browser_busy, never said in the answer
+	check       string               // which check refused its arguments, never said in the answer
+	argument    string               // the one it's about, by its name alone
 	out         wayOut               // whose words the answer holds, once the tool is known
 }
 
@@ -136,6 +138,12 @@ func (s *Server) noteCall(ctx context.Context, g *Grant, e *ending, res any, too
 	}
 	if code == browser.CodeBrowserBusy && e.busy != "" {
 		line = append(line, slog.String("busy", e.busy))
+	}
+	if code == CodeArgumentsRefused && e.check != "" {
+		line = append(line, slog.String("check", e.check))
+		if e.argument != "" {
+			line = append(line, slog.String("argument", e.argument))
+		}
 	}
 	if end == endByApp && e.status != 0 {
 		line = append(line, slog.Int("status", e.status))

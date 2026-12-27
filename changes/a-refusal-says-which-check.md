@@ -1,0 +1,1 @@
+- **A call refused for its arguments says in planque's log which check refused it, and which argument.** One code (`arguments_refused`) covers ten checks, so an approved mail that was refused couldn't be told from a wrong value. The line `call ended` has `check`, and `argument` where one is at fault: its name, and never its value. The answer to the agent is as it was.
