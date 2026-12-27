@@ -86,7 +86,7 @@ jobs:
         run: bash tools/image-changed_test.sh
       - name: Which changed parts fail the deploy job, and which are a warning (tools/parts-left.sh)
         run: bash tools/parts-left_test.sh
-      - name: What the deploy says of a worker that changed, and no older worker over a newer one (tools/worker-left.sh, worker-onward.sh)
+      - name: What the deploy says of a worker that changed, and no older or unmerged worker over a newer one (tools/worker-left.sh, worker-onward.sh)
         run: bash tools/worker-left_test.sh && bash tools/worker-onward_test.sh
       - name: A test service is rolled only beside planque's own code, and read back (tools/test-services.sh)
         run: bash tools/test-services_test.sh

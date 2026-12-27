@@ -62,7 +62,9 @@ red only for one that nothing holds for anybody:
 - **The hosted browser's worker** goes to its gate: its image is built, checked and scanned by a run of its own
   (`images.yml`), which stops before the `worker` environment's approval and rolls only after it. The deploy's run
   says so with the commit, as a warning, and ends. A run whose image fails its scan is itself red, and one approved
-  after a newer worker went live changes nothing.
+  after a newer worker went live changes nothing. A commit
+  that isn't on main is refused before anything is built, and again before the
+  roll (`tools/on-main.sh`).
 - **The test shop and the fake vendor** are rolled with planque, their code alone, once the repository variable
   `PLANQUE_TEST_SERVICES` is `on` and the deploy role may read and update the code of those two functions. Until
   then, or when one fails, it's a warning with its deploy.

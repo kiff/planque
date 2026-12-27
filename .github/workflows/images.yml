@@ -28,7 +28,23 @@ on:
 permissions:
   contents: read
 jobs:
+  # Before anything is built, checked or brought to a person's approval: the commit is one that was merged. A run started
+  # by hand can name any commit of this repository.
+  commit:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '43 7 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The commit is on main (tools/on-main.sh)
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+        run: bash tools/on-main.sh "$SHA"
   build:
+    needs: commit
     if: github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on' && github.event.schedule != '43 7 * * *' && inputs.build == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,10 +70,10 @@ jobs:
           echo "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
   scan:
-    needs: build
+    needs: [commit, build]
     # The role reads only (planque-worker-check: main's CI may assume it).
     # A build that was started already skips the job above; one that failed there stops here.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.PLANQUE_WORKER_WEEKLY == 'on' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.build != '')) }}
+    if: ${{ !cancelled() && needs.commit.result == 'success' && github.ref == 'refs/heads/main' && vars.PLANQUE_WORKER_WEEKLY == 'on' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.build != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
@@ -110,7 +126,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_WORKER_ROLL_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
           mask-aws-account-id: true
-      - name: Never an older worker over a newer one
+      - name: A commit on main, and never an older worker over a newer one
         # A run may wait days for its approval, and a newer one may have rolled meanwhile.
         env:
           SHA: ${{ inputs.sha || github.sha }}

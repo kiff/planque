@@ -3,10 +3,11 @@
 # run can wait days for its approval, and a newer one may have been approved first. The live commit again is fine (the
 # weekly rebuild takes Chromium's releases with no code change), and so is a worker that reports none: a roll is how it
 # comes back. A live commit this checkout doesn't have can't be compared, so it's refused.
+# And a commit that isn't on main is refused first (on-main.sh), whatever the live one is.
 set -euo pipefail
 sha=${1:?usage: worker-onward.sh <commit> <live commit>}
 live=${2-}
-[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::'$sha' isn't a commit"; exit 1; }
+bash "$(dirname "${BASH_SOURCE[0]}")/on-main.sh" "$sha"
 if [[ -z "$live" ]]; then echo "the live worker reports no commit: nothing newer to keep"; exit 0; fi
 [[ "$live" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::the live worker reports a commit that isn't one"; exit 1; }
 for c in "$sha" "$live"; do
