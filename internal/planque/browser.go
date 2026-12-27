@@ -1950,8 +1950,13 @@ var browseActStep = `{"type":"object","oneOf":[` +
 	`{"type":"object","required":["back"],"additionalProperties":false,"properties":{"back":{"type":"boolean","enum":[true],"description":"In the owner's Chrome: go back where the tab was"},"submits":` + stepSendsNothing + `}}]}`
 
 // stepForm is a step's form property, on the two kinds that send a form (a
-// click on a control that submits, and Enter): the read's mark, exactly.
-const stepForm = `{"type":"object","required":["method","action"],"additionalProperties":false,"description":"Optional, on a submit: the form the read gives this step's ref, exactly, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}}`
+// click on a control that submits, and Enter): the read's mark, exactly, in
+// each of its shapes (browser.FormMark). KIFF holds a call to this schema
+// before it decides, so a shape that isn't here can't be named by any step.
+const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
+	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
+	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"}}},` +
+	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"}}}]}`
 
 // stepSendsNothing is the submits property of a kind that sends nothing (a
 // select, a check, back): false only, said so the call reads as one that
