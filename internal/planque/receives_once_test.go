@@ -40,8 +40,10 @@ func TestAnAddressGivenOnceIsKnownAtTheNextTaf(t *testing.T) {
 	id := listConnector(t, e, f)
 	g, _ := e.s.loadGrant(ctx, tenant, id)
 	beside := siblingOf(t, e, g, "grt_beside", "The same sign-in's other taf")
-	other := siblingOf(t, e, g, "grt_other", "Another sign-in's taf")
+	const colleagues = "bo@home.example"
+	other := siblingOf(t, e, g, "grt_other", "A colleague's taf, on their own sign-in")
 	other.Connector.Account, other.Request.Connector.Account = "another_account", "another_account"
+	other.SignedInBy, other.ReceivesAt = "bo", colleagues
 	if err := e.s.saveGrant(ctx, other); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestAnAddressGivenOnceIsKnownAtTheNextTaf(t *testing.T) {
 	if st, out = e.do("POST", path+id+"/approve", signs, e.phone, ""); st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("approved: %d %v", st, out)
 	}
-	for at, want := range map[string]string{id: theirMail, beside.ID: theirMail, other.ID: ""} {
+	for at, want := range map[string]string{id: theirMail, beside.ID: theirMail, other.ID: colleagues} {
 		if got := receivesAt(t, e, at); got != want {
 			t.Errorf("%s receives at %q, want %q", at, got, want)
 		}
@@ -95,6 +97,9 @@ func TestAnAddressGivenOnceIsKnownAtTheNextTaf(t *testing.T) {
 		if got := receivesAt(t, e, at); got != "" {
 			t.Errorf("%s still receives at %q", at, got)
 		}
+	}
+	if got := receivesAt(t, e, other.ID); got != colleagues {
+		t.Errorf("a colleague's sign-in receives at %q, want %q as before", got, colleagues)
 	}
 	if g, _ = e.s.loadGrant(ctx, tenant, id); g.Status != StatusConnected || len(g.Tools) != 1 {
 		t.Errorf("forgetting an address touched what was approved: %s, %d tools", g.Status, len(g.Tools))

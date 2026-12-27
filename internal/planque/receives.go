@@ -103,13 +103,15 @@ func (s *Server) receivesAtElsewhere(ctx context.Context, g *Grant, at string) e
 	if err != nil {
 		return err
 	}
+	// Asked of the list and again of the record: a sign-in made anew in between is another one, and takes nothing.
+	takes := func(o *Grant) bool { return o.ID != g.ID && sameSignIn(o, g) && o.ReceivesAt != at }
 	for _, it := range items {
 		var seen Grant
-		if json.Unmarshal(it.Doc, &seen) != nil || seen.ID == g.ID || !sameSignIn(&seen, g) || seen.ReceivesAt == at {
+		if json.Unmarshal(it.Doc, &seen) != nil || !takes(&seen) {
 			continue
 		}
 		o, lerr := s.loadGrant(ctx, g.Tenant, seen.ID) // read again, for its version
-		if lerr == nil && sameSignIn(o, g) {
+		if lerr == nil && takes(o) {
 			o.ReceivesAt = at
 			lerr = s.saveGrant(ctx, o)
 		}
