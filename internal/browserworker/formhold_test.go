@@ -1,6 +1,7 @@
 package browserworker
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
@@ -45,7 +46,7 @@ func TestAFieldMarkHoldsTheRequestToItsNames(t *testing.T) {
 		if !h.arm(mark) {
 			t.Fatal("the mark didn't arm")
 		}
-		blocked := h.blocks(paused(c.method, c.url), "main")
+		blocked := h.blocks(paused(c.method, c.url), "main", "")
 		went, off, _ := h.end()
 		if blocked == c.goes || went != c.goes || off == c.goes {
 			t.Errorf("%s: blocked %v, went %v, off %v; want it to go: %v", name, blocked, went, off, c.goes)
@@ -54,7 +55,7 @@ func TestAFieldMarkHoldsTheRequestToItsNames(t *testing.T) {
 	// A mark of method and action alone holds no names: the read's bytes do.
 	var h formHold
 	h.arm(browser.FormMark{Method: "get", Action: "https://shop.example/find"})
-	if h.blocks(paused("GET", "https://shop.example/find?member=m-1001"), "main") {
+	if h.blocks(paused("GET", "https://shop.example/find?member=m-1001"), "main", "") {
 		t.Error("a two-key mark held the query's names")
 	}
 	// A mark whose fields aren't a mark's arms nothing.
@@ -66,6 +67,85 @@ func TestAFieldMarkHoldsTheRequestToItsNames(t *testing.T) {
 		var h formHold
 		if h.arm(bad) {
 			t.Errorf("%+v armed", bad)
+		}
+	}
+}
+
+// A load in a frame that the browser gave no reason for may be a form's.
+func TestAFramesLoadWithNoReasonIsHeldWithItsForm(t *testing.T) {
+	load := paused("GET", "https://other.example/card")
+	load.FrameID = "frame"
+	for why, held := range map[string]bool{"": true, "formSubmissionGet": true, "formSubmissionPost": true, "initialFrameNavigation": false, "scriptInitiated": false} {
+		var h formHold
+		h.arm(browser.FormMark{Host: "https://shop.example"})
+		if got := h.blocks(load, "main", why); got != held {
+			t.Errorf("%q: held %v, want %v", why, got, held)
+		}
+	}
+}
+
+// A script's send counts under a mark that says its host alone, to that host,
+// and only a send does: under a whole one the request it names is the form's.
+func TestAScriptsSendCountsForItsHostAlone(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mark browser.FormMark
+		p    requestPaused
+		went bool
+	}{
+		{"to the host", browser.FormMark{Host: "https://shop.example"}, paused("POST", "https://shop.example/order"), true},
+		{"to another host", browser.FormMark{Host: "https://shop.example"}, paused("POST", "https://other.example/order"), false},
+		{"a look", browser.FormMark{Host: "https://shop.example"}, paused("GET", "https://shop.example/zones"), false},
+		{"under a whole mark", browser.FormMark{Method: "post", Action: "https://shop.example/order"}, paused("POST", "https://shop.example/count"), false},
+	} {
+		var h formHold
+		h.arm(c.mark)
+		h.sent(c.p)
+		if went, _, _ := h.end(); went != c.went {
+			t.Errorf("%s: went %v, want %v", c.name, went, c.went)
+		}
+	}
+}
+
+// A load's reason is its own frame's, and the last one said.
+func TestAFramesReasonIsItsOwnAndTheLast(t *testing.T) {
+	c := &chrome{}
+	for _, said := range []string{`{"frameId":"a","reason":"initialFrameNavigation"}`, `{"frameId":"a","reason":"formSubmissionGet"}`, `{"frameId":"b","reason":"scriptInitiated"}`} {
+		c.events = append(c.events, cdpMessage{Method: "Page.frameRequestedNavigation", Params: json.RawMessage(said)})
+	}
+	for frame, want := range map[string]string{"a": "formSubmissionGet", "b": "scriptInitiated", "c": ""} {
+		if got := c.frameAsked(frame); got != want {
+			t.Errorf("frame %s: %q, want %q", frame, got, want)
+		}
+	}
+}
+
+// Under a mark that says its host alone, any form is held to it until the tab
+// itself has gone there; a load that's no form's goes on once something went.
+func TestAFormIsHeldUntilItsTabHasGone(t *testing.T) {
+	const home, away = "https://shop.example/ship", "https://other.example/pay"
+	type load struct{ frame, url, why string }
+	for _, c := range []struct {
+		name  string
+		loads []load
+		held  bool // the last load
+	}{
+		{"a form home in a frame, then the tab goes on", []load{{"f", home, "formSubmissionPost"}, {"main", away, "scriptInitiated"}}, false},
+		{"a form home in a frame, then another away", []load{{"f", home, "formSubmissionPost"}, {"main", away, "formSubmissionGet"}}, true},
+		{"the page's own frame, then the tab goes on", []load{{"f", home, "initialFrameNavigation"}, {"main", away, "scriptInitiated"}}, true},
+		{"the tab home, and its answer sends a form on", []load{{"main", home, "formSubmissionPost"}, {"main", away, "formSubmissionPost"}}, false},
+		{"the tab home, and its answer sends one in a frame", []load{{"main", home, "formSubmissionPost"}, {"f", away, "formSubmissionPost"}}, false},
+	} {
+		var h formHold
+		h.arm(browser.FormMark{Host: "https://shop.example"})
+		held := false
+		for _, l := range c.loads {
+			p := paused("GET", l.url)
+			p.FrameID = l.frame
+			held = h.blocks(p, "main", l.why)
+		}
+		if held != c.held {
+			t.Errorf("%s: held %v, want %v", c.name, held, c.held)
 		}
 	}
 }

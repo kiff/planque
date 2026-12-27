@@ -878,8 +878,8 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	// mark's request went (every frame's is failed until then, so nothing
 	// went into a frame either). A click that made no page load at all may
 	// still have sent its form by a script's fetch the send fence let
-	// through, and a get mark's request that went and whose page then left
-	// the form's host was sent, and not as said: neither outcome is one
+	// through, and a request that went and whose page then tried another host
+	// than the form's was sent, and not as said: neither outcome is one
 	// planque can vouch for, and neither is said as unsent.
 	if len(step.Form) > 0 {
 		went, off, frameOff := s.form.end()
@@ -887,7 +887,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		case (off || frameOff) && (mark.Method == "dialog" || !went):
 			s.clearAgentRefusal()
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
-		case off:
+		case off, frameOff && mark.HostOnly():
 			s.clearAgentRefusal()
 			return browser.Page{}, errFormLeft
 		case mark.Method != "dialog" && !went && (!mark.HostOnly() || s.guardStopped(ctx, guard)):
@@ -917,8 +917,8 @@ func (s *session) guardStopped(ctx context.Context, guard string) bool {
 }
 
 // errFormLeft: a click's form was sent as its mark says, and its page then
-// went to another host than the form's (formhold.go).
-var errFormLeft = errors.New(browser.CodeFormMismatch + ": the form was sent, then its page went to another host than the form's")
+// tried another host than the form's, which was stopped (formhold.go).
+var errFormLeft = errors.New(browser.CodeFormMismatch + ": the form was sent, and its page then tried another host than the form's")
 
 // errFormUnseen: a click held to a get or post mark made no page load, in
 // the tab or a frame, so the hold saw no request of the form's; what the
