@@ -129,6 +129,65 @@ class TaskDef(unittest.TestCase):
             weekly.taskdef(taskdef(), "2.dkr.ecr.eu-west-1.amazonaws.com/planque-browser@" + DIGEST)
 
 
+class Pay(unittest.TestCase):
+    """The pay task and its proxy, held to their own shape as the worker is to its."""
+
+    TASK, PROXY = HOST + "/planque-pay-task@" + DIGEST, HOST + "/planque-pay-proxy@" + DIGEST
+
+    def pay(self, name="pay", family="planque-pay", repo="planque-pay-task", role="planque-pay-task", **over):
+        return taskdef(**{"family": family, "taskRoleArn": "arn:aws:iam::1:role/" + role,
+                          "executionRoleArn": "arn:aws:iam::1:role/planque-pay-exec",
+                          "containerDefinitions": [{"name": name, "image": HOST + "/%s@sha256:%s" % (repo, "a" * 64),
+                                                    "environment": [{"name": "PAY_DEADLINE", "value": "4m"}]}], **over})
+
+    def test_only_the_image_changes(self):
+        proxy = dict(name="payproxy", family="planque-pay-proxy", repo="planque-pay-proxy", role="planque-pay-proxy")
+        for part, d, img in (("pay-task", self.pay(), self.TASK), ("pay-proxy", self.pay(**proxy), self.PROXY)):
+            with self.subTest(part):
+                out = weekly.taskdef(copy.deepcopy(d), img, part)
+                want = dict(d["taskDefinition"]["containerDefinitions"][0], image=img)
+                self.assertEqual(out["containerDefinitions"], [want])
+                self.assertEqual(out["taskRoleArn"], d["taskDefinition"]["taskRoleArn"])
+
+    def test_refusals(self):
+        cases = {
+            "another task role": self.pay(role="planque-pay-proxy"),
+            "another execution role": self.pay(executionRoleArn="arn:aws:iam::1:role/planque-browser-exec"),
+            "isn't the planque-pay family": self.pay(family="planque-pay-proxy"),
+            "one container named pay": self.pay(name="payproxy"),
+            "from elsewhere": self.pay(repo="planque-browser"),
+        }
+        for why, d in cases.items():
+            with self.subTest(why), self.assertRaisesRegex(Refused, why):
+                weekly.taskdef(d, self.TASK, "pay-task")
+        with self.assertRaisesRegex(Refused, "another task role"):
+            weekly.taskdef(self.pay(taskRoleArn=""), self.TASK, "pay-task")
+        with self.assertRaisesRegex(Refused, "one of planque-pay-task by its digest"):
+            weekly.taskdef(self.pay(), self.PROXY, "pay-task")
+
+    def check(self, code=0, status="STOPPED", arn=NEW_ARN, digest=DIGEST):
+        return {"tasks": [{"taskDefinitionArn": arn, "lastStatus": status,
+                           "containers": [{"name": "pay", "imageDigest": digest, "exitCode": code}]}]}
+
+    def test_the_network_check(self):
+        self.assertEqual(weekly.checked(self.check(), NEW_ARN, DIGEST), "ok")
+        cases = {"doesn't hold with the new image \\(exit 1\\)": self.check(code=1), "exit unknown": self.check(code=None),
+                 "didn't end: RUNNING": self.check(status="RUNNING"), "didn't end: 0 tasks": {"tasks": []},
+                 "new task definition": self.check(arn=ARN), "a task's image is": self.check(digest="sha256:" + "c" * 64)}
+        for why, d in cases.items():
+            with self.subTest(why), self.assertRaisesRegex(Refused, why):
+                weekly.checked(d, NEW_ARN, DIGEST)
+
+    def test_the_commit_of_the_live_image(self):
+        tags = lambda *t: {"imageDetails": [{"imageTags": list(t)}]}
+        one, other = "1" * 40 + "-202652-b7", "2" * 40 + "-202652-b8"
+        self.assertEqual(weekly.commit(tags("live-20261227T060000Z", one)), "1" * 40)
+        self.assertEqual(weekly.commit(tags(one, "1" * 40 + "-202653-b9")), "1" * 40)
+        for d in (tags("live-20261227T060000Z"), tags(one, other), tags("main"), {"imageDetails": []}):
+            with self.assertRaisesRegex(Refused, "the one commit"):
+                weekly.commit(d)
+
+
 class Rolled(unittest.TestCase):
     def test_done_once_alone_and_running(self):
         self.assertEqual(weekly.rolled(services(), NEW_ARN), "done")
@@ -237,17 +296,17 @@ class RollEnvironment(unittest.TestCase):
         self.assertIn('env_sub=$(py rollsub "$sub")', script)
         self.assertNotIn(":environment:production", script)
 
-    def test_the_roll_job_alone_names_it(self):
+    def test_the_two_roll_jobs_alone_name_it(self):
         jobs = self.environments()
-        self.assertEqual(set(jobs), {"commit", "build", "scan", "roll", "age"})
-        self.assertEqual(jobs["roll"], weekly.ROLL_ENVIRONMENT)
-        self.assertEqual([j for j, e in jobs.items() if e is not None], ["roll"])
+        self.assertEqual(set(jobs), {"commit", "build", "scan", "roll", "roll-pay", "age"})
+        # One environment for both, so that a run which waits with both is approved once.
+        self.assertEqual({j: e for j, e in jobs.items() if e is not None}, dict.fromkeys(("roll", "roll-pay"), weekly.ROLL_ENVIRONMENT))
 
     def test_nothing_goes_on_for_a_commit_that_isnt_on_main(self):
         """The build and the scan wait for the job that holds the commit against main, and the roll waits for the scan."""
         with open(os.path.join(self.HERE, "..", "..", ".github", "workflows", "images.yml")) as f:
             text = f.read()
-        job = {n: text.split(f"\n  {n}:\n", 1)[1].split("\n    steps:", 1)[0] for n in ("build", "scan", "roll")}
+        job = {n: text.split(f"\n  {n}:\n", 1)[1].split("\n    steps:", 1)[0] for n in ("build", "scan", "roll", "roll-pay")}
         self.assertIn("\n  commit:\n", text)
         self.assertIn('run: bash tools/on-main.sh "$SHA"', text)
         self.assertIn("needs: commit\n", job["build"])
@@ -255,6 +314,11 @@ class RollEnvironment(unittest.TestCase):
         # The scan runs also where the build was skipped, so it asks for the commit's own success by name.
         self.assertIn("needs.commit.result == 'success' && ", job["scan"])
         self.assertIn("needs.scan.result == 'success' && ", job["roll"])
+        self.assertIn("needs.scan.result == 'success' && ", job["roll-pay"])
+        # Each roll holds the commit again, and against what's live, before it changes anything.
+        for name, changes in (("roll", "weekly.sh roll "), ("roll-pay", "weekly.sh payroll ")):
+            steps = text.split(f"\n  {name}:\n", 1)[1]
+            self.assertLess(steps.index('bash tools/worker-onward.sh "$SHA" "$live"'), steps.index(changes))
 
 
 

@@ -14,7 +14,7 @@ for c in "$sha" "$live"; do
 	git cat-file -e "$c^{commit}" 2>/dev/null || { echo "::error::${c:0:12} isn't in this checkout: which is newer can't be told"; exit 1; }
 done
 if git merge-base --is-ancestor "$live" "$sha"; then
-	echo "${sha:0:12} is the live worker's commit or newer (${live:0:12})"
+	echo "${sha:0:12} is the live one's commit or newer (${live:0:12})"
 else
 	echo "::error::the live worker, ${live:0:12}, isn't behind ${sha:0:12}: this run is out of date, and nothing was changed"
 	exit 1

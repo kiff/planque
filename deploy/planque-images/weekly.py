@@ -1,13 +1,17 @@
-"""weekly.py: the checks of the browser worker's weekly update (deploy/planque-images/weekly.sh), on what AWS answered.
+"""weekly.py: the checks of the updates of the browser worker and the pay task (deploy/planque-images/weekly.sh), on what AWS
+answered. [part] is worker (the default), pay-task or pay-proxy (PARTS).
 
   weekly.py build <batch-get-builds.json>                    "running", "succeeded", or exits with how it ended
   weekly.py scan <describe-image-scan-findings.json>         "wait", or "clean" with no critical finding, or exits
-  weekly.py taskdef <describe-task-definition.json> <image>  the worker's task definition with only its image changed,
+  weekly.py taskdef <describe-task-definition.json> <image> [part]  the part's task definition with only its image changed,
                                                              as JSON for register-task-definition, or exits
-  weekly.py service <describe-services.json>                 the worker service's task definition, or exits
-  weekly.py rolled <describe-services.json> <taskdef>        "wait", or "done" once the service runs that alone
-  weekly.py tasks <describe-tasks.json> <taskdef> <digest>   "ok" once every running task is that one, on that image,
-                                                             "wait" while none runs
+  weekly.py service <describe-services.json> [part]          the part's service's task definition, or exits
+  weekly.py rolled <describe-services.json> <taskdef> [part]  "wait", or "done" once the service runs that alone
+  weekly.py tasks <describe-tasks.json> <taskdef> <digest> [part]  "ok" once every running task is that one, on that
+                                                             image, "wait" while none runs
+  weekly.py checked <describe-tasks.json> <taskdef> <digest>  "ok" when the pay task's network check ended well on that
+                                                             revision and image, or exits
+  weekly.py commit <describe-images.json>                    the commit an image was built from, by its build's tag, or exits
   weekly.py image <describe-tasks.json>                      the one image digest the running tasks run, or exits
   weekly.py age <describe-images.json> <now, epoch seconds>  the image's age in days; exits 1 at 8 days or more
   weekly.py manifest <batch-get-image.json> <digest> <file>  writes that image's manifest to the file and prints its media
@@ -17,14 +21,21 @@
 It prints no account id and no ARN: what it prints is a state word, a digest, a count, or a refusal's reason.
 """
 import json
+import re
 import sys
 from datetime import datetime, timezone
 
-CLUSTER = "planque-browser"
-FAMILY = "planque-browser"
-REPOSITORY = "planque-browser"
-CONTAINER = "worker"
-EXEC_ROLE = "planque-browser-exec"
+# What a person approves a new image of, and the shape each has to have for its image alone to be changed. The pay task has no
+# service: planque starts the newest revision of its family for each payment (deploy/pay/aws.sh).
+PARTS = {
+    "worker": {"what": "worker", "family": "planque-browser", "repository": "planque-browser", "container": "worker",
+               "exec": "planque-browser-exec", "role": None, "cluster": "planque-browser", "service": "worker"},
+    "pay-task": {"what": "pay task", "family": "planque-pay", "repository": "planque-pay-task", "container": "pay",
+                 "exec": "planque-pay-exec", "role": "planque-pay-task", "cluster": "planque-pay", "service": None},
+    "pay-proxy": {"what": "pay proxy", "family": "planque-pay-proxy", "repository": "planque-pay-proxy", "container": "payproxy",
+                  "exec": "planque-pay-exec", "role": "planque-pay-proxy", "cluster": "planque-pay", "service": "payproxy"},
+}
+REPOSITORY = PARTS["worker"]["repository"]
 MAX_DAYS = 8
 # The roll's own environment (images.yml, roll): its role trusts that environment's token alone, so no job in another
 # environment can take it, and the roll can take no other job's role.
@@ -73,39 +84,43 @@ def repository_of(image):
     return name.split("@", 1)[0].split(":", 1)[0]
 
 
-def taskdef(d, image):
+def taskdef(d, image, part="worker"):
+    p = PARTS[part]
     td = d.get("taskDefinition") or {}
-    if td.get("family") != FAMILY:
-        raise Refused("the worker's task definition isn't the %s family" % FAMILY)
-    if td.get("taskRoleArn"):
-        raise Refused("the worker's task definition has a task role: it calls nothing in AWS, so that's a hand change")
-    if not str(td.get("executionRoleArn", "")).endswith(":role/" + EXEC_ROLE):
-        raise Refused("the worker's task definition runs with another execution role than %s" % EXEC_ROLE)
+    if td.get("family") != p["family"]:
+        raise Refused("the %s's task definition isn't the %s family" % (p["what"], p["family"]))
+    if p["role"] is None and td.get("taskRoleArn"):
+        raise Refused("the %s's task definition has a task role: it calls nothing in AWS, so that's a hand change" % p["what"])
+    if p["role"] and not str(td.get("taskRoleArn", "")).endswith(":role/" + p["role"]):
+        raise Refused("the %s's task definition runs with another task role than %s" % (p["what"], p["role"]))
+    if not str(td.get("executionRoleArn", "")).endswith(":role/" + p["exec"]):
+        raise Refused("the %s's task definition runs with another execution role than %s" % (p["what"], p["exec"]))
     containers = td.get("containerDefinitions") or []
-    if [c.get("name") for c in containers] != [CONTAINER]:
-        raise Refused("the worker's task definition isn't one container named %s" % CONTAINER)
+    if [c.get("name") for c in containers] != [p["container"]]:
+        raise Refused("the %s's task definition isn't one container named %s" % (p["what"], p["container"]))
     if containers[0].get("healthCheck"):
-        raise Refused("the worker's container has a health check: ECS runs it beside Chromium with the agent's seeds in its "
-                      "environment (deploy/browserworker/aws.sh), so that's a hand change")
+        raise Refused("the %s's container has a health check: ECS runs it beside what the container holds, for the worker Chromium "
+                      "with the agent's seeds in its environment (deploy/browserworker/aws.sh), so that's a hand change" % p["what"])
     now = containers[0].get("image", "")
-    if repository_of(image) != REPOSITORY or "@sha256:" not in image:
-        raise Refused("the new image isn't one of %s by its digest" % REPOSITORY)
-    if repository_of(now) != REPOSITORY or now.split("/", 1)[0] != image.split("/", 1)[0]:
-        raise Refused("the worker runs an image from elsewhere than this account's %s" % REPOSITORY)
+    if repository_of(image) != p["repository"] or "@sha256:" not in image:
+        raise Refused("the new image isn't one of %s by its digest" % p["repository"])
+    if repository_of(now) != p["repository"] or now.split("/", 1)[0] != image.split("/", 1)[0]:
+        raise Refused("the %s runs an image from elsewhere than this account's %s" % (p["what"], p["repository"]))
     out = {k: td[k] for k in REGISTER_KEYS if td.get(k) not in (None, [], {})}
     out["containerDefinitions"] = [dict(containers[0], image=image)]
     return out
 
 
-def service(d):
-    s = [x for x in d.get("services") or [] if x.get("serviceName") == CONTAINER]
+def service(d, part="worker"):
+    p = PARTS[part]
+    s = [x for x in d.get("services") or [] if p["service"] and x.get("serviceName") == p["service"]]
     if len(s) != 1 or s[0].get("status") != "ACTIVE":
-        raise Refused("no active %s service in %s" % (CONTAINER, CLUSTER))
+        raise Refused("no active %s service in %s" % (p["service"], p["cluster"]))
     return s[0]
 
 
-def rolled(d, arn):
-    s = service(d)
+def rolled(d, arn, part="worker"):
+    s = service(d, part)
     deployments = s.get("deployments") or []
     primary = [x for x in deployments if x.get("status") == "PRIMARY"]
     if len(primary) != 1 or primary[0].get("taskDefinition") != arn:
@@ -124,22 +139,50 @@ def running(d):
     return tasks
 
 
-def digest_of(task):
-    c = [x for x in task.get("containers") or [] if x.get("name") == CONTAINER]
+def digest_of(task, part="worker"):
+    c = [x for x in task.get("containers") or [] if x.get("name") == PARTS[part]["container"]]
     return c[0].get("imageDigest", "") if len(c) == 1 else ""
 
 
-def tasks(d, arn, digest):
-    """Every running task is on the new revision and image. ECS says nothing of its health (UNKNOWN), since the worker has
-    no health check of its own (taskdef refuses one): whether it answers is planque's /healthz to say, which asks it."""
+def on(t, arn, digest, part):
+    """Refuses a task that isn't on that revision and image."""
+    if t.get("taskDefinitionArn") != arn:
+        raise Refused("a task isn't on the new task definition")
+    if digest_of(t, part) != digest:
+        raise Refused("a task's image is %s, not %s" % (digest_of(t, part) or "unknown", digest))
+
+
+def tasks(d, arn, digest, part="worker"):
+    """Every running task is on the new revision and image. ECS says nothing of its health (UNKNOWN), since no part has a
+    health check of its own (taskdef refuses one): whether the worker answers is planque's /healthz to say, which asks it, and
+    whether the pay proxy does is the pay task's network check, which goes out through it."""
     if not any(t.get("lastStatus") == "RUNNING" for t in d.get("tasks") or []):
         return "wait"  # a task ends with its session, and the next one starts
     for t in running(d):
-        if t.get("taskDefinitionArn") != arn:
-            raise Refused("a running task isn't on the new task definition")
-        if digest_of(t) != digest:
-            raise Refused("a running task's image is %s, not %s" % (digest_of(t) or "unknown", digest))
+        on(t, arn, digest, part)
     return "ok"
+
+
+def checked(d, arn, digest):
+    """The pay task's network check (PAY_CHECK=network) ended, on that revision and image, and said that the network holds."""
+    t = d.get("tasks") or []
+    if len(t) != 1 or t[0].get("lastStatus") != "STOPPED":
+        raise Refused("the network check didn't end: %s" % (t[0].get("lastStatus", "unknown") if len(t) == 1 else "%d tasks" % len(t)))
+    on(t[0], arn, digest, "pay-task")
+    code = [c.get("exitCode") for c in t[0].get("containers") or []]
+    if code != [0]:
+        raise Refused("the pay network doesn't hold with the new image (exit %s)" % (code[0] if len(code) == 1 and code[0] is not None else "unknown"))
+    return "ok"
+
+
+def commit(d):
+    """The commit the image was built from: the build tags it <commit>-<year and week>-b<number> (aws.sh, buildspec)."""
+    details = d.get("imageDetails") or []
+    tags = [t for x in details for t in x.get("imageTags") or []]
+    commits = {m[1] for m in (re.match(r"([0-9a-f]{40})-\d{6}-b\d+$", t) for t in tags) if m}
+    if len(details) != 1 or len(commits) != 1:
+        raise Refused("the live image doesn't say the one commit it was built from")
+    return commits.pop()
 
 
 def image(d):
@@ -195,13 +238,17 @@ def main(argv):
         elif cmd == "scan":
             print(scan(load(args[0])))
         elif cmd == "taskdef":
-            print(json.dumps(taskdef(load(args[0]), args[1])))
+            print(json.dumps(taskdef(load(args[0]), args[1], *args[2:3])))
         elif cmd == "service":
-            print(service(load(args[0])).get("taskDefinition", ""))
+            print(service(load(args[0]), *args[1:2]).get("taskDefinition", ""))
         elif cmd == "rolled":
-            print(rolled(load(args[0]), args[1]))
+            print(rolled(load(args[0]), args[1], *args[2:3]))
         elif cmd == "tasks":
-            print(tasks(load(args[0]), args[1], args[2]))
+            print(tasks(load(args[0]), args[1], args[2], *args[3:4]))
+        elif cmd == "checked":
+            print(checked(load(args[0]), args[1], args[2]))
+        elif cmd == "commit":
+            print(commit(load(args[0])))
         elif cmd == "image":
             print(image(load(args[0])))
         elif cmd == "manifest":

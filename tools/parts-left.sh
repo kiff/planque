@@ -4,6 +4,8 @@
 #
 #   left <part>: <deploy>   a production part deployed by hand (pay, config): the deploy job fails
 #                           until it's live.
+#   gate pay: …             the pay task, where its gate is on (PAY_GATED=on): its images wait for a person's
+#                           approval in a run of their own (images.yml), so it's said as a warning.
 #   test <part>: <deploy>   a test service (fakeshop, fakevendor) that tools/test-services.sh didn't roll
 #                           (ROLLED names those it did): said as a warning, never a failure.
 #                           They import planque's shared packages, so most pushes change them, and
@@ -17,7 +19,13 @@ while read -r part _; do
 	if [[ "$part" == fake* && " ${ROLLED:-} " == *" $part "* ]]; then continue; fi
 	case "$part" in
 	"" | lambda | worker) ;;
-	pay) echo "left pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check" ;;
+	pay)
+		if [[ "${PAY_GATED:-off}" == on ]]; then
+			echo "gate pay: this commit's images are built, scanned and left at their gate by their own run (images)"
+		else
+			echo "left pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check"
+		fi
+		;;
 	config) echo "left config: bash deploy/aws.sh up (planque's configuration)" ;;
 	fakeshop) echo "test fakeshop: FAKESHOP=1 bash deploy/aws.sh up, with its FAKESHOP_STRIPE_* kept" ;;
 	fakevendor) echo "test fakevendor: FAKEVENDOR=1 bash deploy/aws.sh up, with its FAKEVENDOR_* kept" ;;

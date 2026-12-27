@@ -68,7 +68,11 @@ red only for one that nothing holds for anybody:
 - **The test shop and the fake vendor** are rolled with planque, their code alone, once the repository variable
   `PLANQUE_TEST_SERVICES` is `on` and the deploy role may read and update the code of those two functions. Until
   then, or when one fails, it's a warning with its deploy.
-- **The pay task and planque's configuration** are deployed by hand, and keep the run red until they are.
+- **The pay task and its proxy** go to the same gate in the same run, once the repository variable `PLANQUE_PAY_GATE`
+  is `on` and the role `planque-pay-roll` exists (`weekly.sh roles`, its ARN in the secret `AWS_PAY_ROLL_ROLE`): one
+  approval is for both. The proxy rolls first, then the task, and the pay network is checked on the new image; if any of
+  it fails, both go back. Until then they're deployed by hand (`deploy/pay/aws.sh`), and keep the run red until they are.
+- **planque's configuration** is deployed by hand, and keeps the run red until it is.
 
 **Rollback in a second, behind a live alias** (`PLANQUE_ALIAS`, e.g. `live`). With it,
 `deploy/aws.sh up` publishes each version and points the alias at it, and the function

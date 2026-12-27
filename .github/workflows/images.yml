@@ -25,6 +25,9 @@ on:
       build:
         description: "Its build in CodeBuild, already started (empty: start one)"
         default: ""
+      parts:
+        description: "What goes to the approval: worker, pay, or both"
+        default: "worker pay"
 permissions:
   contents: read
 jobs:
@@ -81,6 +84,8 @@ jobs:
       contents: read
     outputs:
       digest: ${{ steps.scan.outputs.digest }}
+      pay_task: ${{ steps.pay.outputs.task }}
+      pay_proxy: ${{ steps.pay.outputs.proxy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,12 +101,26 @@ jobs:
         run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh wait "$BUILD"
       - name: The browser image is checked, and its scan has no critical finding
         id: scan
+        if: contains(inputs.parts || 'worker pay', 'worker')
         env:
           SHA: ${{ inputs.sha || github.sha }}
         run: |
           set -euo pipefail
           digest=$(PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh scan "$SHA")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: The pay task's two images are checked, and their scans have no critical finding
+        id: pay
+        # All three are built from one commit with one Chromium: where one is refused, none goes to the approval.
+        if: vars.PLANQUE_PAY_GATE == 'on' && contains(inputs.parts || 'worker pay', 'pay')
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+          PLANQUE_IMAGES_REGION: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+        run: |
+          set -euo pipefail
+          task=$(bash deploy/planque-images/weekly.sh scan "$SHA" pay-task)
+          proxy=$(bash deploy/planque-images/weekly.sh scan "$SHA" pay-proxy)
+          echo "task=$task" >> "$GITHUB_OUTPUT"
+          echo "proxy=$proxy" >> "$GITHUB_OUTPUT"
   roll:
     # The last job, and the only one that changes the worker: it waits for the worker environment's approval,
     # and runs only when the scan passed. Its role (planque-worker-roll) trusts this environment's token alone.
@@ -141,6 +160,44 @@ jobs:
           DIGEST: ${{ needs.scan.outputs.digest }}
           PLANQUE_PUBLIC_URL: ${{ vars.PLANQUE_PUBLIC_URL || 'https://planque.kiff.dev' }}
         run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh roll "$SHA" "$DIGEST"
+  # The pay task and its proxy, on the same approval as the worker: a run that waits with both is approved once.
+  roll-pay:
+    needs: scan
+    if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.pay_task != '' && needs.scan.outputs.pay_proxy != '' }}
+    environment: worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: planque-pay
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # whether the live pay task is newer
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_PAY_ROLL_ROLE }}
+          aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+          mask-aws-account-id: true
+      - name: A commit on main, and never an older pay task over a newer one
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+          PLANQUE_IMAGES_REGION: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+        run: |
+          set -euo pipefail
+          live=$(bash deploy/planque-images/weekly.sh paycommit)
+          bash tools/worker-onward.sh "$SHA" "$live"
+      - name: The pay task and its proxy onto main's images, the pay network checked
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+          TASK: ${{ needs.scan.outputs.pay_task }}
+          PROXY: ${{ needs.scan.outputs.pay_proxy }}
+          PLANQUE_IMAGES_REGION: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
+        run: bash deploy/planque-images/weekly.sh payroll "$SHA" "$TASK" "$PROXY"
   age:
     # Red when the live worker image is 8 days old or more: a week's update missed. Reads only.
     if: github.ref == 'refs/heads/main' && vars.PLANQUE_WORKER_WEEKLY == 'on' && github.event_name == 'schedule' && github.event.schedule == '43 7 * * *'

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# weekly.sh: the browser worker's weekly update, as images.yml runs it after the week's build of main.
+# weekly.sh: the updates of the browser worker and the pay task, as images.yml runs them after a build of main.
 #
 #   deploy/planque-images/weekly.sh wait <build id>            the week's build: wait for it to end, refuse unless it succeeded
-#   deploy/planque-images/weekly.sh scan <40-hex sha>          the browser image built from that commit, checked (aws.sh
+#   deploy/planque-images/weekly.sh scan <40-hex sha> [part]   the part's image built from that commit, checked (aws.sh
 #                                                              verify), its scan waited for: its digest, or a refusal
-#                                                              when the scan found anything critical or gave no verdict
+#                                                              when the scan found anything critical or gave no verdict.
+#                                                              A part is worker (the default), pay-task or pay-proxy
 #   deploy/planque-images/weekly.sh roll <40-hex sha> <digest> the worker onto that image, then read back; rolled back
 #                                                              to the task it ran if it doesn't come up
 #   deploy/planque-images/weekly.sh readback <40-hex sha> <digest>  the read-back alone
 #   deploy/planque-images/weekly.sh age                        the live worker image's age: fails at 8 days or more
-#   deploy/planque-images/weekly.sh roles                      print the two roles CI needs (PLANQUE_IMAGES_APPLY=1 makes them)
+#   deploy/planque-images/weekly.sh paycommit                  the commit the live pay task was built from
+#   deploy/planque-images/weekly.sh payroll <40-hex sha> <task digest> <proxy digest>  the pay task and its proxy onto those
+#                                                              images, the pay network checked; both put back if it doesn't hold
+#   deploy/planque-images/weekly.sh roles                      print the three roles CI needs (PLANQUE_IMAGES_APPLY=1 makes them)
 #
 # roll changes one thing: the worker's task definition gets a new revision with only its image changed, to the digest
 # scan returned, and the service rolls onto it. Its key's hash, the agent's secret, CPU, memory and network are carried
@@ -21,15 +25,26 @@
 # browser_commit with the worker current. When any fails, the service goes back to the revision it ran, and the job is
 # red.
 #
+# payroll does the same for the pay task (deploy/pay/aws.sh makes the rest: its network, roles, secret and settings). The proxy
+# rolls first and is read back as the worker is. Then the pay task's family gets a new revision with only its image changed.
+# planque starts the family's newest revision for each payment, so it's live once registered: its network check is run on it at
+# once (the task's own PAY_CHECK=network, out through the new proxy). When any of it fails, the new revision is taken away, so
+# the one before is the newest again, and the proxy goes back to the revision it ran. A payment made in that minute is made by
+# the new one.
+#
 # The roles, for GitHub's OIDC (the `sub` copied from the deploy role's trust, as aws.sh does, or PLANQUE_IMAGES_OIDC_SUB):
 # - planque-worker-check, for main's CI (sub ...:ref:refs/heads/main): reads only. The image builds (CodeBuild's
-#   planque-images), the three image repositories' images and the browser repository's scan findings, and the
-#   worker service, its tasks and its task definitions.
+#   planque-images), the three image repositories' images and their scan findings, and the worker's and the pay
+#   proxy's services, their tasks and task definitions.
 # - planque-worker-roll, for the `worker` environment only (sub ...:environment:worker): the reads, plus a new
 #   revision of the worker's task definition, the worker service's update, passing planque-browser-exec to ECS tasks
 #   and nothing else, and a live tag on a browser image already in its repository (BatchGetImage and PutImage there:
 #   no layer upload, and tags are immutable, so it can't add an image or move a tag). The environment's own rules hold
 #   who may approve a run and that only main deploys to it; the role trusts that environment's token alone.
+# - planque-pay-roll, for the same environment, so that one approval is for both: the reads, plus a new revision of the
+#   two pay task definitions and taking one away, the proxy service's update, one run of the pay task (its check) in the
+#   pay cluster, passing the pay parts' three roles to ECS tasks and nothing else, and a live tag as above. It can't read
+#   the pay task's key: only the task's own role can.
 #
 # Never prints account ids or ARNs: a revision is named by its number.
 set -euo pipefail
@@ -40,9 +55,11 @@ CLUSTER=planque-browser
 SERVICE=worker
 REPO=planque-browser
 EXEC_ROLE=planque-browser-exec
+PAY=planque-pay # the pay cluster, and the pay task's family
 PROJECT=planque-images
 CHECK_ROLE=planque-worker-check
 ROLL_ROLE=planque-worker-roll
+PAY_ROLL_ROLE=planque-pay-roll
 DEPLOY_ROLE=planque-github-deploy
 OIDC_HOST=token.actions.githubusercontent.com
 OIDC_SUB=${PLANQUE_IMAGES_OIDC_SUB:-}
@@ -77,17 +94,28 @@ wait_build() { # build id
   die "the week's build still runs after 40 minutes: no update"
 }
 
-scan() { # sha
+part() { # part: sets PART, and its cluster, service, repository and image's name in aws.sh verify
+  PART=$1
+  case "$1" in
+    worker) P_CLUSTER=$CLUSTER P_SERVICE=$SERVICE P_REPO=$REPO P_IMAGE=browser ;;
+    pay-task) P_CLUSTER=$PAY P_SERVICE="" P_REPO=$PAY-task P_IMAGE=pay-task ;;
+    pay-proxy) P_CLUSTER=$PAY P_SERVICE=payproxy P_REPO=$PAY-proxy P_IMAGE=pay-proxy ;;
+    *) die "no part '$1': worker, pay-task or pay-proxy" ;;
+  esac
+}
+
+scan() { # sha [part]
   local sha=${1:-} line digest i state
-  [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "usage: scan <40-hex sha>"
+  [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "usage: scan <40-hex sha> [worker|pay-task|pay-proxy]"
+  part "${2:-worker}"
   account >/dev/null
-  line=$(PLANQUE_IMAGES_REGION=$REGION bash "$HERE/aws.sh" verify "$sha" | awk '$1 == "browser"') && [ -n "$line" ] ||
-    die "no checked browser image of ${sha:0:12}: no update"
+  line=$(PLANQUE_IMAGES_REGION=$REGION bash "$HERE/aws.sh" verify "$sha" | awk -v n="$P_IMAGE" '$1 == n') && [ -n "$line" ] ||
+    die "no checked $P_IMAGE image of ${sha:0:12}: no update"
   digest=$(awk '{print $2}' <<<"$line" | sed 's/.*@//')
-  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || die "the browser image has no digest: no update"
-  log "browser image $REPO@$digest, $(awk '{print $3}' <<<"$line")"
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || die "the $P_IMAGE image has no digest: no update"
+  log "$P_IMAGE image $P_REPO@$digest, $(awk '{print $3}' <<<"$line")"
   for i in $(seq 1 40); do # 20 minutes
-    aws ecr describe-image-scan-findings --repository-name "$REPO" --image-id imageDigest="$digest" \
+    aws ecr describe-image-scan-findings --repository-name "$P_REPO" --image-id imageDigest="$digest" \
       --max-results 1 --output json > "$TMP/scan" 2>/dev/null || echo '{}' > "$TMP/scan"
     state=$(py scan "$TMP/scan") || exit 1
     if [ "$state" = clean ]; then log "its scan found nothing critical"; echo "$digest"; return; fi
@@ -96,16 +124,16 @@ scan() { # sha
   die "the image's scan gave no verdict in 20 minutes: no update"
 }
 
-current() { # the revision the worker service runs now, as its ARN, into $TMP
-  aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --output json > "$TMP/service"
-  py service "$TMP/service"
+current() { # the revision the part's service runs now, as its ARN, into $TMP
+  aws ecs describe-services --cluster "$P_CLUSTER" --services "$P_SERVICE" --output json > "$TMP/service"
+  py service "$TMP/service" "$PART"
 }
 
-readback() { # sha digest arn
-  local sha=$1 digest=$2 arn=$3 i state arns live
+settled() { # digest arn: the part's service runs that revision alone, every task of it on that image
+  local digest=$1 arn=$2 i state arns
   for i in $(seq 1 60); do # 15 minutes
-    aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --output json > "$TMP/service"
-    state=$(py rolled "$TMP/service" "$arn") || return 1
+    aws ecs describe-services --cluster "$P_CLUSTER" --services "$P_SERVICE" --output json > "$TMP/service"
+    state=$(py rolled "$TMP/service" "$arn" "$PART") || return 1
     [ "$state" = done ] && break
     sleep 15
   done
@@ -113,16 +141,21 @@ readback() { # sha digest arn
   log "the service runs revision ${arn##*:} alone"
   state=""
   for i in $(seq 1 24); do # 6 minutes: a task ends with its session, and the next one takes a while to start
-    arns=$(aws ecs list-tasks --cluster "$CLUSTER" --service-name "$SERVICE" --desired-status RUNNING --query taskArns --output text)
+    arns=$(aws ecs list-tasks --cluster "$P_CLUSTER" --service-name "$P_SERVICE" --desired-status RUNNING --query taskArns --output text)
     [ -n "$arns" ] && [ "$arns" != None ] || { sleep 15; continue; }
     # shellcheck disable=SC2086 # the task ARNs, one word each
-    aws ecs describe-tasks --cluster "$CLUSTER" --tasks $arns --output json > "$TMP/tasks"
-    state=$(py tasks "$TMP/tasks" "$arn" "$digest") || return 1
+    aws ecs describe-tasks --cluster "$P_CLUSTER" --tasks $arns --output json > "$TMP/tasks"
+    state=$(py tasks "$TMP/tasks" "$arn" "$digest" "$PART") || return 1
     [ "$state" = ok ] && break
     sleep 15
   done
-  [ "$state" = ok ] || { log "no task of the worker ran in 6 minutes"; return 1; }
+  [ "$state" = ok ] || { log "no task of the $PART ran in 6 minutes"; return 1; }
   log "every task runs $digest"
+}
+
+readback() { # sha digest arn
+  local sha=$1 digest=$2 arn=$3 i live
+  settled "$digest" "$arn" || return 1
   for i in $(seq 1 20); do # 5 minutes: planque reads the worker's build at most once a minute
     live=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '[.browser // "none", .browser_commit // ""] | join(" ")' || true)
     if [ "$live" = "current $sha" ]; then log "planque's /healthz: browser current, browser_commit ${sha:0:12}"; return 0; fi
@@ -132,30 +165,101 @@ readback() { # sha digest arn
   return 1
 }
 
+# register <arn> <image>: a new revision of that task definition, only its image changed; its ARN. Registering is the last
+# thing it does: when it fails, there is no new revision. Each step says so itself, since it's also called in an if.
+register() {
+  aws ecs describe-task-definition --task-definition "$1" --output json > "$TMP/taskdef" || return 1
+  py taskdef "$TMP/taskdef" "$2" "$PART" > "$TMP/new.json" || return 1
+  PLANQUE_IMAGES_REGION=$REGION bash "$HERE/aws.sh" live "$2" || return 1
+  aws ecs register-task-definition --cli-input-json "file://$TMP/new.json" --query taskDefinition.taskDefinitionArn --output text > "$TMP/new" || return 1
+  log "$PART: revision $(sed 's/.*://' "$TMP/new") registered, with the image ${2##*/} and nothing else changed"
+  cat "$TMP/new"
+}
+
+onto() { # arn: the part's service onto that revision
+  aws ecs update-service --cluster "$P_CLUSTER" --service "$P_SERVICE" --task-definition "$1" --query service.status --output text >/dev/null
+}
+
 roll() { # sha digest
   local sha=${1:-} digest=${2:-} acct img old new
   [[ $sha =~ ^[0-9a-f]{40}$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || die "usage: roll <40-hex sha> <sha256:digest>"
+  part worker
   acct=$(account)
   img=$acct.dkr.ecr.$REGION.amazonaws.com/$REPO@$digest
   old=$(current) || die "no worker service to update"
-  aws ecs describe-task-definition --task-definition "$old" --output json > "$TMP/taskdef"
-  py taskdef "$TMP/taskdef" "$img" > "$TMP/new.json" || exit 1
-  new=$(aws ecs register-task-definition --cli-input-json "file://$TMP/new.json" --query taskDefinition.taskDefinitionArn --output text)
-  log "revision ${new##*:} registered: revision ${old##*:}, with the image $REPO@$digest"
-  PLANQUE_IMAGES_REGION=$REGION bash "$HERE/aws.sh" live "$img"
-  aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$new" --query service.status --output text >/dev/null
+  new=$(register "$old" "$img") || exit 1
+  onto "$new"
   log "the worker rolls from revision ${old##*:} to ${new##*:}"
   if ! readback "$sha" "$digest" "$new"; then
     log "rolling the worker back to revision ${old##*:}"
-    aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$old" --query service.status --output text >/dev/null
+    onto "$old"
     aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE" || log "it isn't stable yet: look at the service"
     die "the worker didn't come up on $REPO@$digest: it's back on revision ${old##*:}"
   fi
   log "the worker runs ${sha:0:12} ($REPO@$digest)"
 }
 
+paycommit() {
+  local digest
+  account >/dev/null
+  digest=$(aws ecs describe-task-definition --task-definition "$PAY" --query 'taskDefinition.containerDefinitions[0].image' --output text | sed -n 's/.*@\(sha256:[0-9a-f]\{64\}\)$/\1/p')
+  [ -n "$digest" ] || die "the live pay task doesn't name its image by a digest"
+  aws ecr describe-images --repository-name "$PAY-task" --image-ids imageDigest="$digest" --output json > "$TMP/image"
+  py commit "$TMP/image"
+}
+
+paynetwork() { # the pay tasks' own subnet and security group, as deploy/pay/aws.sh tags them
+  local net sg
+  net=$(aws ec2 describe-subnets --filters "Name=tag:Name,Values=$PAY-tasks" --query 'Subnets[].SubnetId' --output text)
+  sg=$(aws ec2 describe-security-groups --filters "Name=tag:Name,Values=$PAY-task" --query 'SecurityGroups[].GroupId' --output text)
+  [[ $net =~ ^subnet-[0-9a-f]+$ && $sg =~ ^sg-[0-9a-f]+$ ]] || die "no one pay network: run deploy/pay/aws.sh"
+  echo "awsvpcConfiguration={subnets=[$net],securityGroups=[$sg],assignPublicIp=DISABLED}"
+}
+
+holds() { # digest arn network: the pay task's network check, run once on that revision
+  local t i
+  t=$(aws ecs run-task --cluster "$PAY" --task-definition "$2" --launch-type FARGATE --count 1 --started-by check --network-configuration "$3" \
+    --overrides '{"containerOverrides":[{"name":"pay","environment":[{"name":"PAY_CHECK","value":"network"}]}]}' --query 'tasks[0].taskArn' --output text) || return 1
+  [[ $t == arn:* ]] || { log "the network check didn't start"; return 1; }
+  for i in $(seq 1 40); do # 10 minutes: the image kills it at 300 s
+    aws ecs describe-tasks --cluster "$PAY" --tasks "$t" --output json > "$TMP/check" || return 1
+    [ "$(jq -r '.tasks[0].lastStatus // ""' "$TMP/check")" = STOPPED ] && break
+    sleep 15
+  done
+  py checked "$TMP/check" "$2" "$1" >/dev/null
+}
+
+payroll() { # sha, the pay task's digest, the pay proxy's
+  local sha=${1:-} task=${2:-} proxy=${3:-} host net old_proxy new_proxy new_task=""
+  [[ $sha =~ ^[0-9a-f]{40}$ && $task =~ ^sha256:[0-9a-f]{64}$ && $proxy =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    die "usage: payroll <40-hex sha> <the task's sha256:digest> <the proxy's sha256:digest>"
+  host=$(account).dkr.ecr.$REGION.amazonaws.com
+  net=$(paynetwork) || exit 1
+  part pay-proxy
+  old_proxy=$(current) || die "no pay proxy to update"
+  new_proxy=$(register "$old_proxy" "$host/$P_REPO@$proxy") || exit 1
+  onto "$new_proxy"
+  if settled "$proxy" "$new_proxy"; then
+    part pay-task
+    # In an if, so that a failure here still puts the proxy back.
+    if new_task=$(register "$PAY" "$host/$P_REPO@$task") && holds "$task" "$new_task" "$net"; then
+      log "the pay task and its proxy run ${sha:0:12}, and the pay network holds"
+      return
+    fi
+  fi
+  if [ -n "$new_task" ]; then
+    aws ecs deregister-task-definition --task-definition "$new_task" --query taskDefinition.status --output text >/dev/null ||
+      log "THE NEW PAY TASK IS STILL LIVE: revision ${new_task##*:} wasn't taken away"
+  fi
+  part pay-proxy
+  onto "$old_proxy"
+  aws ecs wait services-stable --cluster "$P_CLUSTER" --services "$P_SERVICE" || log "the pay proxy isn't stable yet: look at the service"
+  die "the pay task didn't come up on ${sha:0:12}: it and its proxy (revision ${old_proxy##*:}) are back as they were"
+}
+
 readback_now() { # sha digest
   local sha=${1:-} digest=${2:-} arn
+  part worker
   [[ $sha =~ ^[0-9a-f]{40}$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || die "usage: readback <40-hex sha> <sha256:digest>"
   arn=$(current) || die "no worker service"
   readback "$sha" "$digest" "$arn" || die "the read-back failed"
@@ -163,6 +267,7 @@ readback_now() { # sha digest
 
 age() {
   local arns digest days
+  part worker
   account >/dev/null
   current >/dev/null || die "no worker service"
   if [ "$(jq -r '.services[0].desiredCount' "$TMP/service")" = 0 ]; then log "the worker is scaled to 0: no live image"; return; fi
@@ -205,10 +310,13 @@ reads() { # acct: the statements both roles hold
  "Resource": "arn:aws:codebuild:$r:$a:project/$PROJECT"},
 {"Effect": "Allow", "Action": "ecr:DescribeImages",
  "Resource": ["arn:aws:ecr:$r:$a:repository/planque-browser", "arn:aws:ecr:$r:$a:repository/planque-pay-task", "arn:aws:ecr:$r:$a:repository/planque-pay-proxy"]},
-{"Effect": "Allow", "Action": "ecr:DescribeImageScanFindings", "Resource": "arn:aws:ecr:$r:$a:repository/$REPO"},
-{"Effect": "Allow", "Action": "ecs:DescribeServices", "Resource": "arn:aws:ecs:$r:$a:service/$CLUSTER/$SERVICE"},
-{"Effect": "Allow", "Action": "ecs:ListTasks", "Resource": "*", "Condition": {"ArnEquals": {"ecs:cluster": "arn:aws:ecs:$r:$a:cluster/$CLUSTER"}}},
-{"Effect": "Allow", "Action": "ecs:DescribeTasks", "Resource": "arn:aws:ecs:$r:$a:task/$CLUSTER/*"},
+{"Effect": "Allow", "Action": "ecr:DescribeImageScanFindings",
+ "Resource": ["arn:aws:ecr:$r:$a:repository/$REPO", "arn:aws:ecr:$r:$a:repository/$PAY-task", "arn:aws:ecr:$r:$a:repository/$PAY-proxy"]},
+{"Effect": "Allow", "Action": "ecs:DescribeServices",
+ "Resource": ["arn:aws:ecs:$r:$a:service/$CLUSTER/$SERVICE", "arn:aws:ecs:$r:$a:service/$PAY/payproxy"]},
+{"Effect": "Allow", "Action": "ecs:ListTasks", "Resource": "*",
+ "Condition": {"ArnEquals": {"ecs:cluster": ["arn:aws:ecs:$r:$a:cluster/$CLUSTER", "arn:aws:ecs:$r:$a:cluster/$PAY"]}}},
+{"Effect": "Allow", "Action": "ecs:DescribeTasks", "Resource": ["arn:aws:ecs:$r:$a:task/$CLUSTER/*", "arn:aws:ecs:$r:$a:task/$PAY/*"]},
 {"Effect": "Allow", "Action": "ecs:DescribeTaskDefinition", "Resource": "*"}
 EOF
 }
@@ -237,16 +345,28 @@ roles() {
 {\"Effect\": \"Allow\", \"Action\": \"iam:PassRole\", \"Resource\": \"arn:aws:iam::$a:role/$EXEC_ROLE\",
  \"Condition\": {\"StringEquals\": {\"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"}}},
 {\"Effect\": \"Allow\", \"Action\": [\"ecr:BatchGetImage\", \"ecr:PutImage\"], \"Resource\": \"arn:aws:ecr:$r:$a:repository/$REPO\"}]}"
-  log "roles $CHECK_ROLE (main's CI, reads only) and $ROLL_ROLE (the worker environment's jobs only: the worker's image)"
-  log "then: the repository's secrets AWS_WORKER_CHECK_ROLE and AWS_WORKER_ROLL_ROLE (their ARNs), the variable PLANQUE_WORKER_WEEKLY=on"
+  role "$PAY_ROLL_ROLE" "$(trust "$a" "$env_sub")" roll-the-pay-task "{\"Version\": \"2012-10-17\", \"Statement\": [$(reads "$a"),
+{\"Effect\": \"Allow\", \"Action\": [\"ecs:RegisterTaskDefinition\", \"ecs:DeregisterTaskDefinition\", \"ec2:DescribeSubnets\", \"ec2:DescribeSecurityGroups\"], \"Resource\": \"*\"},
+{\"Effect\": \"Allow\", \"Action\": \"ecs:UpdateService\", \"Resource\": \"arn:aws:ecs:$r:$a:service/$PAY/payproxy\"},
+{\"Effect\": \"Allow\", \"Action\": \"ecs:RunTask\", \"Resource\": \"arn:aws:ecs:$r:$a:task-definition/$PAY:*\",
+ \"Condition\": {\"ArnEquals\": {\"ecs:cluster\": \"arn:aws:ecs:$r:$a:cluster/$PAY\"}}},
+{\"Effect\": \"Allow\", \"Action\": \"iam:PassRole\",
+ \"Resource\": [\"arn:aws:iam::$a:role/$PAY-exec\", \"arn:aws:iam::$a:role/$PAY-task\", \"arn:aws:iam::$a:role/$PAY-proxy\"],
+ \"Condition\": {\"StringEquals\": {\"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"}}},
+{\"Effect\": \"Allow\", \"Action\": [\"ecr:BatchGetImage\", \"ecr:PutImage\"],
+ \"Resource\": [\"arn:aws:ecr:$r:$a:repository/$PAY-task\", \"arn:aws:ecr:$r:$a:repository/$PAY-proxy\"]}]}"
+  log "roles $CHECK_ROLE (main's CI, reads only), $ROLL_ROLE and $PAY_ROLL_ROLE (the worker environment's jobs only: the worker's image, the pay task's)"
+  log "then: the repository's secrets AWS_WORKER_CHECK_ROLE, AWS_WORKER_ROLL_ROLE and AWS_PAY_ROLL_ROLE (their ARNs), the variables PLANQUE_WORKER_WEEKLY=on and PLANQUE_PAY_GATE=on"
 }
 
 case "${1:-}" in
   wait) shift; wait_build "$@" ;;
   scan) shift; scan "$@" ;;
   roll) shift; roll "$@" ;;
+  paycommit) paycommit ;;
+  payroll) shift; payroll "$@" ;;
   readback) shift; readback_now "$@" ;;
   age) age ;;
   roles) roles ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
