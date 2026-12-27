@@ -1,8 +1,7 @@
 # Stripe
 
-Checked: 2026-11-14 · API: api.stripe.com · Sources: planque's direct Stripe connection and its
-reviewed refund entry (`docs/managed-connectors.md`), Stripe's API
-reference and operation ids, invoicing docs and published server tools.
+Checked: 2026-11-14 · API: api.stripe.com · Sources: `docs/managed-connectors.md`, Stripe's API
+reference and invoicing docs.
 
 ## How it connects
 
@@ -95,21 +94,24 @@ and `PostCustomers`; `PostInvoices` (`customer`, `days_until_due`, `collection_m
 `send_invoice`, `auto_advance` to false); `PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed),
 its `unit_lookup` `GetInvoicesInvoice` by `invoice`, at `currency`.
 
+**`days_until_due` is 30 unless they gave another number:** in the taf's instructions, told, never asked and never
+fixed. A currency they didn't say is asked.
+
 **The line with its sum, finalizing and sending ask,** on a key and on a sign-in alike.
 
 **Fix `auto_advance` to false** on finalizing too, or Stripe goes on by itself.
 
 **Finalizing is for good:** say before the yes that after it, an invoice can only be voided.
 
-**A sign-in can't send an invoice.** Say so in your first question: a key that may write invoices is the first
-choice, "I send it from Stripe" the second.
+**A sign-in can't send an invoice.** Where they want it sent, say so in your first question: a key that may write
+invoices, or "I send it from Stripe".
 
-**What to keep:** each invoice's id and its reminders sent. Each send asks.
+**What to keep:** each invoice's id and reminders sent.
 
 ## Don't offer
 
 - Products, prices, payment links, subscriptions, closing disputes, payouts.
-- Voiding, deleting or writing off an invoice, unless the owner asks for it.
+- Voiding, deleting or writing off an invoice, unless asked.
 
 ## Access and plans
 

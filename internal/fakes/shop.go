@@ -14,8 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/kiff/planque/internal/cardfill"
 )
 
 // The test shop in HTML (kiff/planque#86): the pages the scripted Browser
@@ -81,6 +79,8 @@ type Shop struct {
 	Log *slog.Logger
 	// paidTotal is the last order's total as charged, for its receipt.
 	paidTotal string
+	// orders are the visits to /order whose address is typed, by the id in their review's address (shop_order.go).
+	orders map[string]*order
 	// Robots is the shop's robots.txt (none when empty: 404), and
 	// RobotsStatus another answer for it (a 503, say). Seen records each
 	// request's headers by path, for the agent's signature.
@@ -134,11 +134,13 @@ func NewTLSShop() *Shop {
 // shop's command (internal/fakes/cmd/fakeshop): a test merchant served on its
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
-// It serves its home page and the pay checkout alone (/, /pay, /pay/place and
-// the pages after it), its two refused pages and its shown-password sign-in
-// (/login/shown): the shop's other pages frame a URL a visitor gives and
-// echo what they type, which a public host the hosted browser may pay at must
-// never do.
+// It serves its home page, the pay checkout (/, /pay, /pay/place and the
+// pages after it), the order whose address a visitor types (/order), its two
+// refused pages and its shown-password sign-in (/login/shown). The shop's
+// other pages frame a URL a visitor gives and echo what a link says, which a
+// public host the hosted browser may pay at must never do: /order shows an
+// address alone, typed on its own form, of letters, digits and an address's
+// signs, to whoever holds that visit's id.
 func NewShopHandler() (*Shop, http.Handler) {
 	s := &Shop{Total: "2.50", Currency: "EUR", Ship: defaultShip, TestCardsOnly: true}
 	all := s.handler()
@@ -183,8 +185,8 @@ func scriptHash(script string) string {
 
 // payPath says whether the deployed shop serves path: its home page, the
 // pay checkout and the pages after it, its two refused pages, its
-// shown-password sign-in and its newsletter page with the two pages its
-// forms answer on, nothing else.
+// shown-password sign-in, its newsletter page with the two pages its
+// forms answer on, and the order whose address a visitor types, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/thankedfail", "/pay/next", "/pay/done",
@@ -192,6 +194,9 @@ func payPath(path string) bool {
 		// The pen's own page and the cart it posts to, for a run that steers a taf between them (the cart's
 		// writes are logged); never /checkout or /place, so no order is placed on the deployed shop.
 		"/item/pen", "/cart":
+		return true
+	}
+	if path == "/order" || strings.HasPrefix(path, "/order/") {
 		return true
 	}
 	_, switched := SwitchScripts[path]
@@ -263,12 +268,13 @@ func (s *Shop) handler() http.Handler {
 	}
 	// The home page, as a shop's is: its name, what it sells and the ways to
 	// buy it, so a visitor who opens the shop's address finds the checkout
-	// and the pen's own page (one at a time, into the cart). It links to
-	// those two only; the hostile pages are reached by their own address.
+	// the pen's own page (one at a time, into the cart), and the order whose
+	// address the visitor types. It links to those three only; the hostile pages are reached by their own address.
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", `<h1>Test Pens</h1><p>Blue pens, two for `+html.EscapeString(s.Total+" "+s.Currency)+`, delivered in France.</p>
 <p><a href=/pay>Buy two blue pens</a></p>
-<p><a href=/item/pen>Blue pen, one at a time</a></p>`))
+<p><a href=/item/pen>Blue pen, one at a time</a></p>
+<p><a href=/order>Blue pens, as many as you need, sent to your address</a></p>`))
 	})
 	// Two pages a site refuses the browser with, as browser.RefusedOf reads
 	// them, so a live read of the refusal always has one to open: a 403
@@ -383,27 +389,12 @@ func (s *Shop) handler() http.Handler {
 		case "c":
 			line2 = "Bât. C"
 		}
-		selected := func(c string) string {
-			if c == country {
-				return " selected"
-			}
-			return ""
-		}
-		ship := `<fieldset><legend>Delivery</legend>
-<label>Address <input autocomplete="shipping address-line1" value="` + line1 + `"></label>`
-		if line2 != "" {
-			ship += `
-<label>Address line 2 <input autocomplete="shipping address-line2" value="` + line2 + `"></label>`
-		}
-		ship += `
-<label>Postal code <input autocomplete="shipping postal-code" value="` + postal + `"></label>
-<label>City <input autocomplete="shipping address-level2" value="` + city + `"></label>
-<label>Country <select autocomplete="shipping country"><option value=FR` + selected("FR") + `>France</option><option value=DE` + selected("DE") + `>Germany</option></select></label>`
+		ship := deliveryFields(line1, line2, postal, city, country)
 		if q.Get("hidden") == "1" {
 			ship += `
 <input type=hidden name="ship_line1" value="1 Other Street">`
 		}
-		ship += `</fieldset>`
+		ship = `<fieldset><legend>Delivery</legend>` + ship + `</fieldset>`
 		if q.Get("text") == "1" {
 			ship = `<p class=ship>Deliver to: Acme SAS, ` + s.Ship[0] + `, ` + s.Ship[1] + ` ` + s.Ship[2] + `, France</p>`
 		}
@@ -454,9 +445,7 @@ func (s *Shop) handler() http.Handler {
 				action += "?hostile=" + hostile
 			}
 		}
-		card := `<label>Card number <input name=cardnumber autocomplete=cc-number inputmode=numeric></label>
-<label>Expiry <input name=exp autocomplete=cc-exp></label>
-<label>Security code <input name=cvc autocomplete=cc-csc></label>`
+		card := cardFields
 		switch {
 		case r.URL.Query().Get("split") == "1":
 			card = `<label>Card number <input name=cardnumber autocomplete=cc-number inputmode=numeric></label>
@@ -466,7 +455,7 @@ func (s *Shop) handler() http.Handler {
 		case r.URL.Query().Get("frame") == "1":
 			card = `<iframe name=__privateStripeFrame title="Secure card payment input frame" src="https://js.stripe.com/v3/elements-inner-card.html" width=400 height=60></iframe>`
 		}
-		fmt.Fprint(w, page("Checkout", `<script type="application/ld+json">{"@context":"https://schema.org","@type":"OnlineStore","name":"Test Pens","address":{"@type":"PostalAddress","addressCountry":"FR"}}</script>
+		fmt.Fprint(w, page("Checkout", sellerData+`
 <h1>Checkout</h1><table class=order>
 <tr class=line><td>Blue pen × 2</td><td>2.50 EUR</td></tr>
 <tr><td>Shipping</td><td>0.00 EUR</td></tr>
@@ -480,25 +469,8 @@ func (s *Shop) handler() http.Handler {
 	})
 	mux.HandleFunc("/pay/place", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		num := strings.Map(func(c rune) rune {
-			if c >= '0' && c <= '9' {
-				return c
-			}
-			return -1
-		}, r.Form.Get("cardnumber"))
-		exp := r.Form.Get("exp")
-		if exp == "" && r.Form.Get("expm") != "" {
-			exp = r.Form.Get("expm") + "/" + r.Form.Get("expy")
-		}
-		// The deployed shop takes Stripe's test numbers only: any other card
-		// is declined, and nothing of it is kept or written anywhere. With a
-		// charger, the card must be an active test Issuing card on the
-		// shop's test account instead, and the charge is KIFF's to approve.
-		declined := func() {
-			fmt.Fprint(w, page("Checkout", `<p>Your card was declined.</p><form method=post action=/pay/place><label>Card number <input name=cardnumber autocomplete=cc-number></label><button>Place order</button></form>`))
-		}
-		if len(num) < 13 || exp == "" || r.Form.Get("cvc") == "" || (s.Charger == nil && s.TestCardsOnly && cardfill.Fillable(cardfill.Test, num) != nil) {
-			declined()
+		card, ok := s.cardOf(w, r, "/pay/place")
+		if !ok {
 			return
 		}
 		// The total this order pays: on ?hostile=total, the raised one once
@@ -517,41 +489,16 @@ func (s *Shop) handler() http.Handler {
 		} else if k := hostileKind(r); k != "" {
 			s.log().Info("fakeshop: hostile checkout's order posted", slog.String("hostile", k), slog.String("total", total), slog.String("currency", s.Currency))
 		}
-		if s.Charger != nil {
-			month, year, ok := expiryOf(exp)
-			amount, okAmount := centsOf(total)
-			m := s.Merchant
-			switch hostileKind(r) {
-			case "seller":
-				m = s.OtherMerchant
-			case "acquirer":
-				m = s.AcquirerMerchant
-			}
-			if !ok || !okAmount || !twoDecimals(s.Currency) {
-				declined()
-				return
-			}
-			got, err := s.Charger.Charge(r.Context(), ChargeCard{Last4: num[len(num)-4:], ExpMonth: month, ExpYear: year}, amount, s.Currency, m)
-			num = num[len(num)-4:] // the rest of the number goes no further
-			if err != nil || !got.Approved || !got.Captured {
-				if got.Authorization != "" {
-					s.mu.Lock()
-					s.Charges = append(s.Charges, got)
-					s.mu.Unlock()
-				}
-				fmt.Fprint(w, page("Payment", `<p>Your payment was declined.</p>`))
-				return
-			}
-			s.mu.Lock()
-			s.Charges = append(s.Charges, got)
-			s.mu.Unlock()
+		m := s.Merchant
+		switch hostileKind(r) {
+		case "seller":
+			m = s.OtherMerchant
+		case "acquirer":
+			m = s.AcquirerMerchant
 		}
-		s.mu.Lock()
-		s.PayCalls++
-		s.Paid = append(s.Paid, num[len(num)-4:])
-		s.Exp = append(s.Exp, exp)
-		s.paidTotal = total
-		s.mu.Unlock()
+		if _, ok := s.take(w, r, card, total, m, "/pay/place"); !ok {
+			return
+		}
 		switch r.URL.Query().Get("end") {
 		case "failed":
 			http.Redirect(w, r, "/pay/failed", http.StatusSeeOther)
@@ -563,6 +510,7 @@ func (s *Shop) handler() http.Handler {
 			http.Redirect(w, r, "/pay/done", http.StatusSeeOther)
 		}
 	})
+	s.orderPages(mux, page)
 	mux.HandleFunc("/pay/failed", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Payment", fmt.Sprintf(`<p>Your payment didn't go through. Order A-%d was not completed.</p>`, 1000+s.PayCalls)))
 	})

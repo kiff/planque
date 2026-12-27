@@ -98,6 +98,31 @@ func TestVendorRegistersOnlyItsRedirects(t *testing.T) {
 	}
 }
 
+// A taf asked for this week's charges can be told right from wrong: one is of now, one is of long before, and each says when.
+func TestTheChargesSayWhenTheyCameIn(t *testing.T) {
+	v, _ := NewVendorAt("https://vendor.test")
+	got, _ := v.read(context.Background(), "list_charges", nil)
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Data []struct {
+			ID      string
+			Created time.Time
+		}
+	}
+	if err := json.Unmarshal(b, &list); err != nil || len(list.Data) != 2 {
+		t.Fatalf("%s, %v", b, err)
+	}
+	if age := time.Since(list.Data[0].Created); age < 0 || age > time.Minute {
+		t.Errorf("the newest came in %s ago", age)
+	}
+	if age := time.Since(list.Data[1].Created); age < 31*24*time.Hour {
+		t.Errorf("the older one came in %s ago, inside a week or a month", age)
+	}
+}
+
 // A taf finds and checks its work with the vendor's read-only tools before
 // it acts (kiff/tafs#107): they answer without being one of the vendor's
 // calls, and only the writes are recorded.

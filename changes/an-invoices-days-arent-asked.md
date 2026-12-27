@@ -1,0 +1,1 @@
+- **Nobody is asked in how many days a customer pays.** Somebody who has a taf make their invoices was asked it at setup, though it's a thing they'd never thought to say. The taf takes 30 days, says so, and takes another number at a word from its person. ([deploy/guides/stripe.md](../deploy/guides/stripe.md))
