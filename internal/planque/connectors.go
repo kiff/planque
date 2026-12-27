@@ -1928,6 +1928,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		return nil, err
 	}
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", "", time.Time{}
+	g.ReceivesAt = "" // nothing shows that it's the same account
 	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
 	g.event(s.now(), "connected again on a fresh sign-in with the same tools and Card")
 	if err := s.saveGrant(ctx, g); err != nil {

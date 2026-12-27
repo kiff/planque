@@ -830,7 +830,7 @@ func (s *Server) reuseConnector(w http.ResponseWriter, r *http.Request, tenant s
 	held.Tools, held.Revocation = nil, nil
 	now := s.now()
 	g := &Grant{ID: id, Tenant: tenant, Status: StatusListed, VendorName: from.VendorName, OnDemand: from.OnDemand, AskedIn: askedIn,
-		SignedIn: true, SignedInBy: from.signedInBy(), Account: from.Account, Connector: &held, HeldUntil: now.Add(holdTTL).UTC(),
+		SignedIn: true, SignedInBy: from.signedInBy(), ReceivesAt: from.ReceivesAt, Account: from.Account, Connector: &held, HeldUntil: now.Add(holdTTL).UTC(),
 		Request: Request{Version: "planque.grant.v1", Grant: id, Tenant: tenant, Server: from.Request.Server, SignInAt: from.Request.SignInAt,
 			Agent: agent, AgentName: agentName, Tools: []ToolRequest{}, AskedBy: asked, CreatedAt: now.UTC().Format(time.RFC3339), Kind: from.Request.Kind,
 			CatalogEntry: from.Request.CatalogEntry, Connector: &conn, API: &api, Reuse: from.ID},
@@ -2022,6 +2022,8 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		// PersonWrote are the addresses that the tools are fixed to and that the person wrote or picked, as the agent's
 		// program found them in its own record. Absent where the agent doesn't say (sentWhereNobodySaid).
 		PersonWrote *[]string `json:"person_wrote"`
+		// Theirs is the one of PersonWrote that the person said is where their own mail arrives.
+		Theirs string `json:"theirs"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2129,6 +2131,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		ask.already.add(refused)
 		ask.already.add(sentWhereNobodySaid(g, req.Tools, req.PersonWrote))
+		ask.already.add(theirsUnsaid(req.Theirs, req.PersonWrote))
 	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
 	// under an earlier rule.
@@ -2289,7 +2292,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	g.Request.Profile = req.Profile
+	g.Request.Profile, g.SaidTheirs = req.Profile, req.Theirs
 	if !adding {
 		g.Request.Tools = req.Tools
 		g.says(saidChosen)
@@ -3591,6 +3594,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	if g.Approval != nil && g.waitsForItsPerson(*g.Approval) {
 		return errNotTheirSignIn // each caller says so first; this is the last to look
 	}
+	s.keepWhereTheirMailArrives(ctx, g)
 	if g.Declared {
 		return s.connectDeclared(ctx, g)
 	}
@@ -3727,6 +3731,7 @@ func (s *Server) addTools(ctx context.Context, g *Grant, a Approval) error {
 	g.SignedInBy = g.signedInBy() // before another person's yes stands in its place
 	g.Approval = &a
 	g.event(s.now(), "added tools approved "+a.Who())
+	s.keepWhereTheirMailArrives(ctx, g)
 	back := func(registered []string, reason string) error {
 		if key, err := s.connectorKey(ctx, g.Tenant); err == nil {
 			for _, name := range registered {

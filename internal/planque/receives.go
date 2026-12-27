@@ -1,12 +1,16 @@
 package planque
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // mailboxSignIns are the apps, by the provider's name, whose sign-in is to the mailbox itself, so the address that names its
@@ -14,9 +18,13 @@ import (
 // another mailbox, and gives that one as the account's.
 var mailboxSignIns = map[string]bool{"gmail": true}
 
-// mailbox is an address that g's own mailbox is known to receive on, or "". What names an account is the name somebody signs
-// in with, and it says where their mail goes only for an app whose sign-in is to the mailbox.
-func (g *Grant) mailbox() string {
+// mailbox is where the mail of the person whose sign-in it is is known to arrive, or "": what they said themselves, or else the
+// sign-in's own mailbox.
+func (g *Grant) mailbox() string { return cmp.Or(g.ReceivesAt, g.signInsMailbox()) }
+
+// signInsMailbox is an address that g's own mailbox is known to receive on, or "". What names an account is the name somebody
+// signs in with, and it says where their mail goes only for an app whose sign-in is to the mailbox.
+func (g *Grant) signInsMailbox() string {
 	if g.Request.Connector == nil || !mailboxSignIns[strings.ToLower(g.Request.Connector.Toolkit)] {
 		return ""
 	}
@@ -35,19 +43,11 @@ func sentWhereNobodySaid(g *Grant, tools []ToolRequest, wrote *[]string) *toolRe
 		return nil
 	}
 	known := func(a string) bool {
-		return strings.EqualFold(a, g.mailbox()) || slices.ContainsFunc(*wrote, func(w string) bool { return strings.EqualFold(a, w) })
+		return strings.EqualFold(a, g.mailbox()) || strings.EqualFold(a, g.signInsMailbox()) || slices.ContainsFunc(*wrote, func(w string) bool { return strings.EqualFold(a, w) })
 	}
 	var wrong faults
 	for _, t := range tools {
-		slug := t.Tool
-		if i := slices.IndexFunc(g.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == t.Tool }); i >= 0 {
-			slug = g.Connector.Tools[i].Slug
-		}
-		mail, ok := contract.MailToolNamed(slug)
-		if !ok {
-			continue
-		}
-		for _, field := range slices.Concat(mail.To, mail.Cc, mail.Bcc) {
+		for _, field := range g.recipientsOf(t) {
 			if slices.ContainsFunc(recipientsFixed(t.Fixed, field), func(a string) bool { return !known(a) }) {
 				wrong.add(&toolRefusal{Code: refRecipientNotSaid, Tool: t.Tool, Field: field, Want: "an address alone, one that the person wrote or picked in this chat",
 					Msg: t.Tool + "'s " + field + " is fixed to an address that the person neither wrote nor picked in this chat. " + whereToAsk(g)})
@@ -55,6 +55,66 @@ func sentWhereNobodySaid(g *Grant, tools []ToolRequest, wrote *[]string) *toolRe
 		}
 	}
 	return wrong.refusal()
+}
+
+// recipientsOf are the fields that say who gets what t sends, none where it isn't a mail tool.
+func (g *Grant) recipientsOf(t ToolRequest) []string {
+	slug := t.Tool
+	if i := slices.IndexFunc(g.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == t.Tool }); i >= 0 {
+		slug = g.Connector.Tools[i].Slug
+	}
+	mail, _ := contract.MailToolNamed(slug)
+	return slices.Concat(mail.To, mail.Cc, mail.Bcc)
+}
+
+// theirsUnsaid refuses an address called the person's own that isn't one of those they wrote or picked. That it's theirs, and not
+// a colleague's, is the agent's reading of what they said: it's kept only with their approval of a tool fixed to it.
+func theirsUnsaid(theirs string, wrote *[]string) *toolRefusal {
+	if theirs == "" || wrote != nil && contract.PlainAddress(theirs) && slices.ContainsFunc(*wrote, func(w string) bool { return strings.EqualFold(theirs, w) }) {
+		return nil
+	}
+	return &toolRefusal{Code: refRecipientNotSaid, Field: "theirs", Want: "the one address of person_wrote that the person said is where their own mail arrives, or nothing",
+		Msg: "theirs names an address that the person neither wrote nor picked in this chat"}
+}
+
+// keepWhereTheirMailArrives keeps the address that was asked for as the person's own (SaidTheirs), now that g's tools are approved:
+// for this connection and for each other one on the same sign-in, so that nobody asks them for it again. Only the yes of the person
+// whose sign-in it is counts, and only over a tool that's fixed to that address, since then it stood on what they approved.
+func (s *Server) keepWhereTheirMailArrives(ctx context.Context, g *Grant) {
+	theirs := g.SaidTheirs
+	g.SaidTheirs = ""
+	fixed := func(t ToolRequest) bool {
+		return slices.ContainsFunc(g.recipientsOf(t), func(field string) bool {
+			return slices.ContainsFunc(recipientsFixed(t.Fixed, field), func(a string) bool { return strings.EqualFold(a, theirs) })
+		})
+	}
+	if theirs == "" || g.Connector == nil || g.Approval == nil || g.Approval.Subject == "" || g.Approval.Subject != g.signedInBy() ||
+		!slices.ContainsFunc(g.Request.Tools, fixed) || theirs == g.ReceivesAt {
+		return
+	}
+	g.ReceivesAt = theirs
+	failed := func(id string, err error) {
+		s.log().WarnContext(ctx, "where a person's mail arrives wasn't kept for another connection of theirs: it's asked again there", slog.String("grant", id), logerr.Err(err))
+	}
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
+	if err != nil {
+		failed(g.ID, err)
+		return
+	}
+	for _, it := range items {
+		var seen Grant
+		if json.Unmarshal(it.Doc, &seen) != nil || seen.ID == g.ID || !sameSignIn(&seen, g) {
+			continue
+		}
+		o, err := s.loadGrant(ctx, g.Tenant, seen.ID) // read again, for its version
+		if err == nil && sameSignIn(o, g) {
+			o.ReceivesAt = theirs
+			err = s.saveGrant(ctx, o)
+		}
+		if err != nil {
+			failed(seen.ID, err)
+		}
+	}
 }
 
 // whereToAsk is how an agent gets the address: from its person. It names none, since a refusal's words go to planque's log: the
