@@ -1,0 +1,1 @@
+- **An approved draft's apps are connected for its person, or for the very taf it's of.** `POST …/drafts/{draft}/connect` takes a person's own session, or that agent's own key; any other key of the account gets 403, and nothing is connected.

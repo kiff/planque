@@ -87,17 +87,23 @@ type jobConnectionView struct {
 	Status string `json:"status"`
 }
 
-// connectJob connects what a draft's approval names. Anyone with a key of the account may ask: a draft nobody approved
-// is a 404 that changes nothing, and asking again is safe.
+// connectJob connects what a draft's approval names, for whoever asksForDraft lets ask. A draft nobody approved is a 404
+// that changes nothing, and asking again is safe.
 func (s *Server) connectJob(w http.ResponseWriter, r *http.Request) {
 	tenant, draft := r.PathValue("tenant"), r.PathValue("draft")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	yes, a, err := s.jobYes(r.Context(), tenant, draft)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if !asksForDraft(me, yes) {
+		s.log().WarnContext(r.Context(), "a draft's apps weren't connected: another agent's key asked", slog.String("tenant", tenant), slog.String("draft", draft))
+		s.fail(w, r, apiError{http.StatusForbidden, "a taf's apps are connected by its person, or with that taf's own key: nothing was connected"})
 		return
 	}
 	// Whoever asked may stop waiting: an app half in KIFF would then be taken back, and its sign-in with it.
@@ -107,6 +113,15 @@ func (s *Server) connectJob(w http.ResponseWriter, r *http.Request) {
 		out = append(out, jobConnectionView{Grant: c.Grant, App: c.App, Status: s.connectNamed(ctx, tenant, yes, c, a)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"connections": out})
+}
+
+// asksForDraft says me may ask for the apps yes names: a person, with their own session, or the very agent the draft is
+// of. Never a key that names no agent, and nothing bound to another one.
+func asksForDraft(me kiff.Me, yes kiff.JobYes) bool {
+	if me.AgentID == "" {
+		return !me.APIKey
+	}
+	return me.AgentID == yes.Agent
 }
 
 // jobYes reads a draft's approval and checks it, or says why it connects nothing.
