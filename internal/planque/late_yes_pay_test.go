@@ -200,7 +200,7 @@ func TestALateYesPaysItsCaseOnTheFreshRead(t *testing.T) {
 				if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: skCheckout(g.ID, cart), Ver: 1}, rec, store.Cond{}); err != nil {
 					t.Fatal(err)
 				}
-				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, nil, "op_other", true); !ok {
+				if out, ok := e.s.armPay(ctx, g, cart, rec, 1, nil, "op_other"); !ok {
 					t.Fatalf("the other pay isn't armed: %v", out)
 				}
 			}
@@ -339,7 +339,7 @@ func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test", true); !ok {
+			if _, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_test"); !ok {
 				t.Fatal("not armed")
 			}
 		}, browser.CodeOutcomeUnknown},
@@ -364,10 +364,12 @@ func TestALateYesWithNothingAskedDescribesNothing(t *testing.T) {
 // Two questions can wait for the same things at one shop. Once one of them was
 // paid and nobody knows how it ended, a yes to the other buys nothing, however
 // late it comes, whatever was read since and whatever address the shop gives
-// the cart: the checkout's own mark lasts a day, on its address alone.
+// the cart: the checkout's own mark lasts a day, on its address alone. Nor does
+// it once the first one is known to have ordered, since neither question told
+// its person of the other.
 // Category: money
 // Attack: a second pay for what a first may have bought, approved days later or on a new checkout
-// Refused: outcome_unknown, no block, no order
+// Refused: outcome_unknown, or already_bought, no block, no order
 func TestALateYesNeverPaysBesideAPayThatMayHaveOrdered(t *testing.T) {
 	first := sharedLateYes(t)
 	at := func(op, url string) lateYes {
@@ -390,8 +392,9 @@ func TestALateYesNeverPaysBesideAPayThatMayHaveOrdered(t *testing.T) {
 		"a new checkout, read again since":              {second: anew, lose: true, read: true, late: 6 * 24 * time.Hour, code: browser.CodeOutcomeUnknown},
 		"other things on the same address":              {second: same, lose: true, item: "Red pen", late: 25 * time.Hour},
 		"a new checkout with other things":              {second: anew, lose: true, item: "Red pen", late: 25 * time.Hour},
-		"the first one's outcome was known":             {second: same, late: 48 * time.Hour},
-		"a new checkout, the first one's outcome known": {second: anew, late: 48 * time.Hour},
+		"the first one's outcome was known":             {second: same, late: 48 * time.Hour, code: browser.CodeAlreadyBought},
+		"a new checkout, the first one's outcome known": {second: anew, late: 48 * time.Hour, code: browser.CodeAlreadyBought},
+		"other things, the first one's outcome known":   {second: same, item: "Red pen", late: 48 * time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newBrowserEnv(t)
@@ -494,7 +497,7 @@ func TestAPaysMarkHoldsNoWordsAndGoesWithItsGrant(t *testing.T) {
 	e.payNow(g, l, block, start)
 	it, ok, _ := e.kv.Get(context.Background(), tenantPK(tenant), skPayMark(g.ID, l.op))
 	var kept map[string]string
-	if err := json.Unmarshal(it.Doc, &kept); !ok || err != nil || len(kept) != 5 || len(kept["salt"]) != 32 || len(kept["on"]) != 64 || len(kept["buys"]) != 64 || len(kept["op"]) != 64 || kept["on"] == kept["buys"] {
+	if err := json.Unmarshal(it.Doc, &kept); !ok || err != nil || len(kept) != 6 || len(kept["shop"]) != 64 || kept["shop"] == kept["buys"] || kept["shop"] == kept["on"] || len(kept["salt"]) != 32 || len(kept["on"]) != 64 || len(kept["buys"]) != 64 || len(kept["op"]) != 64 || kept["on"] == kept["buys"] {
 		t.Fatalf("kept: %v %s", ok, it.Doc)
 	}
 	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+g.ID, nil, e.phone, ""); st != 200 {
@@ -684,10 +687,12 @@ func TestAnUnknownPaysCardEndsBeforeItsHoldGoes(t *testing.T) {
 		late   time.Duration
 		code   string
 		status string
+		gone   bool
 	}{
-		"its card ended":          {true, time.Hour, "", "canceled"},
-		"its card can't be ended": {false, time.Hour, CodeRecordUnavailable, "active"},
-		"its task may still run":  {true, 12 * time.Minute, browser.CodeBrowserBusy, "active"},
+		"its card ended":          {true, time.Hour, "", "canceled", false},
+		"its card can't be ended": {false, time.Hour, CodeRecordUnavailable, "active", false},
+		"its task may still run":  {true, 12 * time.Minute, browser.CodeBrowserBusy, "active", false},
+		"its card has no record":  {true, time.Hour, CodeRecordUnavailable, "active", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newBrowserEnv(t)
@@ -709,8 +714,13 @@ func TestAnUnknownPaysCardEndsBeforeItsHoldGoes(t *testing.T) {
 				t.Fatal(err)
 			}
 			lease := payjob.Lease{Tenant: tenant, Case: "pc_1", Version: 1, Holder: "op_first", Amount: 250, Currency: "EUR", Host: "shop.example"}
-			if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, &lease, "op_first", true); !ok {
+			if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, &lease, "op_first"); !ok {
 				t.Fatalf("armed: %v", out)
+			}
+			if c.gone {
+				if _, _, err := e.kv.Delete(ctx, pkIssuing, skCaseCard(tenant, "pc_1", 1)); err != nil {
+					t.Fatal(err)
+				}
 			}
 			e.nowIs(start.Add(c.late))
 			kept, refused := e.s.settlePays(ctx, g, []string{"op_other", "op_first"})

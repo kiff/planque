@@ -149,6 +149,9 @@ type askedPay struct {
 	// At is when: a pay for the same things made since, with an outcome that
 	// isn't known, stops this one (stoppedBy).
 	At time.Time `json:"at"`
+	// Named is the purchase its checkout's read told of (checkoutRecord.Named):
+	// one that ordered since stops this one, whoever says yes to it.
+	Named time.Time `json:"named,omitzero"`
 }
 
 // skAsked is where the pay op of g is kept as asked: beside the checkouts
@@ -160,6 +163,27 @@ func skAsked(g *Grant, op string) string { return "CHECKOUT#" + g.ID + "#ASKED#"
 func (a browserArgs) asks(co browser.Checkout, salt string) string {
 	b, _ := json.Marshal([]string{salt, a.URL, a.Ref, co.Key()})
 	return hashOf(string(b))
+}
+
+// keepAsked keeps what the pay op is asked on, once: a yes is held to the first
+// asking, so a second one of the same op, as a gateway that lost the answer
+// makes it, writes nothing over it. same is whether this asking is the one kept.
+func (s *Server) keepAsked(ctx context.Context, g *Grant, op string, a browserArgs, rec checkoutRecord) (same bool, err error) {
+	salt, err := randomHex(16)
+	if err != nil {
+		return false, err
+	}
+	pk, sk := tenantPK(g.Tenant), skAsked(g, op)
+	asked := askedPay{Salt: salt, Asks: a.asks(rec.Checkout, salt), At: s.now().UTC(), Named: rec.Named}
+	err = putDoc(ctx, s.KV, store.Item{PK: pk, SK: sk, Ver: 1, TTL: s.now().Add(shownKept).Unix()}, asked, store.Cond{NotExists: true})
+	if !errors.Is(err, store.ErrCondition) {
+		return err == nil, err
+	}
+	var was askedPay
+	if _, err := getDoc(ctx, s.KV, pk, sk, &was); err != nil {
+		return false, err
+	}
+	return a.asks(rec.Checkout, was.Salt) == was.Asks && rec.Named.Equal(was.Named), nil
 }
 
 // describeCheckout answers the gateway's describe of the pay a: the kept
@@ -204,13 +228,13 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		return OpNotSent, browserRefusal(browser.CodeTotalUnread, "the checkout was read too long ago: read it again first", false)
 	}
 	// held refuses this pay beside another for the same things: one made since
-	// made whose outcome isn't known, or one that ordered, known since known.
-	held := func(lines []browser.Line, made, known time.Time) (any, bool) {
-		lost, done, err := s.paysBeside(ctx, g, a.URL, lines, "")
+	// made whose outcome isn't known, or one that ordered and isn't named.
+	held := func(same func(payMark) bool, made, named time.Time) (any, bool) {
+		lost, done, err := s.paysBeside(ctx, g, same, "")
 		if err != nil {
 			return browserRefusal(CodeRecordUnavailable, "planque could not read the pays made at this shop", false), true
 		}
-		m := stoppedBy(lost, done, made, known)
+		m := stoppedBy(lost, done, made, named)
 		if m == nil {
 			return nil, false
 		}
@@ -222,7 +246,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 	if first {
 		// A new ask waits as long as the checkout's own mark lasts, on whatever
 		// address the shop gives the cart: a Card may let it go by itself.
-		if out, stop := held(rec.Checkout.Lines, s.now().Add(-unknownKept), rec.ReadAt); stop {
+		if out, stop := held(sameThings(a.URL, rec.Checkout.Lines), s.now().Add(-unknownKept), rec.Named); stop {
 			return OpNotSent, out
 		}
 	} else {
@@ -234,7 +258,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		}
 		// Where the page isn't what was asked any more, another pay on this
 		// address may be why, and that's what is said.
-		beside, lost := held(nil, was.At, time.Time{})
+		beside, lost := held(onCheckout(a.URL), was.At, was.Named)
 		if stale {
 			now, state, out := s.openCheckout(ctx, g, p, a.URL)
 			if now == nil && lost {
@@ -253,7 +277,7 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		if a.asks(rec.Checkout, was.Salt) != was.Asks {
 			return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "the checkout isn't what the owner was asked about any more (its lines, its total, the shop or the address): nothing was paid; read it with "+checkoutName(g)+", and ask for the pay again", false)
 		}
-		if out, stop := held(rec.Checkout.Lines, was.At, time.Time{}); stop {
+		if out, stop := held(sameThings(a.URL, rec.Checkout.Lines), was.At, was.Named); stop {
 			return OpNotSent, out
 		}
 	}
@@ -308,12 +332,12 @@ func (s *Server) describeCheckout(ctx context.Context, g *Grant, p permit.Permit
 		return OpNotSent, browserRefusal(CodeBadArguments, "this checkout was described for too many pays: read it again", false)
 	}
 	if first {
-		salt, err := randomHex(16)
-		if err == nil {
-			err = putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: skAsked(g, op), Ver: 1, TTL: s.now().Add(shownKept).Unix()}, askedPay{Salt: salt, Asks: a.asks(co, salt), At: s.now().UTC()}, store.Cond{})
-		}
+		same, err := s.keepAsked(ctx, g, op, a, rec)
 		if err != nil {
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep what this pay is asked on", false)
+		}
+		if !same {
+			return OpNotSent, browserRefusal(browser.CodeCheckoutChanged, "this pay was asked for already, on a checkout that was something else: nothing was paid; ask for the pay again as a new call", false)
 		}
 	}
 	cond := store.Cond{Ver: &it.Ver}

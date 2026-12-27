@@ -350,6 +350,18 @@ func (s *Server) endCaseCard(ctx context.Context, tenant, caseID string, version
 	return true
 }
 
+// endPayingCard ends the card a case's pay was armed with, whose outcome isn't
+// known. No such pay starts without its card's record (markCardPaying), so one
+// that isn't there says nothing of the card, which could still be charged.
+func (s *Server) endPayingCard(ctx context.Context, tenant, caseID string, version int) bool {
+	var card issuedCard
+	if _, err := getDoc(ctx, s.KV, pkIssuing, skCaseCard(tenant, caseID, version), &card); err != nil {
+		s.log().WarnContext(ctx, "pay: an armed case's card has no record that could be read", slog.String("case", caseID), logerr.Err(err))
+		return false
+	}
+	return s.endCaseCard(ctx, tenant, caseID, version, cardEndedNotOrdered)
+}
+
 // keepCardEnded writes on both of a canceled card's records when and why it
 // was canceled. A write that fails is logged: the card is canceled at Stripe
 // all the same, and the sweep finds no active card to cancel again.
@@ -700,7 +712,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	if !s.markCardPaying(ctx, card) {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't mark the case's card as paying: nothing was paid", false)
 	}
-	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, &pa.Lease, pa.Lease.Holder, p.Approval != ""); !ok {
+	if refusal, ok := s.armPay(ctx, g, a.URL, rec, ver, &pa.Lease, pa.Lease.Holder); !ok {
 		return OpNotSent, refusal
 	}
 	id, err := s.mintAssignment(ctx, g.ID, payjob.Assignment{Lease: pa.Lease, Checkout: a.URL, Approved: pa.Checkout, Delivery: pa.Delivery, CardID: pa.CardID, CardAccount: card.Account})
