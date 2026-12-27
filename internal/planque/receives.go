@@ -102,7 +102,7 @@ func whereToAsk(g *Grant) string {
 	if g.mailbox() != "" {
 		return "To the person themselves it may go to this connection's mailbox, as its view says it. For anybody else, ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give"
 	}
-	words := "Ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give: an account's name says how they sign in, and not where their mail arrives"
+	words := "Ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give: an account's name says how they sign in, and may not be where their mail arrives"
 	if contract.PlainAddress(accountLabel(g)) {
 		words += ". This connection's account_name may be one of the choices, with these words beside it, in the person's own language: \"" + besideTheName + "\""
 	}
