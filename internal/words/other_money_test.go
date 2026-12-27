@@ -26,6 +26,18 @@ func TestEveryLanguageSaysASignInIsSomebodyElses(t *testing.T) {
 	}
 }
 
+// A no to a request is said as one in every language, and never by the word for a connection that was ended.
+func TestEveryLanguageSaysANo(t *testing.T) {
+	for _, lang := range Languages {
+		if s := declined[lang]; s == "" || lang != "en" && s == declined["en"] || s == Approve(lang).Disconnected {
+			t.Errorf("%s: %q", lang, s)
+		}
+	}
+	if len(declined) != len(Languages) || DeclinedIn("sv") != declined["en"] {
+		t.Errorf("%d languages of %d", len(declined), len(Languages))
+	}
+}
+
 // Whoever lets a taf change things where every taf before it only looked reads so in every language.
 func TestEveryLanguageSaysAConnectionOnlyLookedUntilNow(t *testing.T) {
 	for _, lang := range Languages {

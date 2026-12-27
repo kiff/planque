@@ -486,6 +486,10 @@ type Grant struct {
 	// every app words it from the cause. A grant signed out before this field
 	// has none, and reads as an unknown cause.
 	SignedOutCause string `json:"signed_out_cause,omitempty"`
+	// FailedCause is planque's code for why a request failed, where an app says
+	// it otherwise than a fault: FailedDeclined alone. Empty for every other one,
+	// and for a request declined before this field.
+	FailedCause string `json:"failed_cause,omitempty"`
 	// HeldUntil is when a held sign-in that isn't connected (a listed
 	// grant, or its tools waiting for approval) is revoked if nothing
 	// connected it: planque keeps no live vendor token the taf doesn't use.
