@@ -20,6 +20,7 @@ import (
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
+	"github.com/kiff/planque/internal/profile"
 )
 
 // kiffConnection is t as KIFF's gateway registers it: relayed to g, with
@@ -31,7 +32,24 @@ func kiffConnection(g *Grant, t GrantedTool, transport, app string) kiff.Connect
 		IdempotencyArg: IdempotencyArg, ReadOnly: t.ReadOnly, Mode: "relay", Audience: g.Audience, Credential: transport,
 		ResourceArg: cmp.Or(t.ResourceArg, t.schemaResource(), t.replyRecord()), UnitLookup: t.UnitLookup, AmountLookup: t.AmountLookup, RecipientLookup: t.RecipientLookup, VendorTool: vendorToolOf(t),
 		App: app, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t), DraftFixed: t.DraftFixed, VendorArgs: sendsAsNamed(g, t),
-		Calls: t.Calls}
+		Calls: t.Calls, ReachesOnly: reachesOnly(g, t.Name)}
+}
+
+// reachesOnly are the addresses g's profile says that every message of the tool goes to (sayWhoReached), or nil.
+func reachesOnly(g *Grant, tool string) []string {
+	if len(g.Request.Profile) == 0 {
+		return nil
+	}
+	p, err := profile.Parse(g.Request.Profile)
+	if err != nil {
+		return nil
+	}
+	for _, op := range p.Operations {
+		if op.Tool == tool && op.Resource != nil {
+			return op.Resource.Only
+		}
+	}
+	return nil
 }
 
 // kiffConnection is kiffConnection with g's app, and its name for people.

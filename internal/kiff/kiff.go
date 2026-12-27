@@ -373,6 +373,10 @@ type Connection struct {
 	// reviewed row of a call by it, where the tool's name alone says too little. Taken only when the tool is created. nil where
 	// planque can't say one address, and KIFF then knows nothing of the call.
 	Calls *VendorCall `json:"calls,omitempty"`
+	// ReachesOnly are the addresses that every message of the tool goes to, as the request's profile says it (resource.only) and its
+	// person signs it: KIFF draws the Card by it, and lets a mail go within its count only where the signed profile says the same.
+	// Said when the tool is registered and never after, so one registered before goes on asking.
+	ReachesOnly []string `json:"reaches_only,omitempty"`
 }
 
 // VendorCall is where a tool's calls go at its vendor (contract.VendorCall).

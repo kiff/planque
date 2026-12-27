@@ -153,3 +153,56 @@ func TestAnAdditionKeepsWhoWasSigned(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: KIFF hears who a mail reaches as its approval says it, before the yes and after it, and of no other tool
+// Category: disclosure
+// Attack: KIFF is told "only you" of a mail whose approval says that it can reach people outside, so its card says one thing and its approval another
+// Refused: both are read from the one profile that its person signs
+func TestKIFFHearsWhoAMailReachesAsItsApprovalSaysIt(t *testing.T) {
+	const me = "ana@shop.example"
+	for name, c := range map[string]struct {
+		tool ToolRequest
+		want []string
+	}{
+		"fixed":        {mailAsk(map[string]string{"to": `"` + me + `"`}, "subject", "body"), []string{me}},
+		"cc left free": {mailAsk(map[string]string{"to": `"` + me + `"`}, "subject", "body", "cc_emails"), nil},
+		"to left free": {mailAsk(nil, "to", "subject", "body"), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := newConnectorFixture(t)
+			f.mails = true
+			id := listConnector(t, e, f)
+			path := "/v1/accounts/" + tenant + "/grants/" + id
+			if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{c.tool}, "profile": mailProfile(sends("send_mail"))}, nil, "k_setup"); st != 200 {
+				t.Fatalf("set tools: %d %v", st, out)
+			}
+			told := func(when string, needed bool) {
+				t.Helper()
+				g, err := e.s.loadGrant(context.Background(), tenant, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				seen := false
+				for _, conn := range e.kiff.Connections(tenant) {
+					if conn.URL != g.Audience {
+						continue
+					}
+					seen = true
+					if !slices.Equal(conn.ReachesOnly, c.want) {
+						t.Errorf("%s, KIFF is told %q, want %q", when, conn.ReachesOnly, c.want)
+					}
+				}
+				if needed && !seen {
+					t.Errorf("%s, KIFF has no tool of it", when)
+				}
+			}
+			told("before the yes", true)
+			g, _ := e.s.loadGrant(context.Background(), tenant, id)
+			ph, _ := profile.Digest(g.Request.Profile)
+			if st, out := e.do("POST", path+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": ProfileDigests{ProfileSHA256: ph, WordsSHA256: strings.Repeat("a", 64)}}, e.phone, ""); st != 200 {
+				t.Fatalf("approve: %d %v", st, out)
+			}
+			told("after it", true)
+		})
+	}
+}
