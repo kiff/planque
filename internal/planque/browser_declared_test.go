@@ -235,7 +235,7 @@ func TestTheJobsOneYesConnectsItsBrowser(t *testing.T) {
 		t.Fatalf("as served: %v %+v", ok, c)
 	}
 	connect := func(draft string) (int, string) {
-		st, out := e.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_setup")
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_taf")
 		if cs, _ := out["connections"].([]any); len(cs) == 1 {
 			return st, cs[0].(map[string]any)["status"].(string)
 		}
