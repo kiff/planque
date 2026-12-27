@@ -66,6 +66,9 @@ func TestAnApprovedCallRunsOnAPageThatMoved(t *testing.T) {
 	if code(sc) != "" || len(r.acts) == 0 {
 		t.Fatalf("an approved search on a moved page: %s", out)
 	}
+	if strings.Contains(out, "the search") || strings.Contains(mustJSONString(sc), "sends") {
+		t.Fatalf("the taf is told what a press sends: %s", out)
+	}
 	if s := r.sent(); !strings.Contains(s, "f12") || !strings.Contains(s, "c12") || strings.Contains(s, "f11") {
 		t.Fatalf("not run on the page as it reads now: %s", s)
 	}

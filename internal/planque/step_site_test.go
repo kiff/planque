@@ -231,6 +231,9 @@ func TestHowALateYesEndedIsSaid(t *testing.T) {
 			if (code(sc) == browser.CodePageChanged) != (c.end != lateSame) || !strings.Contains(out, c.words) {
 				t.Fatalf("answered %s", out)
 			}
+			if strings.Contains(mustJSONString(sc), `"sends"`) {
+				t.Errorf("the taf is told what a press sends: %s", out)
+			}
 			var said []string
 			for line := range strings.Lines(log.String()) {
 				if strings.Contains(line, "a yes met its page") {
