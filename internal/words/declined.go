@@ -24,7 +24,7 @@ var declined = map[string]string{
 	"bn": "প্রত্যাখ্যাত",
 	"ca": "Rebutjat",
 	"cs": "Odmítnuto",
-	"dv": "ދެކޮޅުހެދިއްޖެ",
+	"dv": "ދެކޮޅު ހެދިފައި",
 	"dz": "ངོས་ལེན་མ་འབད",
 	"el": "Απορρίφθηκε",
 	"et": "Tagasi lükatud",
