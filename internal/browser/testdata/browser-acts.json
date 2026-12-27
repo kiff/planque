@@ -1132,6 +1132,9 @@
           "form": {
             "method": "post",
             "action": "https://shop.example/f"
+          },
+          "chrome": {
+            "host": "https://shop.example"
           }
         },
         {
