@@ -402,7 +402,16 @@ form can send with the most times it can go out, from its structure at the
 read: every enabled named field once (a hidden one too, a radio group once,
 a multiple select once per option that can be picked), and of the buttons
 only the submitter (an image button as `name.x` and `name.y`).
-Never a value, and the act's own steps never change it. A `get` form with
+Never a value, and the act's own steps never change it. It also has
+`search: true` where the page itself marks its form as a search: the form, or a
+box around it, has the search role or is the `search` element, or each of its
+fields that a person types in is of type `search`. A form with a field of
+several lines, or with an editable box in it, never has it. No word on the page is read for it. A step may
+leave it out, and is then decided on as any form's; it can't say it where the
+read doesn't. Where a call names a search and its person wasn't asked, each fill
+before it goes in that form's own field of one line: into any other field, a
+message box beside it or another form's, nothing is typed (`form_mismatch`). A
+`get` form with
 more than 64 names, a name sent more than 64 times, a name over 128 bytes, with
 a control character or holding what a read masks, names over 2,048 bytes in
 all, a `dirname` or a form-associated custom element says its `{host}` alone;

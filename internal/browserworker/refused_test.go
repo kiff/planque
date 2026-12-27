@@ -234,8 +234,8 @@ func TestTheFakeShopsNewsletterMarksOnlyTheFormThatShowsAField(t *testing.T) {
 	if leave.Form == nil || !reflect.DeepEqual(*leave.Form, browser.FormMark{Host: "https://shop.example"}) {
 		t.Errorf("Leave the list, of hidden fields only, has the mark %+v, want its host and nothing else", leave.Form)
 	}
-	// The mark names what the form can send: its one search field, q.
-	want := browser.FormMark{Method: "get", Action: "https://shop.example/newsletter/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}}
+	// The mark names what the form can send, its one search field, q, and that it's a search.
+	want := browser.FormMark{Method: "get", Action: "https://shop.example/newsletter/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}, Search: true}
 	if find.Form == nil || !find.Form.Same(want) {
 		t.Errorf("Find, with a search field, has the mark %+v, want %+v", find.Form, want)
 	}

@@ -140,8 +140,15 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if kinds["Card number"] != "card" || kinds["Security code"] != "card" || kinds["Email"] != "email" || kinds["Coupon"] != "text" {
 		t.Errorf("kinds: %v", kinds)
 	}
+	// What's random is left out, since it can hold "123" by chance: the test server's port (127.0.0.1:38123), and what each
+	// field and control says it sends, a digest that its own tests hold and that no taf is shown (browser.Mask).
+	for i := range p.Fields {
+		p.Fields[i].Sends = ""
+	}
+	for i := range p.Controls {
+		p.Controls[i].Sends = ""
+	}
 	raw, _ := json.Marshal(p)
-	// The test server's own address is left out: its random port can hold "123" (127.0.0.1:38123).
 	carried := strings.ReplaceAll(string(raw), strings.TrimPrefix(s.URL, "http://"), "")
 	for _, secret := range []string{"4242", "123"} {
 		if strings.Contains(carried, secret) {
