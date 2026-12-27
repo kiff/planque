@@ -1,0 +1,1 @@
+- **A no to a connection's request reads as a no.** It stays `failed`, as it was, and carries `failed_cause: "declined"` beside it; its line says "Declined" where it said "Not connected", in every language planque speaks. A request that broke or ran out says what it said before, and so does one that was declined before this version.

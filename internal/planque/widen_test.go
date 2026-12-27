@@ -12,7 +12,7 @@ import (
 // grantsKept are the account's connections as they're kept, a snapshot of an API's description among them.
 func (e *env) grantsKept() []string {
 	e.t.Helper()
-	return slices.DeleteFunc(mustQuery(e.t, e), func(sk string) bool { return sk == skLiveIndexed })
+	return slices.DeleteFunc(mustQuery(e.t, e), func(sk string) bool { return sk == skLiveIndexedGSI || sk == skListIndexed })
 }
 
 // adds asks for tools on the connection id, and yes approves what waits there.

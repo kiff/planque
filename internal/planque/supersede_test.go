@@ -102,12 +102,12 @@ func TestANewRequestEndsTheSameAgentsEarlierPendingOne(t *testing.T) {
 	for _, lang := range []string{"en", "fr", "es"} {
 		w := words.Approve(lang)
 		ended := load(first)
-		if got := statusIn(w, ended); got == w.WaitingForYou || got != w.Disconnected {
+		if got := statusIn(lang, ended); got == w.WaitingForYou || got != w.Disconnected {
 			t.Errorf("%s: an ended request reads %q", lang, got)
 		}
 		failed := *ended
 		failed.Status = StatusFailed
-		if got := statusIn(w, &failed); got == w.WaitingForYou || got != w.NotConnected {
+		if got := statusIn(lang, &failed); got == w.WaitingForYou || got != w.NotConnected {
 			t.Errorf("%s: a failed request reads %q", lang, got)
 		}
 	}

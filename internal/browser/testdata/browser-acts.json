@@ -994,6 +994,222 @@
       ]
     },
     {
+      "name": "a search is what the page itself marks as one, in Greek and in Thai: a search field, with a choice, a tick and a hidden field beside it; a form that has the search role, one inside a box that has it in capitals, and one inside the search element, each with a text field",
+      "html": "<form action=\"/a\"><input type=\"search\" name=\"q\" aria-label=\"Αναζήτηση\"><select name=\"c\" aria-label=\"Κατηγορία\"><option>1</option></select><input type=\"checkbox\" name=\"s\" aria-label=\"Διαθέσιμα\"><input type=\"hidden\" name=\"z\" value=\"1\"><button>Άλφα</button></form><form action=\"/b\" role=\"search\"><input name=\"q\" aria-label=\"ค้นหา\"><button>เบต้า</button></form><div role=\"SEARCH\"><form action=\"/c\"><input name=\"q\" aria-label=\"คำ\"><button>แกมมา</button></form></div><search><form action=\"/d\"><input name=\"q\" aria-label=\"Λέξη\"><button>Δέλτα</button></form></search>",
+      "marks": [
+        {
+          "control": "Άλφα",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/a",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1,
+              "c": 1,
+              "s": 1,
+              "z": 1
+            },
+            "search": true
+          }
+        },
+        {
+          "field": "Αναζήτηση",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/a",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1,
+              "c": 1,
+              "s": 1,
+              "z": 1
+            },
+            "search": true
+          }
+        },
+        {
+          "control": "เบต้า",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/b",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            },
+            "search": true
+          }
+        },
+        {
+          "control": "แกมมา",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/c",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            },
+            "search": true
+          }
+        },
+        {
+          "control": "Δέλτα",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/d",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            },
+            "search": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "what looks like a search and isn't marked as one, in Finnish: a text field with a search's words and name; a search field with a text field, a number or a date beside it; a form with a choice and a tick and nothing to type in; a field of several lines, inside a search role too; and a POST and a form with no name to send, each with the search role",
+      "html": "<form action=\"/a\" id=\"search\" class=\"search\"><input name=\"search\" placeholder=\"Hae\" aria-label=\"Hae kaupasta\"><button>Hae</button></form><form action=\"/b\"><input type=\"search\" name=\"q\" aria-label=\"Tuote\"><input name=\"m\" aria-label=\"Viesti\"><button>Yksi</button></form><form action=\"/c\"><input type=\"search\" name=\"q\" aria-label=\"Tuote 2\"><input type=\"number\" name=\"n\" aria-label=\"Määrä\"><button>Kaksi</button></form><form action=\"/d\"><input type=\"search\" name=\"q\" aria-label=\"Tuote 3\"><input type=\"date\" name=\"d\" aria-label=\"Päivä\"><button>Kolme</button></form><form action=\"/e\" role=\"search\"><textarea name=\"q\" aria-label=\"Kysymys\"></textarea><button>Neljä</button></form><form action=\"/f\" method=\"post\" role=\"search\"><input name=\"q\" aria-label=\"Sana\"><button>Viisi</button></form><form action=\"/g\" role=\"search\"><input aria-label=\"Nimetön\"><button>Kuusi</button></form><form action=\"/h\"><select name=\"c\" aria-label=\"Koko\"><option>1</option></select><input type=\"checkbox\" name=\"s\" aria-label=\"Varastossa\"><button>Seitsemän</button></form>",
+      "marks": [
+        {
+          "control": "Hae",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/a",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "search": 1
+            }
+          }
+        },
+        {
+          "control": "Yksi",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/b",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1,
+              "m": 1
+            }
+          }
+        },
+        {
+          "control": "Kaksi",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/c",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1,
+              "n": 1
+            }
+          }
+        },
+        {
+          "control": "Kolme",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/d",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1,
+              "d": 1
+            }
+          }
+        },
+        {
+          "control": "Neljä",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/e",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Viisi",
+          "form": {
+            "method": "post",
+            "action": "https://shop.example/f"
+          },
+          "chrome": {
+            "host": "https://shop.example"
+          }
+        },
+        {
+          "control": "Kuusi",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/g"
+          }
+        },
+        {
+          "control": "Seitsemän",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/h",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "c": 1,
+              "s": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "an editable box takes several lines as a textarea does, in Swedish: a form with the search role, one inside the search element and one whose only field is a search field aren't searches with one inside them, and one with a box that nobody can edit still is",
+      "html": "<form action=\"/a\" role=\"search\"><input name=\"q\" aria-label=\"Sök\"><div contenteditable aria-label=\"Meddelande\"></div><button>Ett</button></form><search><form action=\"/b\"><input name=\"q\" aria-label=\"Sök 2\"><p><span contenteditable=\"plaintext-only\" role=\"textbox\" aria-label=\"Meddelande 2\"></span></p><button>Två</button></form></search><form action=\"/c\"><input type=\"search\" name=\"q\" aria-label=\"Sök 3\"><div contenteditable=\"TRUE\" aria-label=\"Meddelande 3\"></div><button>Tre</button></form><form action=\"/d\" role=\"search\"><input name=\"q\" aria-label=\"Sök 4\"><div contenteditable=\"FALSE\">Skriv ett ord</div><button>Fyra</button></form>",
+      "marks": [
+        {
+          "control": "Ett",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/a",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Två",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/b",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Tre",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/c",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Fyra",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/d",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            },
+            "search": true
+          }
+        }
+      ]
+    },
+    {
       "name": "a page that can't scroll (its body's overflow hidden, which passes to the page), in Portuguese: a field placed past its right edge or its bottom leaves its form its host alone, and fields in view keep the whole mark, one of them below the body's own 20 pixels, which don't clip it",
       "html": "<style>body{overflow:hidden;height:20px;margin:0}</style><form action=\"/longe\"><input aria-label=\"Longe\" style=\"position:absolute;left:5000px;top:10px\"><button>Procurar longe</button></form><form action=\"/fundo\"><input aria-label=\"Fundo\" style=\"position:absolute;top:5000px;left:10px\"><button>Procurar no fundo</button></form><form action=\"/aqui\"><input aria-label=\"Aqui\"><button>Procurar aqui</button></form><form action=\"/perto\"><input aria-label=\"Perto\" style=\"position:absolute;top:100px;left:10px\"><button>Procurar perto</button></form>",
       "marks": [
@@ -1132,6 +1348,33 @@
         "submits": true,
         "form": {
           "host": ""
+        }
+      },
+      {
+        "ref": "c7",
+        "label": "Look",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/wares",
+          "enctype": "application/x-www-form-urlencoded",
+          "fields": {
+            "q": 1
+          },
+          "search": true
+        }
+      },
+      {
+        "ref": "c8",
+        "label": "Ask",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/ask",
+          "enctype": "application/x-www-form-urlencoded",
+          "fields": {
+            "q": 1
+          }
         }
       }
     ],
@@ -1410,6 +1653,81 @@
         "submits": true,
         "form": {
           "host": "https://shop.example"
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a search said as the read gives it",
+      "act": {
+        "kind": "click",
+        "ref": "c7",
+        "label": "Look",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/wares",
+          "enctype": "application/x-www-form-urlencoded",
+          "fields": {
+            "q": 1
+          },
+          "search": true
+        }
+      },
+      "answer": null
+    },
+    {
+      "name": "a search said without its mark: it's asked about as any form is",
+      "act": {
+        "kind": "click",
+        "ref": "c7",
+        "label": "Look",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/wares",
+          "enctype": "application/x-www-form-urlencoded",
+          "fields": {
+            "q": 1
+          }
+        }
+      },
+      "answer": null
+    },
+    {
+      "name": "a search said as not one",
+      "act": {
+        "kind": "click",
+        "ref": "c7",
+        "label": "Look",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/wares",
+          "enctype": "application/x-www-form-urlencoded",
+          "fields": {
+            "q": 1
+          },
+          "search": false
+        }
+      },
+      "answer": "form_mismatch"
+    },
+    {
+      "name": "a form said to be a search where its page doesn't say so",
+      "act": {
+        "kind": "click",
+        "ref": "c8",
+        "label": "Ask",
+        "submits": true,
+        "form": {
+          "method": "get",
+          "action": "https://shop.example/ask",
+          "enctype": "application/x-www-form-urlencoded",
+          "fields": {
+            "q": 1
+          },
+          "search": true
         }
       },
       "answer": "form_mismatch"

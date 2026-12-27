@@ -151,6 +151,66 @@ func TestAFormThatSaysItsHostAloneIsNamedFirst(t *testing.T) {
 	}
 }
 
+// Invariant: the words of a search that runs with nobody asked go in that form's own field of one line, and nowhere else on the page
+// Category: what leaves
+// Attack: a message typed in the box beside the search, or in another form's field, on a call that a Card let through as a search, and sent by the page's own script
+// Refused: nothing is typed and nothing is pressed; on its person's own yes, or as no search, the call runs as it's written
+func TestASearchsWordsGoInItsOwnField(t *testing.T) {
+	mark := browser.FormMark{Method: "get", Action: "https://shop.example/find", Enctype: "application/x-www-form-urlencoded", Fields: map[string]int{"q": 1}, Search: true}
+	other := mark
+	other.Action = "https://shop.example/notes"
+	plain := mark
+	plain.Search = false
+	for _, c := range []struct {
+		name, fill string
+		said       browser.FormMark
+		person     bool
+		runs       bool
+	}{
+		{"its own field", "q", mark, false, true},
+		{"a message box beside it", "message", mark, false, false},
+		{"another search's field", "notes", mark, false, false},
+		{"a field of no form", "loose", mark, false, false},
+		{"a message box, on their yes", "message", mark, true, true},
+		{"a message box, and no search said", "message", plain, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connectSites("shop.example")
+			page := e.b.PageOf(fakes.ShopItem)
+			page.Fields = []browser.Field{
+				{Ref: "q", Label: "Find", Kind: "search", Form: &mark},
+				{Ref: "message", Label: "Message", Kind: "textarea"},
+				{Ref: "notes", Label: "Notes", Kind: "search", Form: &other},
+				{Ref: "loose", Label: "Loose", Kind: "text"},
+			}
+			page.Controls = []browser.Control{{Ref: "add", Label: "Go", Submits: true, Form: &mark}}
+			e.b.Pages = map[string]browser.Page{fakes.ShopItem: page}
+			e.run = "run_search"
+			_, opened := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+			labels := map[string]string{"q": "Find", "message": "Message", "notes": "Notes", "loose": "Loose"}
+			op := "op_act_" + randomSuffix()
+			raw := mustJSON(map[string]any{"url": fakes.ShopItem, "read": opened["read"], IdempotencyArg: op, "steps": []map[string]any{
+				{"fill": c.fill, "value": "blue pens", "label": labels[c.fill]},
+				{"click": "add", "label": "Go", "submits": true, "form": c.said},
+			}})
+			mint := fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browseAct, Sub: g.Request.Agent, Op: op, Args: raw, Run: e.run}
+			if c.person {
+				mint.Approval = "exc_" + op
+			}
+			before := len(e.b.Steps)
+			out, sc := textOf(e.s.call(context.Background(), g, browseAct, raw, e.kiff.Mint(mint)))
+			ran := len(e.b.Steps) - before
+			switch {
+			case c.runs && (code(sc) != "" || ran != 2):
+				t.Fatalf("%d steps ran, not both: %s", ran, out)
+			case !c.runs && (code(sc) != browser.CodeFormMismatch || ran != 0 || !strings.Contains(out, "leave search out")):
+				t.Fatalf("%d steps ran, not none: %s", ran, out)
+			}
+		})
+	}
+}
+
 // lateCase is what became of a page the owner's yes was asked on, and how that
 // page differs from latePage, if it does.
 type lateCase struct {

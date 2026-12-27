@@ -46,13 +46,13 @@ func (s *Server) logFormMarks(ctx context.Context, g *Grant, tool string, page b
 		}
 		slices.Sort(fields)
 		line := strings.Join(fields, " ")
-		key := m.Method + " " + host + " " + m.Enctype + " " + line
+		key := m.Method + " " + host + " " + m.Enctype + " " + line + " " + strconv.FormatBool(m.Search)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
 		keys := 0
-		for _, set := range []bool{m.Method != "", m.Action != "" || m.HostOnly(), m.Enctype != "", len(m.Fields) > 0} {
+		for _, set := range []bool{m.Method != "", m.Action != "" || m.HostOnly(), m.Enctype != "", len(m.Fields) > 0, m.Search} {
 			if set {
 				keys++
 			}

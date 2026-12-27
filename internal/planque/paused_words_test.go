@@ -24,7 +24,7 @@ func TestAPausedGrantReadsInThePersonsWordsNeverItsEnglishWhy(t *testing.T) {
 		for _, lang := range words.Languages {
 			w := words.Approve(lang)
 			g := &Grant{Status: StatusPending, Paused: &Pause{Tool: "sheets_batch_update", Kind: c.kind, Why: "Google Sheets changed GOOGLESHEETS_BATCH_UPDATE since you approved it"}}
-			got := statusIn(w, g)
+			got := statusIn(lang, g)
 			if want := fmt.Sprintf(w.PausedF, c.pick(w)); got != want {
 				t.Errorf("%s kind %q: %q, want %q", lang, c.kind, got, want)
 			}

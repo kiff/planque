@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/kiff/planque/internal/words"
 )
 
 func (e *env) sayNo(id, who string) (int, map[string]any) {
@@ -26,6 +28,31 @@ func (e *env) endedByANo(id, digest string) {
 	}
 	if got := e.statusOf(id); got != StatusFailed {
 		e.t.Fatalf("the late yes moved it to %s", got)
+	}
+	st, seen := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id, nil, nil, "s_owner")
+	if st != 200 || seen["status"] != StatusFailed || seen["failed_cause"] != FailedDeclined || seen["status_words"] != "Declined" {
+		e.t.Fatalf("a no is shown as: %d %v, %v, %v", st, seen["status"], seen["failed_cause"], seen["status_words"])
+	}
+}
+
+// Invariant: only a person's no is said as a no
+// Category: truth
+// Refused: a request that broke or ran out, and one that's no longer failed, carry no cause and read as before
+func TestOnlyANoIsSaidAsANo(t *testing.T) {
+	for _, g := range []Grant{
+		{Status: StatusFailed, Reason: "not approved in time: nobody signed the request within 7 days"},
+		{Status: StatusPending, FailedCause: FailedDeclined},
+		{Status: StatusConnected, FailedCause: FailedDeclined},
+	} {
+		if got := failedCauseOf(&g); got != "" || statusIn("en", &g) == words.DeclinedIn("en") {
+			t.Errorf("%s, %q: cause %q, read as %q", g.Status, g.FailedCause, got, statusIn("en", &g))
+		}
+	}
+	no := Grant{Status: StatusFailed, FailedCause: FailedDeclined}
+	for _, lang := range words.Languages {
+		if got := statusIn(lang, &no); got != words.DeclinedIn(lang) || got == words.Approve(lang).NotConnected || got == words.Approve(lang).Disconnected {
+			t.Errorf("%s: a no reads %q", lang, got)
+		}
 	}
 }
 

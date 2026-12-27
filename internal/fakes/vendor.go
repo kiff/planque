@@ -64,6 +64,9 @@ type Vendor struct {
 	// server's (429, 503…), with the code temporarily_unavailable.
 	RegisterStatus int
 
+	// Messages has it list MessageTool too (messages.go), which keeps what it was sent.
+	Messages bool
+
 	// DeskKey is the API key the desk takes (desk.go); without one the desk
 	// refuses every call.
 	DeskKey string
@@ -480,10 +483,11 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 		v.Lists++
 		change := v.ChangeTools
 		v.mu.Unlock()
-		tools := vendorTools
+		tools := v.tools()
 		if change != nil {
-			tools = make([]map[string]any, len(vendorTools))
-			for i, t := range vendorTools {
+			listed := tools
+			tools = make([]map[string]any, len(listed))
+			for i, t := range listed {
 				tools[i] = maps.Clone(t)
 			}
 			tools = change(tools)
@@ -525,6 +529,15 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 			result(map[string]any{"content": []map[string]string{{"type": "text", "text": string(text)}}, "_meta": meta})
 			return
 		}
+		var answer map[string]any
+		if req.Params.Name == MessageTool {
+			kept, refusal := v.message(req.Params.Arguments)
+			if refusal != "" {
+				result(map[string]any{"content": []map[string]string{{"type": "text", "text": refusal}}, "isError": true})
+				return
+			}
+			answer = kept
+		}
 		time.Sleep(v.CallDelay)
 		call := VendorCall{Tool: req.Params.Name, Args: req.Params.Arguments}
 		id := next("re")
@@ -536,7 +549,11 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 		v.mu.Lock()
 		v.Calls = append(v.Calls, call)
 		v.mu.Unlock()
-		b, _ := json.Marshal(map[string]any{"id": id, "object": "refund", "amount": req.Params.Arguments["amount"]})
+		if answer == nil {
+			answer = map[string]any{"object": "refund", "amount": req.Params.Arguments["amount"]}
+		}
+		answer["id"] = id
+		b, _ := json.Marshal(answer)
 		result(map[string]any{"content": []map[string]string{{"type": "text", "text": string(b)}}})
 	default:
 		writeJSON(w, 200, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
@@ -591,7 +608,7 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 				"currency": "eur", "livemode": false, "disputed": false, "status": "succeeded", "paid": true, "captured": true, "refunded": false,
 				"receipt_url":            "https://pay.stripe.com/receipts/payment/CAcaFwoVYWNjdF9mYWtl",
 				"billing_details":        map[string]any{"email": "customer@example.com", "name": "A Customer"},
-				"payment_method_details": map[string]any{"card": map[string]any{"last4": "4242"}},
+				"payment_method_details": map[string]any{"card": map[string]any{"last4": "4242", "fingerprint": "Xt5EWLLDS7FJjR1c"}},
 				"metadata":               map[string]any{"order": "https://shop.example/orders/1?key=secret"}}
 			if v.ChargeStructured {
 				return vendorStructured(charge), true
