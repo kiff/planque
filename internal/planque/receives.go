@@ -92,6 +92,9 @@ func (g *Grant) mailTool(tool string) (contract.MailTool, bool) {
 	return contract.MailToolNamed(tool)
 }
 
+// besideTheName is what a person reads beside their sign-in's name, where it's offered as the address a mail goes to.
+const besideTheName = "It's the name you sign in with. Mail to it may not reach you: pick it only if yours arrives there."
+
 // whereToAsk is how an agent gets the address: from its person. It names none, since a refusal's words go to planque's log: the
 // connection's view has the account's name and the mailbox.
 func whereToAsk(g *Grant) string {
@@ -100,7 +103,7 @@ func whereToAsk(g *Grant) string {
 	}
 	words := "Ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give: an account's name says how they sign in, and not where their mail arrives"
 	if contract.PlainAddress(accountLabel(g)) {
-		words += ". This connection's account_name may be one of the choices"
+		words += ". This connection's account_name may be one of the choices, with these words beside it, in the person's own language: \"" + besideTheName + "\""
 	}
 	return words
 }

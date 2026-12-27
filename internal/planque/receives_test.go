@@ -65,7 +65,7 @@ func TestAMailToolIsFixedWhereItsPersonSaid(t *testing.T) {
 			if st != 400 || out["code"] != refRecipientNotSaid || out["field"] != c.field {
 				t.Fatalf("got %d %v, want it refused for %s", st, out, c.field)
 			}
-			for _, w := range []string{"which address it should go to", "account_name may be one of the choices", "not where their mail arrives"} {
+			for _, w := range []string{"which address it should go to", "account_name may be one of the choices", "Mail to it may not reach you", "not where their mail arrives"} {
 				if !strings.Contains(out["error"].(string), w) {
 					t.Errorf("the refusal lacks %q: %s", w, out["error"])
 				}
