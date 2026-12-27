@@ -2018,6 +2018,11 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
 		}
+		if code == "" && p.Approval == "" {
+			// A search that no one was asked about takes its own words alone;
+			// a call its person said yes to runs as they read it.
+			code, why = browser.OutOfSearch(page, st, a.Steps[i+1:])
+		}
 		if mark := browser.SendsTo(page, st); code == "" && mark != nil && len(st.Form) == 0 {
 			switch to := mark.Origin(); {
 			case to == "" && p.Approval == "":

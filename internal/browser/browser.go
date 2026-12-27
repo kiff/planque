@@ -1457,6 +1457,30 @@ func SendsTo(p Page, step Step) *FormMark {
 	return mark
 }
 
+// OutOfSearch says why step, a fill, isn't of the search that a step after it
+// sends (search: true in its form): form_mismatch and why, or "" where it is,
+// or no later step names one. A search may run with nobody asked, so its words
+// go in that form's own field of one line and nowhere else on the page: a
+// message box beside it, or another form's field, could be sent by the page's
+// own script. Only such a field has a form's mark in the read of either
+// browser, and it's the mark the step names.
+func OutOfSearch(p Page, step Step, after []Step) (code, why string) {
+	if step.Fill == "" {
+		return "", ""
+	}
+	for _, st := range after {
+		if f, ok := SaidForm(st.Form); !ok || !f.Search {
+			continue
+		}
+		if !slices.ContainsFunc(p.Fields, func(f Field) bool {
+			return f.Ref == step.Fill && f.Form != nil && SameForm(*f.Form, st.Form)
+		}) {
+			return CodeFormMismatch, step.Fill + " isn't the field of the search that " + st.Ref() + " sends: fill that form's own field, or leave search out of the form the step names"
+		}
+	}
+	return "", ""
+}
+
 // httpsOrigin says raw is a whole https origin and no more, as a browser
 // writes one: no path, query or name in it.
 func httpsOrigin(raw string) bool {
