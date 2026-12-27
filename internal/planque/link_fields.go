@@ -22,9 +22,24 @@ import (
 type linkPlaces [][]string
 
 // byRow has KIFF's row for the tool say which fields' links go, and which stay.
-func (c *cutter) byRow(app, tool string) {
+//
+// A look at a vendor's own address that no row knows by its name is cut by that address: the fields that hold a way in wherever
+// that app's looks answer them.
+func (c *cutter) byRow(host, app, tool string, was asked) {
 	gone, kept, listed := connector.KIFFLookLinks(app, tool)
 	c.named, c.kept, c.listed, c.app, c.tool, c.gives, c.keeps = linkFields(gone), linkFields(kept), listed, app, tool, gone, kept
+	if !listed && was.look && host != "" {
+		c.named = linkFields(connector.KIFFLinksAt(app, host))
+	}
+}
+
+// inWords are the places that a text which isn't JSON can be read for. Such a text shows a field's own name and not what it's
+// inside of, so for a look with no row of its own a place inside another (attachments.url) would take the record's own page.
+func (c *cutter) inWords() linkPlaces {
+	if c.listed {
+		return c.named
+	}
+	return slices.DeleteFunc(slices.Clone(c.named), func(path []string) bool { return len(path) > 1 })
 }
 
 // sayWhere says, for a listed look that answered a link, which of the fields its row names were there, with something in them, and which weren't, and
@@ -50,10 +65,10 @@ func without(names, gone []string) []string {
 // read has the cutter know the answer before it cuts it, for a tool whose row names fields: the links that go wherever else
 // they stand, the fields that are missing, and the ids that tell on a link.
 func (c *cutter) read(v any, was asked) {
+	c.gone = c.named.linksIn(v)
 	if !c.listed {
 		return
 	}
-	c.gone = c.named.linksIn(v)
 	c.missing = append(notIn(v, c.named, c.gives), notIn(v, c.kept, c.keeps)...)
 	call, err := readAnswer(was.args)
 	if err != nil {

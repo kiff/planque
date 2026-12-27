@@ -392,13 +392,17 @@
   // worker makes a digest of it (sends.go), and none of this leaves it. A
   // list of fields stands once, however many buttons send it: a press is
   // [method, address, enctype, the submitter's own name and value, which
-  // list]. A press that sends no form of its own is a script's: it may send
+  // lists]. A press that sends no form of its own is a script's: it may send
   // anything on the page, so it's the page's whole address and every field.
   // A secret field the person types in says only whether it's filled; what a
   // hidden one holds is the page's own. One with no name stands by its id,
-  // since a script can send it. A press whose form can't be read whole (a
-  // custom element's own value, a dirname) says nothing. What a page's script
-  // adds as the form goes isn't here: nothing shows it before.
+  // since a script can send it. What's written in no field of a form is in
+  // every press, since a mail's script reads its message there as the form
+  // goes: the page's editors, and the fields in its open shadow roots and in
+  // its own site's frames (written). A press whose form can't be read whole (a
+  // custom element's own value, a dirname) says nothing, and nor does any
+  // where the editors hold more than WRITTEN_MAX characters. What a page's
+  // script adds as the form goes isn't here: nothing shows it before.
   const VALUES = {
     INPUT: getterOf(HTMLInputElement.prototype, 'value'),
     TEXTAREA: getterOf(HTMLTextAreaElement.prototype, 'value'),
@@ -425,11 +429,35 @@
     return listOf.get(key);
   };
   const said = press => sends.presses.push(press) - 1;
-  const everyField = () => [...document.querySelectorAll('input, textarea, select')];
+  const FIELDS = 'input, textarea, select';
+  const everyField = () => [...document.querySelectorAll(FIELDS)];
+  // Every element that matches in root and in each open shadow root under it.
+  const deepAll = (root, selector) => [...root.querySelectorAll(selector),
+    ...[...root.querySelectorAll('*')].flatMap(x => x.shadowRoot ? deepAll(x.shadowRoot, selector) : [])];
+  // doc, and the documents of its frames that its own scripts can read.
+  const documentsOf = doc => [doc, ...deepAll(doc, 'iframe, frame').flatMap(f => f.contentDocument ? documentsOf(f.contentDocument) : [])];
+  const WRITTEN_MAX = 1 << 20;
+  const bare = document.implementation.createHTMLDocument('');
+  // What's written in an editor, without the refs this script puts on the page.
+  const textOf = x => {
+    const copy = bare.importNode(x, true);
+    for (const e of copy.querySelectorAll('[data-planque-ref]')) e.removeAttribute('data-planque-ref');
+    return copy.innerHTML;
+  };
+  // The lists' own of what stands in no field of a form of this document, -1 when it's too long to say.
+  const written = (() => {
+    const docs = documentsOf(document);
+    const texts = docs.flatMap(d => [...deepAll(d, '[contenteditable]:not([contenteditable="false"]), [role="textbox"]')
+      .filter(x => !Element.prototype.matches.call(x, FIELDS)), ...(d.designMode === 'on' && d.body ? [d.body] : [])]).map(textOf);
+    if (texts.reduce((n, x) => n + x.length, 0) > WRITTEN_MAX) return -1;
+    const fields = docs.flatMap(d => deepAll(d, FIELDS)).filter(x => !x.form || x.getRootNode() !== document);
+    return sends.lists.push([texts, fields.flatMap(sentOf)]) - 1;
+  })();
   // Which press of sends.presses submitter makes of form, -1 when it can't be said.
   const pressed = (submitter, form) => {
+    if (written < 0) return -1;
     if (!(form instanceof HTMLFormElement)) {
-      if (!pressOf.has(document)) pressOf.set(document, said(['page', String(location.href).split('#')[0], listed(document, everyField())]));
+      if (!pressOf.has(document)) pressOf.set(document, said(['page', String(location.href).split('#')[0], [listed(document, everyField()), written]]));
       return pressOf.get(document);
     }
     const key = submitter || form;
@@ -443,7 +471,7 @@
       if (goes.method === 'get') goes.to.search = '';
       goes.to.hash = '';
       const enctype = submitter && submitter.hasAttribute('formenctype') ? submitter.formEnctype : Element.prototype.getAttribute.call(form, 'enctype') || '';
-      press = said([goes.method, goes.to.href, enctype, submitter ? [NAME_OF(submitter), VALUES[submitter.tagName].call(submitter)] : null, listed(form, fields)]);
+      press = said([goes.method, goes.to.href, enctype, submitter ? [NAME_OF(submitter), VALUES[submitter.tagName].call(submitter)] : null, [listed(form, fields), written]]);
     }
     pressOf.set(key, press);
     return press;
