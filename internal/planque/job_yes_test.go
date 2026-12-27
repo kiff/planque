@@ -113,7 +113,12 @@ func (r *jobRig) both() []kiff.JobConnection {
 
 func (r *jobRig) connect(draft string) (int, map[string]string) {
 	r.t.Helper()
-	st, out := r.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_setup")
+	return r.connectAs("k_taf", draft)
+}
+
+func (r *jobRig) connectAs(key, draft string) (int, map[string]string) {
+	r.t.Helper()
+	st, out := r.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, key)
 	got := map[string]string{}
 	cs, _ := out["connections"].([]any)
 	for _, c := range cs {
@@ -316,6 +321,46 @@ func TestAYesDoesntConnectASecondTime(t *testing.T) {
 	}
 	if g, _ := r.s.loadGrant(context.Background(), tenant, r.shop); len(g.Tools) != 2 || !slices.Equal(g.JobYeses, []string{"drf_1", "drf_3", "drf_2"}) {
 		t.Fatalf("%d tools, %v", len(g.Tools), g.JobYeses)
+	}
+}
+
+// Invariant: a draft's apps are connected for the person themselves, or for the very taf the draft is of
+// Category: authority
+// Attack: another taf's key, Setup's, a session bound to another taf and a key that names none ask to connect an approved draft's apps
+// Refused: each, 403: nothing connects and the yes isn't used; then the one who may ask connects both
+func TestOnlyThePersonOrTheTafItselfConnectsItsApps(t *testing.T) {
+	person := []string{"read", "tools.connect"}
+	for name, may := range map[string]kiff.Me{
+		"the taf's own key":           {TenantID: tenant, APIKey: true, AgentID: "agt_taf"},
+		"the person, on the web":      {TenantID: tenant, Capabilities: person},
+		"the person, on their phone":  {TenantID: tenant, DeviceSession: true, DevicePlatform: "ios", Capabilities: person},
+		"the person, on their Chrome": {TenantID: tenant, DeviceSession: true, DevicePlatform: "chrome", Capabilities: []string{"read"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newJobRig(t)
+			r.kiff.Keys["asks"] = may
+			for key, me := range map[string]kiff.Me{
+				"k_refunds": {TenantID: tenant, APIKey: true, AgentID: "agt_refunds", Capabilities: person},
+				"s_refunds": {TenantID: tenant, AgentID: "agt_refunds", Capabilities: person},
+				"k_nobodys": {TenantID: tenant, APIKey: true, Capabilities: person},
+			} {
+				r.kiff.Keys[key] = me
+			}
+			r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", r.both(), r.approval, r.s.now())
+			for _, key := range []string{"k_refunds", "s_refunds", "k_nobodys", "k_setup"} {
+				if st, got := r.connectAs(key, "drf_1"); st != http.StatusForbidden || len(got) != 0 {
+					t.Fatalf("%s: %d %v", key, st, got)
+				}
+			}
+			for _, id := range []string{r.desk, r.shop} {
+				if g, _ := r.s.loadGrant(t.Context(), tenant, id); g.Status != StatusPending || len(g.JobYeses) != 0 {
+					t.Fatalf("%s after the refusals: %s %v", id, g.Status, g.JobYeses)
+				}
+			}
+			if st, got := r.connectAs("asks", "drf_1"); st != 200 || got[r.desk] != jobConnected || got[r.shop] != jobConnected {
+				t.Fatalf("%d %v", st, got)
+			}
+		})
 	}
 }
 

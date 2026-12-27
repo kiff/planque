@@ -20,6 +20,8 @@ want "a shared package changes the test services: a warning each, nothing left" 
 want "the pay task is left" \
 	"left pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check" \
 	$'pay internal/browserworker/tree.js\n'
+got=$(PAY_GATED=on bash tools/parts-left.sh <<<$'pay internal/browserworker/tree.js\nconfig deploy/aws.sh')
+if [[ "$got" != $'gate pay: '*$'\nleft config: '* ]]; then echo "FAIL the pay task with its gate on: $got"; fail=1; else echo "ok   the pay task at its gate is said, and planque's configuration still left"; fi
 want "planque's configuration is left" "left config: bash deploy/aws.sh up (planque's configuration)" $'config deploy/aws.sh\n'
 want "a part with no known deploy is left, never skipped" \
 	"left newpart: no deploy is known for this part; add it to tools/parts-left.sh" $'newpart x/y.go\n'

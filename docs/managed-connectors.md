@@ -356,6 +356,16 @@ The account-authenticated catalog endpoints include upstream discovery:
    planque never calls the vendor outside a permit to find out, and an
    empty list says nothing. Live wins: any live object read makes it
    `live` for good, and `test` only stands while no live one was seen.
+   `account_name` says how somebody signs in, and not where their mail
+   arrives: a person may sign in to Outlook with another mailbox's address.
+   `mailbox` is an address the connection's own mailbox is known to receive
+   on, there only for an app whose sign-in is to the mailbox itself (Gmail).
+   A mail tool's recipients are held the same way: `POST …/grants/{id}/tools`
+   takes `person_wrote`, the addresses that the agent's program found in what
+   the person wrote or picked in the chat, never what its model says of them.
+   A mail tool fixed to any other address is refused (`recipient_not_said`),
+   with the question to ask, and an agent that sends no `person_wrote` is
+   answered as before.
    A sign-in to the vendor's own server says both from the sign-in on, where
    the vendor lists the sign-in's account with its mode (Stripe); elsewhere it
    says neither.
