@@ -56,6 +56,12 @@ SERVICE=worker
 REPO=planque-browser
 EXEC_ROLE=planque-browser-exec
 PAY=planque-pay # the pay cluster, and the pay task's family
+# How long payroll waits, in looks of 15 seconds. Its longest way is the proxy swapped, the check, and the proxy swapped back, and
+# it has to end inside its job, its role's hour and the proxies' protection (weekly_test.py holds the sum).
+PAY_UP=20      # 5 minutes: the new proxy comes up beside the old
+PAY_QUIET=24   # 6: no payment runs (a pay task is killed at 300 s)
+PAY_SETTLE=12  # 3, and 3 more for its tasks: the service on one revision again
+PAY_CHECK=28   # 7: the network check (killed at 300 s, and it boots first)
 PROJECT=planque-images
 CHECK_ROLE=planque-worker-check
 ROLL_ROLE=planque-worker-roll
@@ -129,18 +135,18 @@ current() { # the revision the part's service runs now, as its ARN, into $TMP
   py service "$TMP/service" "$PART"
 }
 
-settled() { # digest arn: the part's service runs that revision alone, every task of it on that image
+settled() { # digest arn [looks] [looks]: the part's service runs that revision alone, every task of it on that image
   local digest=$1 arn=$2 i state arns
-  for i in $(seq 1 60); do # 15 minutes
+  for i in $(seq 1 "${3:-60}"); do # 15 minutes, for the worker
     aws ecs describe-services --cluster "$P_CLUSTER" --services "$P_SERVICE" --output json > "$TMP/service"
     state=$(py rolled "$TMP/service" "$arn" "$PART") || return 1
     [ "$state" = done ] && break
     sleep 15
   done
-  [ "$state" = done ] || { log "the service didn't settle on revision ${arn##*:} in 15 minutes"; return 1; }
+  [ "$state" = done ] || { log "the service didn't settle on revision ${arn##*:} in time"; return 1; }
   log "the service runs revision ${arn##*:} alone"
   state=""
-  for i in $(seq 1 24); do # 6 minutes: a task ends with its session, and the next one takes a while to start
+  for i in $(seq 1 "${4:-24}"); do # 6 minutes: a task ends with its session, and the next one takes a while to start
     arns=$(aws ecs list-tasks --cluster "$P_CLUSTER" --service-name "$P_SERVICE" --desired-status RUNNING --query taskArns --output text)
     [ -n "$arns" ] && [ "$arns" != None ] || { sleep 15; continue; }
     # shellcheck disable=SC2086 # the task ARNs, one word each
@@ -149,7 +155,7 @@ settled() { # digest arn: the part's service runs that revision alone, every tas
     [ "$state" = ok ] && break
     sleep 15
   done
-  [ "$state" = ok ] || { log "no task of the $PART ran in 6 minutes"; return 1; }
+  [ "$state" = ok ] || { log "no task of the $PART ran in time"; return 1; }
   log "every task runs $digest"
 }
 
@@ -224,7 +230,7 @@ holds() { # digest arn network: the pay task's network check, run once on that r
   t=$(aws ecs run-task --cluster "$PAY" --task-definition "$2" --launch-type FARGATE --count 1 --started-by check --network-configuration "$3" \
     --overrides '{"containerOverrides":[{"name":"pay","environment":[{"name":"PAY_CHECK","value":"network"}]}]}' --query 'tasks[0].taskArn' --output text) || return 1
   [[ $t == arn:* ]] || { log "the network check didn't start"; return 1; }
-  for i in $(seq 1 40); do # 10 minutes: the image kills it at 300 s
+  for i in $(seq 1 "$PAY_CHECK"); do
     aws ecs describe-tasks --cluster "$PAY" --tasks "$t" --output json > "$TMP/check" || return 1
     [ "$(jq -r '.tasks[0].lastStatus // ""' "$TMP/check")" = STOPPED ] && break
     sleep 15
@@ -262,21 +268,21 @@ begun() { # since (epoch seconds): the pay tasks begun since then, running or en
 swap() { # digest arn the guarded proxies: the pay proxy onto that revision
   local digest=$1 arn=$2 old=$3 i state="" t paying="" looked during
   onto "$arn" || return 1
-  for i in $(seq 1 40); do # 10 minutes
+  for i in $(seq 1 "$PAY_UP"); do
     aws ecs describe-services --cluster "$PAY" --services payproxy --output json > "$TMP/service" || return 1
     state=$(py up "$TMP/service" "$arn" pay-proxy) || return 1
     [ "$state" = up ] && break
     sleep 15
   done
-  [ "$state" = up ] || { log "the pay proxy didn't come up in 10 minutes"; return 1; }
-  for i in $(seq 1 40); do # 10 minutes: a pay task ends within 5
+  [ "$state" = up ] || { log "the pay proxy didn't come up in 5 minutes"; return 1; }
+  for i in $(seq 1 "$PAY_QUIET"); do
     looked=$(date +%s)
     paying=$(aws ecs list-tasks --cluster "$PAY" --family "$PAY" --desired-status RUNNING --query 'length(taskArns)' --output text) || return 1
     [ "$paying" = 0 ] && break
     log "a payment is under way: the proxy it goes out through stays"
     sleep 15
   done
-  [ "$paying" = 0 ] || { log "payments ran for 10 minutes on end: the proxies they may go out through stay, protected for the hour"; return 1; }
+  [ "$paying" = 0 ] || { log "payments ran for 6 minutes on end: the proxies they may go out through stay, protected for the hour"; return 1; }
   for t in $old; do
     aws ecs stop-task --cluster "$PAY" --task "$t" --reason "replaced, with no payment under way" --query task.desiredStatus --output text >/dev/null || return 1
   done
@@ -289,7 +295,7 @@ swap() { # digest arn the guarded proxies: the pay proxy onto that revision
       if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning::a payment began while the pay proxy was swapped: $t. Read the shop's order and its charge record first" >&2; fi
     done <<<"$during"
   fi
-  settled "$digest" "$arn"
+  settled "$digest" "$arn" "$PAY_SETTLE" "$PAY_SETTLE"
 }
 
 payroll() { # sha, the pay task's digest, the pay proxy's

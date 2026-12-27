@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -180,6 +181,25 @@ class Pay(unittest.TestCase):
         for why, d in cases.items():
             with self.subTest(why), self.assertRaisesRegex(Refused, why):
                 weekly.checked(d, NEW_ARN, DIGEST)
+
+    def test_the_longest_way_ends_in_time(self):
+        """Cut off halfway back, two proxies would stand, and at the end of its protection ECS would stop the old one, payment
+        or not. So the whole way there and back, with ten minutes over for AWS's own answers, fits its job, and that fits the
+        role's session and the protection."""
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "weekly.sh")) as f:
+            sh = f.read()
+        with open(os.path.join(here, "..", "..", ".github", "workflows", "images.yml")) as f:
+            job = f.read().split("\n  roll-pay:\n", 1)[1]
+        looks = {k: int(v) for k, v in re.findall(r"^PAY_(UP|QUIET|SETTLE|CHECK)=(\d+)", sh, re.M)}
+        swap = looks["UP"] + looks["QUIET"] + 2 * looks["SETTLE"]
+        longest = (2 * swap + looks["CHECK"]) * 15 / 60
+        timeout = int(re.search(r"timeout-minutes: (\d+)", job)[1])
+        self.assertLessEqual(longest + 10, timeout)
+        self.assertLess(timeout, int(re.search(r"--max-session-duration (\d+)", sh)[1]) / 60)
+        self.assertLess(timeout, int(re.search(r"--expires-in-minutes (\d+)", sh)[1]))
+        self.assertGreater(looks["QUIET"] * 15, 300)
+        self.assertGreater(looks["CHECK"] * 15, 300)
 
     def test_the_payments_begun_since(self):
         task = lambda name, at: {"taskArn": "arn:aws:ecs:eu-west-1:1:task/planque-pay/" + name, **({} if at is None else {"createdAt": at})}

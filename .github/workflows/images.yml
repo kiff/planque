@@ -166,7 +166,7 @@ jobs:
     if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.pay_task != '' && needs.scan.outputs.pay_proxy != '' }}
     environment: worker
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     concurrency:
       group: planque-pay
       cancel-in-progress: false
