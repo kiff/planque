@@ -92,8 +92,9 @@ func (g *Grant) mailTool(tool string) (contract.MailTool, bool) {
 	return contract.MailToolNamed(tool)
 }
 
-// besideTheName is what a person reads beside their sign-in's name, where it's offered as the address a mail goes to.
-const besideTheName = "It's the name you sign in with. Mail to it may not reach you: pick it only if yours arrives there."
+// besideTheName is what a person reads beside an account's name, where it's offered as the address a mail goes to. It says
+// only what isn't known: a provider's name for an account may be how its person signs in, or an address that takes no mail.
+const besideTheName = "tafs can't tell whether mail sent to this address reaches you. Pick it only if your mail arrives there."
 
 // whereToAsk is how an agent gets the address: from its person. It names none, since a refusal's words go to planque's log: the
 // connection's view has the account's name and the mailbox.
