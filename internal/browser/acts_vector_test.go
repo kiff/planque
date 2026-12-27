@@ -258,6 +258,18 @@ func TestAMarkIsMaskedAndHeldToHTTPS(t *testing.T) {
 	}
 }
 
+// What a press sends is kept with a read, for a late yes, and never in what a
+// taf reads: a digest of a short hidden value could be guessed from it.
+func TestWhatAPressSendsIsntRead(t *testing.T) {
+	p := Page{Controls: []Control{{Ref: "c1", Label: "Send", Submits: true, Sends: "d1"}}, Fields: []Field{{Ref: "f1", Label: "Name", Kind: "text", Sends: "d2"}}}
+	if m := Mask(p, 0); m.Controls[0].Sends != "" || m.Fields[0].Sends != "" {
+		t.Errorf("a read says what a press sends: %+v", m)
+	}
+	if p.Controls[0].Sends != "d1" || p.Fields[0].Sends != "d2" {
+		t.Errorf("the page itself lost it: %+v", p)
+	}
+}
+
 // A control's own words make it submit, in each of the vector's languages:
 // a refused word or one that sends or books. "Order by price" holds
 // "order", a refused word, so it submits, as in the extension: no phrase
