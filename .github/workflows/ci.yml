@@ -87,7 +87,7 @@ jobs:
       - name: Which changed parts fail the deploy job, and which are a warning (tools/parts-left.sh)
         run: bash tools/parts-left_test.sh
       - name: What the deploy says of a worker that changed, and no older or unmerged worker over a newer one (tools/worker-left.sh, worker-onward.sh)
-        run: bash tools/worker-left_test.sh && bash tools/worker-onward_test.sh
+        run: bash tools/worker-left_test.sh && bash tools/worker-onward_test.sh && bash deploy/planque-images/weekly_roll_test.sh
       - name: A test service is rolled only beside planque's own code, and read back (tools/test-services.sh)
         run: bash tools/test-services_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
@@ -377,6 +377,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           GATED: ${{ vars.PLANQUE_IMAGES == 'on' && vars.PLANQUE_WORKER_WEEKLY == 'on' && 'on' || 'off' }}
           ROLLED: ${{ steps.test-services.outputs.rolled }}
+          PAY_GATED: ${{ vars.PLANQUE_IMAGES == 'on' && vars.PLANQUE_WORKER_WEEKLY == 'on' && vars.PLANQUE_PAY_GATE == 'on' && 'on' || 'off' }}
         run: |
           set -euo pipefail
           base=$BEFORE
@@ -441,13 +442,16 @@ jobs:
         id: parts
         env:
           BEFORE: ${{ github.event.before }}
+          PAY_GATE: ${{ vars.PLANQUE_PAY_GATE == 'on' && 'on' || '' }}
         run: |
           set -euo pipefail
           base=$BEFORE
           if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
           parts=$(bash tools/parts.sh "$base" HEAD | awk '{print $1}')
           if grep -qxE 'worker|pay' <<<"$parts"; then echo "build=yes" >> "$GITHUB_OUTPUT"; else echo "no image to build"; fi
-          if grep -qx worker <<<"$parts"; then echo "worker=yes" >> "$GITHUB_OUTPUT"; fi
+          # What goes to its gate: the worker, and the pay task once its own gate is on (PLANQUE_PAY_GATE).
+          to=$(grep -xE "worker${PAY_GATE:+|pay}" <<<"$parts" | tr '\n' ' ' || true)
+          echo "gate=${to% }" >> "$GITHUB_OUTPUT"
       - if: steps.parts.outputs.build == 'yes'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -463,9 +467,10 @@ jobs:
             --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text)
           echo "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
-      - if: steps.parts.outputs.worker == 'yes' && vars.PLANQUE_WORKER_WEEKLY == 'on'
-        name: Send the worker's image to its gate (images.yml)
+      - if: steps.parts.outputs.gate != '' && vars.PLANQUE_WORKER_WEEKLY == 'on'
+        name: Send the worker's and the pay task's images to their gate (images.yml)
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ steps.start.outputs.id }}
-        run: gh workflow run images.yml --ref main -f "sha=$GITHUB_SHA" -f "build=$BUILD"
+          PARTS: ${{ steps.parts.outputs.gate }}
+        run: gh workflow run images.yml --ref main -f "sha=$GITHUB_SHA" -f "build=$BUILD" -f "parts=$PARTS"
