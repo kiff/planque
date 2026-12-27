@@ -560,9 +560,14 @@ func (v *Vendor) read(ctx context.Context, tool string, args map[string]any) (an
 		}
 		return vendorStructured{"accounts": accounts}, true
 	case "list_charges":
-		// Business data, so a test sees it if it's ever read where it mustn't be.
-		return map[string]any{"data": []any{map[string]any{"id": "ch_customer_1", "amount": 4200, "currency": "eur",
-			"billing_details": map[string]any{"email": "customer@example.com"}}}}, true
+		// Business data, so a test sees it if it's ever read where it mustn't be. One came in just now and one 40 days ago, so
+		// a taf asked for this week's can be right, and is seen to be wrong when it lists both.
+		charge := func(id string, amount int, at time.Time) map[string]any {
+			return map[string]any{"id": id, "amount": amount, "currency": "eur", "created": at.UTC().Format(time.RFC3339),
+				"billing_details": map[string]any{"email": "customer@example.com"}}
+		}
+		now := time.Now()
+		return map[string]any{"data": []any{charge("ch_customer_2", 4200, now), charge("ch_customer_1", 9900, now.AddDate(0, 0, -40))}}, true
 	case "stripe_api_read":
 		op, _ := args["stripe_api_operation_id"].(string)
 		params, _ := args["parameters"].(map[string]any)
