@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/jcs"
 )
 
@@ -222,7 +221,8 @@ type Resource struct {
 	Outside *bool `json:"outside,omitempty"`
 	// Only are the addresses that every message goes to, where the request
 	// fixes them and leaves the agent nothing that names somebody. planque
-	// alone fills it, from the request (onlyReached), whatever was sent.
+	// alone fills it, from the request, whatever was sent (sayWhoReached),
+	// so what an address is and how many there are is KIFF's contract's to say.
 	Only []string `json:"only,omitempty"`
 }
 
@@ -468,9 +468,8 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		if r.Outside != nil && o.Effect != EffectSends && o.Effect != EffectDraft {
 			return errors.New("resource.outside is only for a sends operation, or a draft (none_until_approved), true or false")
 		}
-		if r.Only != nil && (o.Effect != EffectSends || r.Outside == nil || !*r.Outside || len(r.Only) == 0 || len(r.Only) > contract.MostReached ||
-			slices.ContainsFunc(r.Only, func(to string) bool { return !contract.PlainAddress(to) })) {
-			return errors.New("resource.only is the addresses that a message can reach, each alone and plain, on a sends operation that says outside: true")
+		if r.Only != nil && (o.Effect != EffectSends || r.Outside == nil || !*r.Outside || len(r.Only) == 0) {
+			return errors.New("resource.only is who a message can reach, on a sends operation that says outside: true")
 		}
 	}
 	if o.Money() != (o.Amount != nil) {
