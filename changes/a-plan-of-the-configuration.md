@@ -1,0 +1,1 @@
+- **`deploy/aws.sh plan` says what `up` would move, and changes nothing:** each setting and each policy's statement that comes, goes or changes, by name and never by value. ([docs/maintaining.md](../docs/maintaining.md))

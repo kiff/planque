@@ -400,3 +400,42 @@ func TestAHeldSignInIsCheckedOnItsOwnRecordNotTheIndex(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: a sign-in is reused only for the account its record names
+// Category: identity
+// Attack: a record that stands under this account's key says that it's another account's
+// Refused: it isn't held, and the person signs in again
+func TestAHeldSignInIsTheAccountsOwn(t *testing.T) {
+	kv := &store.Memory{}
+	s := &Server{KV: kv}
+	g := &Grant{ID: "grt_live", Tenant: tenant, Status: StatusConnected, SignedIn: true,
+		Request: Request{CatalogEntry: "gmail-key@1", Tenant: tenant,
+			Connector: &ConnectorRequest{Provider: "composio", Toolkit: "gmail"}},
+		Connector: &ConnectorState{Account: "acct_1"}}
+	if err := s.saveGrant(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	asked := []string{"GMAIL_SEND_EMAIL"}
+	if h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", ""); err != nil || h == nil {
+		t.Fatalf("the account's own: held %v, %v; want the grant", h, err)
+	}
+	it, ok, err := kv.Get(t.Context(), tenantPK(tenant), skGrant(g.ID))
+	if err != nil || !ok {
+		t.Fatalf("the record: %v, %v", ok, err)
+	}
+	ver := it.Ver
+	g.Tenant = "ten_another"
+	if it.Doc, err = json.Marshal(g); err != nil {
+		t.Fatal(err)
+	}
+	if err := kv.Put(t.Context(), it, store.Cond{Ver: &ver}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h != nil {
+		t.Fatalf("held %s, a record of another account's", h.ID)
+	}
+}
