@@ -387,8 +387,9 @@
   // anything on the page, so it's the page's whole address and every field.
   // A secret field the person types in says only whether it's filled; what a
   // hidden one holds is the page's own. One with no name stands by its id,
-  // since a script can send it. A press whose form can't be read whole (a custom element's own value, a dirname) says nothing. What
-  // a page's script adds as the form goes isn't here: nothing shows it before.
+  // since a script can send it. A press whose form can't be read whole (a
+  // custom element's own value, a dirname) says nothing. What a page's script
+  // adds as the form goes isn't here: nothing shows it before.
   const VALUES = {
     INPUT: getterOf(HTMLInputElement.prototype, 'value'),
     TEXTAREA: getterOf(HTMLTextAreaElement.prototype, 'value'),
