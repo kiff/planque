@@ -56,6 +56,10 @@ live (`/healthz` answers 200, an unsigned read of a catalog 401). If it doesn't 
 the code it ran before is put back. Code only: the function's configuration, table, keys
 and schedule stay as `deploy/aws.sh up` set them, so a change to those still needs it.
 
+Before it, `deploy/aws.sh plan`, given the same variables, says what `up` would move and changes nothing: each setting that comes, goes
+or changes, and each statement of a policy, by name and never by value. A call that writes is held back and listed by its arguments' names.
+It reads a planque that's up, and stops at a part that isn't made yet.
+
 **What that run does with the other parts.** Its last step names each part the merge changed that isn't live, and is
 red only for one that nothing holds for anybody:
 
