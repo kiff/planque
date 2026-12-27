@@ -52,6 +52,7 @@ func main() {
 	}
 	v, h := fakes.NewVendorAt(base)
 	v.Redirects = redirects
+	v.Messages = os.Getenv("FAKEVENDOR_MESSAGES") == "on"
 	// The desk (an API-key vendor, kiff/agents#293) and billing answer only
 	// with a key.
 	v.DeskKey = os.Getenv("FAKEVENDOR_DESK_KEY")

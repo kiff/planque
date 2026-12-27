@@ -204,9 +204,9 @@ func healthOf(g *Grant, rc rowContext) connectionHealth {
 	case g.Status == StatusDisconnected && len(g.KIFFKept) > 0:
 		return connectionHealth{State: HealthEnding, Words: c.Ending}
 	case g.Status == StatusDisconnected || g.Status == StatusFailed:
-		return connectionHealth{State: HealthEnded, Words: statusIn(words.Approve(rc.lang), g)}
+		return connectionHealth{State: HealthEnded, Words: statusIn(rc.lang, g)}
 	case g.Paused != nil:
-		return connectionHealth{State: HealthPaused, Words: statusIn(words.Approve(rc.lang), g)}
+		return connectionHealth{State: HealthPaused, Words: statusIn(rc.lang, g)}
 	case g.Status == StatusNeedsReconnect:
 		// "Expired" only for a sign-in that really ran out; a revoke, a removed
 		// shared sign-in and a cause planque doesn't know read "signed out".
@@ -237,7 +237,7 @@ func healthOf(g *Grant, rc rowContext) connectionHealth {
 		return connectionHealth{State: HealthWorking, OK: true, Words: fmt.Sprintf(c.WorkingLastF, rc.when(rc.used)), At: rc.used}
 	}
 	// On its way: waiting for an approval, a sign-in or its confirmation.
-	return connectionHealth{State: HealthWaiting, Words: statusIn(words.Approve(rc.lang), g)}
+	return connectionHealth{State: HealthWaiting, Words: statusIn(rc.lang, g)}
 }
 
 // signInAgainHow is how a signed-out g signs in again on itself, or "" when

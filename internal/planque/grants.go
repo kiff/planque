@@ -1535,6 +1535,10 @@ type grantView struct {
 	// words it from the cause. Empty for a connection that isn't signed out,
 	// and for one signed out before planque kept it.
 	SignedOutCause string `json:"signed_out_cause,omitempty"`
+	// FailedCause is "declined" for a request that failed because its person
+	// said no to it, so an app shows a no and not a fault. Empty for every other
+	// failed one, and an app reads a code it doesn't know as failed.
+	FailedCause string `json:"failed_cause,omitempty"`
 	// SignIn says whether approving this grant now takes a sign-in at the
 	// vendor ("needed") or none ("none"): worked out from the same state its
 	// words are, and what the approve answers agrees with it ("none" never
@@ -1656,8 +1660,8 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
 	lang, text := g.shown(asked)
-	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(words.Approve(asked), g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(words.Approve(lang), g, text), Digest: g.Digest, Request: g.Request,
-		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
+	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(asked, g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(words.Approve(lang), g, text), Digest: g.Digest, Request: g.Request,
+		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), FailedCause: failedCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
 		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
 	if a := s.pendingSetupReadsAsk(g); a != nil {
@@ -1746,10 +1750,12 @@ func freshOnly(g *Grant) bool {
 
 // statusWords is a grant's status as the owner reads it, one line for any
 // app, in English.
-func statusWords(g *Grant) string { return statusIn(english, g) }
+func statusWords(g *Grant) string { return statusIn("en", g) }
 
-// statusIn is statusWords in w's language.
-func statusIn(w words.Approval, g *Grant) string {
+// statusIn is statusWords in lang. A request that its person said no to is
+// said as a no.
+func statusIn(lang string, g *Grant) string {
+	w := words.Approve(lang)
 	if g.registering() {
 		if w.Connecting == "" {
 			return words.Approve("en").Connecting
@@ -1795,6 +1801,9 @@ func statusIn(w words.Approval, g *Grant) string {
 	case StatusSignedIn:
 		return w.WaitingToConfirm
 	case StatusFailed:
+		if failedCauseOf(g) == FailedDeclined {
+			return words.DeclinedIn(lang)
+		}
 		return w.NotConnected
 	case StatusDisconnected:
 		return w.Disconnected
@@ -2022,6 +2031,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		// PersonWrote are the addresses that the tools are fixed to and that the person wrote or picked, as the agent's
 		// program found them in its own record. Absent where the agent doesn't say (sentWhereNobodySaid).
 		PersonWrote *[]string `json:"person_wrote"`
+		// GaveAddress is true where the person gave any address in this chat, as that program found it: whether, and never
+		// which. OpenTo is the agent's reason, by tool, for a mail tool that may write to anyone (unsaidWhoItReaches).
+		GaveAddress bool              `json:"gave_address"`
+		OpenTo      map[string]string `json:"open_to"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2129,6 +2142,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		ask.already.add(refused)
 		ask.already.add(sentWhereNobodySaid(g, req.Tools, req.PersonWrote))
+		ask.already.add(unsaidWhoItReaches(g, req.Tools, req.GaveAddress, openAsServed(g.Request.Connector.Toolkit, req.OpenTo)))
 	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
 	// under an earlier rule.
@@ -3948,6 +3962,17 @@ func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
+// FailedDeclined is a request's cause once its person said no to it. declineRequest alone sets it.
+const FailedDeclined = "declined"
+
+// failedCauseOf is g's cause for the view: only while it's failed.
+func failedCauseOf(g *Grant) string {
+	if g.Status != StatusFailed {
+		return ""
+	}
+	return g.FailedCause
+}
+
 // declineRequest ends a request its owner said no to, before anybody signed
 // in to it: tools declared for it leave KIFF, and a sign-in page opened by a
 // tap connects nothing afterwards, at the provider either. No sign-in or key
@@ -3967,7 +3992,7 @@ func (s *Server) declineRequest(ctx context.Context, g *Grant) error {
 	}
 	g.HeldUntil = time.Time{}
 	from := g.Status
-	g.Status, g.Reason = StatusFailed, "declined: the owner said no to this request"
+	g.Status, g.FailedCause, g.Reason = StatusFailed, FailedDeclined, "declined: the owner said no to this request"
 	what := "failed: " + g.Reason
 	if declared {
 		what += "; its declared tools left KIFF"

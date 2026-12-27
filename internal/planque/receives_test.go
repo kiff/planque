@@ -65,13 +65,61 @@ func TestAMailToolIsFixedWhereItsPersonSaid(t *testing.T) {
 			if st != 400 || out["code"] != refRecipientNotSaid || out["field"] != c.field {
 				t.Fatalf("got %d %v, want it refused for %s", st, out, c.field)
 			}
-			for _, w := range []string{"which address it should go to", "account_name may be one of the choices", "not where their mail arrives"} {
+			for _, w := range []string{"which address it should go to", "account_name may be one of the choices", "tafs can't tell whether mail sent to this address reaches you", "may not be where their mail arrives"} {
 				if !strings.Contains(out["error"].(string), w) {
 					t.Errorf("the refusal lacks %q: %s", w, out["error"])
 				}
 			}
 			if all, _ := json.Marshal(out); strings.Contains(string(all), "@") {
 				t.Errorf("the refusal has an address in it, and its words are logged: %s", all)
+			}
+			if g, err := e.s.loadGrant(context.Background(), tenant, id); err != nil || len(g.Request.Tools) != 0 {
+				t.Errorf("the connection took a tool: %v %v", g.Request.Tools, err)
+			}
+		})
+	}
+}
+
+// Invariant: a tool that sends mail says who it reaches, where the person gave an address
+// Category: truth
+// Attack: the person names one address, and the card lets the taf write to anyone, with nobody told
+// Refused: the request, with both ways on and no address in it, and the connection takes no tool
+func TestAMailToolSaysWhoItReaches(t *testing.T) {
+	for name, c := range map[string]struct {
+		fixed   map[string]string
+		gave    bool
+		open    map[string]string
+		refused bool
+	}{
+		"open and unsaid":                       {nil, true, nil, true},
+		"a copy fixed, and the rest unsaid":     {map[string]string{"cc_emails": `["ana@home.example"]`}, true, nil, true},
+		"nobody is no one's address":            {map[string]string{"to": `""`}, true, nil, true},
+		"a reason of spaces":                    {nil, true, map[string]string{"outlook_send_email": "  "}, true},
+		"a reason for another tool":             {nil, true, map[string]string{"outlook_get_mail": "each new customer"}, true},
+		"open, and why":                         {nil, true, map[string]string{"outlook_send_email": "each new customer"}, false},
+		"open, and why, by the provider's name": {nil, true, map[string]string{"OUTLOOK_SEND_EMAIL": "each new customer"}, false},
+		"fixed":                                 {map[string]string{"to": `"ana@home.example"`}, true, nil, false},
+		"the person gave no address":            {nil, false, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := newConnectorFixture(t)
+			f.mails = true
+			id := listConnector(t, e, f)
+			sets := slices.DeleteFunc([]string{"subject", "body", "to"}, func(s string) bool { _, has := c.fixed[s]; return has })
+			tool := mailAsk(c.fixed, sets...)
+			st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []ToolRequest{tool}, "profile": mailProfile(sends("send_mail")),
+				"person_wrote": []string{"ana@home.example"}, "gave_address": c.gave, "open_to": c.open}, nil, "k_setup")
+			if !c.refused {
+				if st != 200 {
+					t.Fatalf("refused: %d %v", st, out)
+				}
+				return
+			}
+			if st != 400 || out["code"] != refRecipientOpenUnsaid || out["field"] != "to" {
+				t.Fatalf("got %d %v, want it refused for to", st, out)
+			}
+			if all, _ := json.Marshal(out); strings.Contains(string(all), "@") || !strings.Contains(string(all), "open_to") {
+				t.Errorf("the refusal names an address, or not the way on: %s", all)
 			}
 			if g, err := e.s.loadGrant(context.Background(), tenant, id); err != nil || len(g.Request.Tools) != 0 {
 				t.Errorf("the connection took a tool: %v %v", g.Request.Tools, err)
