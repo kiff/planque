@@ -95,12 +95,13 @@ func TestAPressSaysAllItSends(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shared struct {
-		About, Page, Built   string
-		Moves, Stays, Unsaid map[string]string
+		About, Page, Built string
+		Moves, Script      map[string]string
+		Stays, Unsaid      map[string]string
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&shared); err != nil || len(shared.Moves) == 0 || len(shared.Stays) == 0 || len(shared.Unsaid) == 0 {
+	if err := d.Decode(&shared); err != nil || len(shared.Moves) == 0 || len(shared.Script) == 0 || len(shared.Stays) == 0 || len(shared.Unsaid) == 0 {
 		t.Fatalf("the shared cases: %v", err)
 	}
 	of := func(p browser.Page) [2]string {
@@ -128,6 +129,11 @@ func TestAPressSaysAllItSends(t *testing.T) {
 	}
 	for name, change := range shared.Moves {
 		if is := both(change); is[0] == was[0] || is[1] == was[1] || is[0] == "" || is[1] == "" {
+			t.Errorf("%s: was %q, is %q", name, was, is)
+		}
+	}
+	for name, change := range shared.Script {
+		if is := both(change); is[0] != was[0] || is[1] == was[1] || is[1] == "" {
 			t.Errorf("%s: was %q, is %q", name, was, is)
 		}
 	}

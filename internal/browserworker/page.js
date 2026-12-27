@@ -444,13 +444,13 @@
     for (const e of copy.querySelectorAll('[data-planque-ref]')) e.removeAttribute('data-planque-ref');
     return copy.innerHTML;
   };
-  // The lists' own of what no form's fields hold, -1 when it's too long to say.
+  // The lists' own of what stands in no field of a form of this document, -1 when it's too long to say.
   const written = (() => {
     const docs = documentsOf(document);
     const texts = docs.flatMap(d => [...deepAll(d, '[contenteditable]:not([contenteditable="false"]), [role="textbox"]')
       .filter(x => !Element.prototype.matches.call(x, FIELDS)), ...(d.designMode === 'on' && d.body ? [d.body] : [])]).map(textOf);
     if (texts.reduce((n, x) => n + x.length, 0) > WRITTEN_MAX) return -1;
-    const fields = docs.flatMap(d => deepAll(d, FIELDS)).filter(x => x.getRootNode() !== document);
+    const fields = docs.flatMap(d => deepAll(d, FIELDS)).filter(x => !x.form || x.getRootNode() !== document);
     return sends.lists.push([texts, fields.flatMap(sentOf)]) - 1;
   })();
   // Which press of sends.presses submitter makes of form, -1 when it can't be said.
