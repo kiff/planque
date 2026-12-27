@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+
+	"github.com/kiff/planque/internal/browser"
 )
 
 // The check that refused a call's arguments, as its line in the log says it (noteCall). One code covers them all
@@ -47,7 +49,8 @@ var anArgumentsName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.\[\]-]{0,63}$`)
 // refusedArgs notes which check refused the call, and the argument it's about where it's one, for the log alone.
 func (e *ending) refusedArgs(check, argument string) {
 	e.check, e.argument = check, argument
-	if argument != "" && !anArgumentsName.MatchString(argument) {
+	// A key is written with a name's own letters, so one that the caller wrote as a name is told by its shape.
+	if argument != "" && (!anArgumentsName.MatchString(argument) || browser.MaskSecrets(argument, "") != argument) {
 		e.argument = "(not a name)"
 	}
 }

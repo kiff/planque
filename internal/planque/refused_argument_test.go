@@ -37,6 +37,7 @@ func TestACallRefusedForItsArgumentsSaysWhichCheckAndWhichArgument(t *testing.T)
 		{"op_less", `"ticket":"somebody"`, checkProfile, "text"},
 		{"op_address", `"ticket":"t_1","text":"Hello.","somebody@shop.example":true`, checkGrant, "(not a name)"},
 		{"op_number", `"ticket":"t_1","text":"Hello.","0612345678 somebody":true`, checkGrant, "(not a name)"},
+		{"op_key", `"ticket":"t_1","text":"Hello.","` + "sk_live" + `_somebodysOwnKey0123456789":true`, checkGrant, "(not a name)"},
 		{"op_hole", `"ticket":"t_1","text":"somebody: ` + linkLeftOut + `"`, checkLinkHole, "text"},
 	} {
 		args := `{` + c.args + `,"planque_op":"` + c.op + `"}`
