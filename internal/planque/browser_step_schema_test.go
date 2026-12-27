@@ -2,6 +2,9 @@ package planque
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -102,10 +105,22 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 }
 
 // matchesKind is a step checked against one kind as JSON Schema reads it, for
-// the keywords the kinds use: required, additionalProperties false, and each
-// property's type and enum.
+// the keywords the kinds use: oneOf, required, additionalProperties false, and
+// each property's type and enum. An object that names no properties takes any.
 func matchesKind(step map[string]any, kind map[string]any) bool {
-	props := kind["properties"].(map[string]any)
+	if alts, ok := kind["oneOf"].([]any); ok {
+		n := 0
+		for _, a := range alts {
+			if matchesKind(step, a.(map[string]any)) {
+				n++
+			}
+		}
+		return n == 1
+	}
+	props, ok := kind["properties"].(map[string]any)
+	if !ok {
+		return kind["additionalProperties"] != false
+	}
 	for _, r := range strs(kind["required"]) {
 		if _, ok := step[r]; !ok {
 			return false
@@ -224,6 +239,10 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"select":"s1","option":"Large","label":"Size","form":{"method":"post","action":"https://shop.example/"}}`,
 		// a method a form never has
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"put","action":"https://shop.example/"}}`,
+		// a whole mark of a form that isn't a GET, half of one, and a host beside a method
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1}}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","fields":{"q":1}}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"host":"https://pay.example","method":"get"}}`,
 		// a form with no action, and one with a key of its own
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post"}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","target":"_blank"}}`,
@@ -239,5 +258,67 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		if n := count(refused); n != 0 {
 			t.Errorf("%s matches %d kinds", refused, n)
 		}
+	}
+}
+
+// Each form that a read marks can be named by the step that sends it, as the
+// schema has it: KIFF refuses a call that doesn't fit its tool's schema, and
+// planque one whose form isn't the read's to the letter, so a shape the schema
+// lacks leaves no way to send that form. The marks are the ones the browsers
+// are held to (the vector's `forms`, and what a step may say in `form_steps`).
+func TestEachFormAReadMarksCanBeNamedByAStep(t *testing.T) {
+	raw, err := os.ReadFile("../browser/testdata/browser-acts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Forms []struct {
+			Name  string `json:"name"`
+			Marks []struct {
+				Form *browser.FormMark `json:"form"`
+			} `json:"marks"`
+		} `json:"forms"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	kinds := stepKinds(t)
+	shapes := map[string]bool{}
+	for _, f := range v.Forms {
+		for _, m := range f.Marks {
+			if m.Form == nil {
+				continue
+			}
+			form, err := json.Marshal(m.Form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, named := browser.SaidForm(form); !named {
+				continue // a form no step may name: its host can't be read
+			}
+			var keys map[string]any
+			if err := json.Unmarshal(form, &keys); err != nil {
+				t.Fatal(err)
+			}
+			shapes[strings.Join(slices.Sorted(maps.Keys(keys)), " ")] = true
+			for _, step := range []string{`{"click":"c1","label":"Go","submits":true,"form":%s}`, `{"press":"f1","key":"Enter","label":"Go","submits":true,"form":%s}`} {
+				var said map[string]any
+				if err := json.Unmarshal([]byte(fmt.Sprintf(step, form)), &said); err != nil {
+					t.Fatal(err)
+				}
+				n := 0
+				for _, k := range kinds {
+					if matchesKind(said, k) {
+						n++
+					}
+				}
+				if n != 1 {
+					t.Errorf("%s: a step naming %s matches %d kinds", f.Name, form, n)
+				}
+			}
+		}
+	}
+	if got := slices.Sorted(maps.Keys(shapes)); !slices.Equal(got, []string{"action enctype fields method", "action method", "host"}) {
+		t.Errorf("the vector's marks have the shapes %q", got)
 	}
 }

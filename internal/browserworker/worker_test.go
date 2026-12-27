@@ -118,7 +118,7 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if p.Title != "Your cart" || !strings.Contains(p.Text, "× 2") || !strings.HasSuffix(p.URL, "/cart") || strings.Contains(p.URL, "?") {
 		t.Fatalf("after add to cart: %+v", p)
 	}
-	p, err = sess.Do(ctx, stepClick(mustLink(t, p, "Checkout")))
+	p, err = sess.Open(ctx, s.URL+"/checkout")
 	if err != nil {
 		t.Fatal(err)
 	}

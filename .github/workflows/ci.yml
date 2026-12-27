@@ -86,6 +86,10 @@ jobs:
         run: bash tools/image-changed_test.sh
       - name: Which changed parts fail the deploy job, and which are a warning (tools/parts-left.sh)
         run: bash tools/parts-left_test.sh
+      - name: What the deploy says of a worker that changed, and no older or unmerged worker over a newer one (tools/worker-left.sh, worker-onward.sh)
+        run: bash tools/worker-left_test.sh && bash tools/worker-onward_test.sh
+      - name: A test service is rolled only beside planque's own code, and read back (tools/test-services.sh)
+        run: bash tools/test-services_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
         run: bash deploy/aws_code_keep_test.sh
       - name: The worker image check's log reads hold under pipefail (deploy/browserworker/environ-check.sh)
@@ -344,15 +348,13 @@ jobs:
         # stays live (it's right), and this fails so the worker is redeployed from this commit. A worker restarting
         # between sessions reads "unreachable" for about a minute, so that one is read again (tools/worker-contract.sh).
         run: bash tools/worker-contract.sh "$PUBLIC_URL"
-      - name: Every part this push changed is live
-        # CI deploys planque's code only. The browser worker, the pay task and proxy, the test shop, the
-        # fake vendor and planque's configuration are deployed by hand (deploy/browserworker/aws.sh,
-        # deploy/pay/aws.sh, FAKESHOP=1 / FAKEVENDOR=1 deploy/aws.sh, deploy/aws.sh). tools/parts.sh says which of them this push changed.
-        # The worker reports its commit, so nothing it's built from may have changed since; the others don't,
-        # so a push that changes the pay task or the configuration fails here, naming each deploy to run
-        # from this commit, each read back after. The test shop and the fake vendor import planque's
-        # shared packages, so most pushes change them: they're a warning with their deploy, never a
-        # failure (tools/parts-left.sh).
+      - name: The test shop and the fake vendor run this commit too
+        # Test services alone, so a failure is a warning (the next step names it). Their code only: their settings
+        # stay as deploy/aws.sh set them. On once the deploy role may read and update the code of the two functions
+        # (lambda:GetFunctionConfiguration, lambda:UpdateFunctionCode): the repository variable PLANQUE_TEST_SERVICES=on.
+        id: test-services
+        if: vars.PLANQUE_TEST_SERVICES == 'on'
+        continue-on-error: true
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -360,43 +362,49 @@ jobs:
           base=$BEFORE
           if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
           parts=$(bash tools/parts.sh "$base" HEAD)
+          bash tools/test-services.sh "$FN" "$PUBLIC_URL" <<<"$parts"
+      - name: Every part this push changed is live
+        # CI deploys planque's code only. The browser worker, the pay task and proxy, the test shop, the
+        # fake vendor and planque's configuration are deployed by hand (deploy/browserworker/aws.sh,
+        # deploy/pay/aws.sh, FAKESHOP=1 / FAKEVENDOR=1 deploy/aws.sh, deploy/aws.sh). tools/parts.sh says which of them this push changed.
+        # The worker reports its commit. One that changed since is built, scanned and left at its gate by the
+        # images job below, so it's said here with its commit and isn't red: a main that is red for every wait
+        # would hide the day it's red for a fault. Where that gate is off, it fails here. The others report
+        # nothing, so a push that changes the pay task or the configuration fails here, naming each deploy to
+        # run from this commit, each read back after. The test shop and the fake vendor are rolled by the step
+        # above; one that isn't is a warning with its deploy, never a failure (tools/parts-left.sh).
+        env:
+          BEFORE: ${{ github.event.before }}
+          GATED: ${{ vars.PLANQUE_IMAGES == 'on' && vars.PLANQUE_WORKER_WEEKLY == 'on' && 'on' || 'off' }}
+          ROLLED: ${{ steps.test-services.outputs.rolled }}
+        run: |
+          set -euo pipefail
+          base=$BEFORE
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
+          parts=$(bash tools/parts.sh "$base" HEAD)
           echo "parts this push changed:"; echo "${parts:-  (none)}"
           left=()
-          # The worker: nothing it's built from changed between its live commit and this one.
           live=$(curl -sf --max-time 20 "$PUBLIC_URL/healthz" | jq -r '.browser_commit // ""')
           if [[ -n "$live" && ! "$live" =~ ^[0-9a-f]{7,40}$ ]]; then
             echo "::error::planque's browser worker reports a commit that isn't one"
             exit 1
           fi
-          if [[ -z "$live" ]]; then
-            # A worker that reports no commit can't be checked: red when this push changed it.
-            if grep -q '^worker ' <<<"$parts"; then
-              left+=("worker: reports no commit, so this push's change can't be confirmed live: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
-            else
-              echo "browser worker: no commit reported (this push doesn't change it)"
-            fi
-          elif ! git cat-file -e "$live^{commit}" 2>/dev/null; then
-            left+=("worker: live at ${live:0:12}, a commit this checkout doesn't have: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
-          else
-            since=$(bash tools/parts.sh "$live" HEAD)
-            if grep '^worker ' <<<"$since"; then
-              left+=("worker: live at ${live:0:12}, and what it's built from changed since: BROWSER_WORKER_APPLY=1 bash deploy/browserworker/aws.sh up")
-            else
-              echo "browser worker: ${live:0:12} is what this commit would build"
-            fi
-          fi
-          # The parts CI doesn't deploy (tools/parts-left.sh): a production one is left, and fails this
-          # step; a test service (the test shop, the fake vendor) is a warning naming its deploy. Its
-          # output is taken first, so a parts-left.sh that fails stops the step (set -e): read from a
-          # process substitution, its exit status would be lost and nothing would be left. A line of any
-          # other kind is left too. tools/parts-left_test.sh runs this block as it is here.
+          # The parts CI doesn't deploy (tools/worker-left.sh, tools/parts-left.sh): a production one is left,
+          # and fails this step; one that waits for a person's approval is said with its commit, and a test
+          # service that isn't rolled with its deploy, each a warning. Their output is taken first, so a script
+          # that fails stops the step (set -e): read from a process substitution, its exit status would be lost
+          # and nothing would be left. A line of any other kind is left too. tools/parts-left_test.sh runs this
+          # block as it is here.
+          worker=$(bash tools/worker-left.sh "$live" "$GATED" <<<"$parts")
           out=$(bash tools/parts-left.sh <<<"$parts")
+          out=$worker$'\n'$out
           while read -r kind what; do
             case "$kind" in
               "") ;;
               left) left+=("$what") ;;
+              gate) echo "::warning::waits for its approval: $what" ;;
               test) echo "::warning::test service changed, not deployed from ${GITHUB_SHA:0:12}: $what" ;;
-              *) left+=("tools/parts-left.sh printed a line of no known kind: $kind $what") ;;
+              *) left+=("a line of no known kind: $kind $what") ;;
             esac
           done <<<"$out"
           if (( ${#left[@]} )); then
@@ -408,8 +416,9 @@ jobs:
   images:
     needs: test
     # The browser worker's and the pay task's images, built natively for arm64 on AWS (deploy/planque-images/aws.sh)
-    # when this push changes either part. It builds and pushes them, and deploys nothing: the press takes them by
-    # digest (deploy/browserworker/aws.sh, deploy/pay/aws.sh). On once the project exists: the repository variable
+    # when this push changes either part. It builds and pushes them, and deploys nothing: the pay task's are taken by
+    # digest (deploy/pay/aws.sh), and a changed worker's goes to its gate in a run of its own (images.yml: waited for,
+    # checked, scanned, then rolled after an approval), so this run ends and that one waits. On once the project exists: the repository variable
     # PLANQUE_IMAGES=on and the secret AWS_IMAGES_ROLE (planque-images-start: only this repository's main branch may
     # assume it, and it may only start that one project). A weekly rebuild takes Chromium's security releases
     # (images.yml).
@@ -419,6 +428,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      actions: write # starts images.yml, and nothing else
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -437,6 +447,7 @@ jobs:
           if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
           parts=$(bash tools/parts.sh "$base" HEAD | awk '{print $1}')
           if grep -qxE 'worker|pay' <<<"$parts"; then echo "build=yes" >> "$GITHUB_OUTPUT"; else echo "no image to build"; fi
+          if grep -qx worker <<<"$parts"; then echo "worker=yes" >> "$GITHUB_OUTPUT"; fi
       - if: steps.parts.outputs.build == 'yes'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -445,6 +456,16 @@ jobs:
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
       - if: steps.parts.outputs.build == 'yes'
         name: Start the build of this commit's images
+        id: start
         run: |
-          aws codebuild start-build --project-name planque-images \
-            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text
+          set -euo pipefail
+          id=$(aws codebuild start-build --project-name planque-images \
+            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text)
+          echo "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - if: steps.parts.outputs.worker == 'yes' && vars.PLANQUE_WORKER_WEEKLY == 'on'
+        name: Send the worker's image to its gate (images.yml)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.start.outputs.id }}
+        run: gh workflow run images.yml --ref main -f "sha=$GITHUB_SHA" -f "build=$BUILD"

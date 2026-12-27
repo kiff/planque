@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -308,6 +309,29 @@ func (c *chrome) keep(m cdpMessage) {
 	case c.eventCh <- struct{}{}:
 	default:
 	}
+}
+
+// frameAsked is why a frame's page load was last asked for, in the browser's
+// own word (formSubmissionGet, initialFrameNavigation, scriptInitiated, …),
+// or "" where it isn't among the events kept. The browser says it before the
+// load's request pauses, and events are kept in the order they came, so a
+// paused load's reason is there already.
+func (c *chrome) frameAsked(frame string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range slices.Backward(c.events) {
+		if e.Method != "Page.frameRequestedNavigation" {
+			continue
+		}
+		var asked struct {
+			FrameID string `json:"frameId"`
+			Reason  string `json:"reason"`
+		}
+		if json.Unmarshal(e.Params, &asked) == nil && asked.FrameID == frame {
+			return asked.Reason
+		}
+	}
+	return ""
 }
 
 // waitEvent waits for an event of a session from position from (as

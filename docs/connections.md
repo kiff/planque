@@ -407,7 +407,9 @@ more than 64 names, a name sent more than 64 times, a name over 128 bytes, with
 a control character or holding what a read masks, names over 2,048 bytes in
 all, a `dirname` or a form-associated custom element says its `{host}` alone;
 one with no name to send keeps `{method, action}`. A click or a press that submits may say
-`form`, exactly as the read gave it; planque refuses it before anything runs
+`form`, exactly as the read gave it, in any of these shapes (the tool's schema
+lists each, since KIFF refuses a call that doesn't fit it); planque refuses it
+before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step
 sends no form (a fill, a select, a scroll, back, a link).
 
@@ -474,7 +476,13 @@ and path, whether the step says it or not (planque tells the browser): a submit
 the page moves to another origin is stopped, or fails at its request, and
 answers `form_mismatch`. Such a form is often sent by its page's own script, so
 no page load at all is no fault there: what the script posts meets the send
-fence and is held with the site it goes to, and a frame's page load isn't held.
+fence and is held with the site it goes to. One the fence lets on to the named
+site is the form's own, so the page may then go on to where the shop takes
+payment. Until the tab itself has gone to that site, any form the page sends is
+held to it, in the tab or into a frame, also after a script's send: which load is
+a form's is what the browser says of it, so a frame the page opens for itself,
+such as a card's fields, loads. Where a form was stopped after something had
+gone, the step answers `form_mismatch` and isn't said as unsent.
 What a page's script puts in an address it fetches from another site of the
 same connection isn't seen as the form's, with this mark or without it. A
 `dialog` mark sends nothing, so any page request fails
