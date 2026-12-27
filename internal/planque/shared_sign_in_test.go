@@ -34,7 +34,7 @@ func TestARowNamesTheOtherLiveGrantsOnItsSignIn(t *testing.T) {
 	e := newEnv(t)
 	first := e.connect()
 	e.kiff.Cards["k_taf"]["list_charges_b"] = 0
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_taf",
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_next",
 		"tools": []map[string]any{{"tool": "list_charges", "title": "List charges b", "name": "list_charges_b", "read_only": true}}}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("reuse: %d %v", st, out)
@@ -46,7 +46,7 @@ func TestARowNamesTheOtherLiveGrantsOnItsSignIn(t *testing.T) {
 	if !ok || len(ids) != 1 || ids[0] != second {
 		t.Fatalf("the first's row with the second pending: %v (present %t)", ids, ok)
 	}
-	if entries[0]["agent"] != "agt_taf" {
+	if entries[0]["agent"] != "agt_next" {
 		t.Fatalf("the other grant's taf: %v", entries[0])
 	}
 	for k := range entries[0] {
@@ -115,7 +115,7 @@ func TestARowsSharedSignInsAreRemovalsUsers(t *testing.T) {
 	e := newEnv(t)
 	first := e.connect()
 	e.kiff.Cards["k_taf"]["list_charges_b"] = 0
-	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_taf",
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "reuse": first.ID, "agent": "agt_next",
 		"tools": []map[string]any{{"tool": "list_charges", "title": "List charges b", "name": "list_charges_b", "read_only": true}}}, nil, "k_setup")
 	if st != 201 {
 		t.Fatalf("reuse: %d %v", st, out)

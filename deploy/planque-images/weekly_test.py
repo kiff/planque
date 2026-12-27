@@ -42,8 +42,9 @@ def services(primary=NEW_ARN, deployments=None, desired=1, running=1, rollout="C
                           "deployments": deployments}]}
 
 
-def task(arn=NEW_ARN, digest=DIGEST, health="HEALTHY", status="RUNNING"):
-    return {"taskDefinitionArn": arn, "lastStatus": status, "healthStatus": health,
+def task(arn=NEW_ARN, digest=DIGEST, status="RUNNING"):
+    # healthStatus as ECS gives it for the worker in production: it has no health check of its own.
+    return {"taskDefinitionArn": arn, "lastStatus": status, "healthStatus": "UNKNOWN",
             "containers": [{"name": "worker", "imageDigest": digest}]}
 
 
@@ -114,6 +115,7 @@ class TaskDef(unittest.TestCase):
             "task role": taskdef(taskRoleArn="arn:aws:iam::1:role/x"),
             "execution role": taskdef(executionRoleArn="arn:aws:iam::1:role/other-exec"),
             "one container": taskdef(containerDefinitions=[{"name": "worker", "image": OLD}, {"name": "side", "image": OLD}]),
+            "has a health check": taskdef(containerDefinitions=[{"name": "worker", "image": OLD, "healthCheck": {"command": ["CMD", "x"]}}]),
             "from elsewhere": taskdef(containerDefinitions=[{"name": "worker", "image": "2.dkr.ecr.eu-west-1.amazonaws.com/planque-browser@sha256:" + "a" * 64}]),
         }
         for why, d in cases.items():
@@ -152,18 +154,15 @@ class Tasks(unittest.TestCase):
     def test_ok(self):
         self.assertEqual(weekly.tasks({"tasks": [task(), task(status="STOPPED", arn=ARN)]}, NEW_ARN, DIGEST), "ok")
 
-    def test_wait_for_health(self):
-        self.assertEqual(weekly.tasks({"tasks": [task(health="UNKNOWN")]}, NEW_ARN, DIGEST), "wait")
+    def test_wait_for_a_task(self):
+        for none in ([], [task(status="STOPPED")], [task(status="PENDING")]):
+            self.assertEqual(weekly.tasks({"tasks": none}, NEW_ARN, DIGEST), "wait")
 
     def test_refusals(self):
-        with self.assertRaisesRegex(Refused, "no running task"):
-            weekly.tasks({"tasks": []}, NEW_ARN, DIGEST)
         with self.assertRaisesRegex(Refused, "new task definition"):
             weekly.tasks({"tasks": [task(), task(arn=ARN)]}, NEW_ARN, DIGEST)
         with self.assertRaisesRegex(Refused, "not " + DIGEST):
             weekly.tasks({"tasks": [task(digest="sha256:" + "c" * 64)]}, NEW_ARN, DIGEST)
-        with self.assertRaisesRegex(Refused, "unhealthy"):
-            weekly.tasks({"tasks": [task(health="UNHEALTHY")]}, NEW_ARN, DIGEST)
 
 
 class Age(unittest.TestCase):

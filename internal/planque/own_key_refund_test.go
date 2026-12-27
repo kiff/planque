@@ -36,7 +36,7 @@ func TestARefundGoesOnThePersonsOwnKey(t *testing.T) {
 	v.desc = strings.Replace(shopDesc, `"paths": {`, `"paths": {`+refundDesc, 1)
 	guide, _, _ := guides.Adapted("stripe")
 	for _, says := range []string{"**The Stripe the account already has comes first,** and a job there is on its\n  money", "**`PostRefunds`:**", "**On a sign-in,** the same three", "for the taf to set. It finds the\n  payment and refunds it by that id", "it asks which, never for\n  an id", "Say so\n  before you ask for a key", "`GetChargesCharge`", "`unit_lookup`",
-		"Leave the link out of the answers to pick from", "planque pins\n  the mode and the account: leave both out", "Before a card that moves money, say\n  which it is"} {
+		"Never offer the link as an answer", "planque pins\n  the mode and the account: leave both out", "Before a card that moves money, say\n  which it is"} {
 		if !strings.Contains(guide, says) {
 			t.Errorf("the guide doesn't say %q", says)
 		}
@@ -233,9 +233,11 @@ func TestAKeyThatOnlyLookedSaysSoWhereMoreIsSigned(t *testing.T) {
 	if st, out := e.giveKey(id, out["digest"].(string), v.key); st != 200 {
 		t.Fatalf("key: %d %v", st, out)
 	}
+	tafs := 0
 	next := func(says bool, what string, tools []map[string]any) map[string]any {
 		t.Helper()
-		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": id, "agent": "agt_taf", "tools": tools}, nil, "k_setup")
+		tafs++
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": id, "agent": fmt.Sprintf("agt_next_%d", tafs), "tools": tools}, nil, "k_setup")
 		if st != 201 {
 			t.Fatalf("%s: %d %v", what, st, out)
 		}

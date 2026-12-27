@@ -82,6 +82,9 @@ def taskdef(d, image):
     containers = td.get("containerDefinitions") or []
     if [c.get("name") for c in containers] != [CONTAINER]:
         raise Refused("the worker's task definition isn't one container named %s" % CONTAINER)
+    if containers[0].get("healthCheck"):
+        raise Refused("the worker's container has a health check: ECS runs it beside Chromium with the agent's seeds in its "
+                      "environment (deploy/browserworker/aws.sh), so that's a hand change")
     now = containers[0].get("image", "")
     if repository_of(image) != REPOSITORY or "@sha256:" not in image:
         raise Refused("the new image isn't one of %s by its digest" % REPOSITORY)
@@ -125,17 +128,16 @@ def digest_of(task):
 
 
 def tasks(d, arn, digest):
+    """Every running task is on the new revision and image. ECS says nothing of its health (UNKNOWN), since the worker has
+    no health check of its own (taskdef refuses one): whether it answers is planque's /healthz to say, which asks it."""
+    if not any(t.get("lastStatus") == "RUNNING" for t in d.get("tasks") or []):
+        return "wait"  # a task ends with its session, and the next one starts
     for t in running(d):
         if t.get("taskDefinitionArn") != arn:
             raise Refused("a running task isn't on the new task definition")
         if digest_of(t) != digest:
             raise Refused("a running task's image is %s, not %s" % (digest_of(t) or "unknown", digest))
-    health = {t.get("healthStatus") for t in running(d)}
-    if health == {"HEALTHY"}:
-        return "ok"
-    if "UNHEALTHY" in health:
-        raise Refused("a running task of the new image is unhealthy")
-    return "wait"  # its health check hasn't answered yet
+    return "ok"
 
 
 def image(d):

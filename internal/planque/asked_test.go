@@ -46,7 +46,7 @@ func TestARequestOnASignInIsRefusedOnceForAllOfIt(t *testing.T) {
 		"has no tool named stripe_api_execute"}
 	for name, ask := range map[string]func(e *env, id string, tools []any) (int, map[string]any){
 		"used again": func(e *env, id string, tools []any) (int, map[string]any) {
-			return e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": id, "agent": "agt_refunds", "agent_name": "Refunds", "tools": tools}, nil, "k_setup")
+			return e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"reuse": id, "agent": "agt_next", "agent_name": "Next", "tools": tools}, nil, "k_setup")
 		},
 		"its tools set": func(e *env, id string, tools []any) (int, map[string]any) {
 			return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": tools}, nil, "k_setup")
@@ -55,11 +55,11 @@ func TestARequestOnASignInIsRefusedOnceForAllOfIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
 			id := e.detailsGrant()
-			before := len(mustQuery(t, e))
+			before := len(e.grantsKept())
 			st, out := ask(e, id, wrongRefund())
 			saidOnce(t, st, out, faults...)
-			if n := len(mustQuery(t, e)); n != before {
-				t.Errorf("a refused request left %d records", n-before)
+			if n := len(e.grantsKept()); n != before {
+				t.Errorf("a refused request left %d connections", n-before)
 			}
 			if st, out := ask(e, id, aRefund("charge")); st != 200 && st != 201 {
 				t.Fatalf("put right: %d %v", st, out)
@@ -84,13 +84,13 @@ func TestARequestOnAKeyIsRefusedOnceForAllOfIt(t *testing.T) {
 	}
 	words := []string{"takes a payment, so it's served narrowed", "leave out request.httpMethod", "each tool needs a title", "no operation named PostNothing", "fixed argument colour isn't one of"}
 	e, v, id := onAKey(t)
-	before := len(mustQuery(t, e))
+	before := len(e.grantsKept())
 	st, out := e.again(id, wrong())
 	saidOnce(t, st, out, words...)
 	st, out = e.askAPIGrant(v, wrong(), nil)
 	saidOnce(t, st, out, words...)
-	if n := len(mustQuery(t, e)); n != before {
-		t.Errorf("two refused requests left %d records", n-before)
+	if n := len(e.grantsKept()); n != before {
+		t.Errorf("two refused requests left %d connections", n-before)
 	}
 	if st, out := e.again(id, refundsOnAKey()); st != 201 {
 		t.Fatalf("put right: %d %v", st, out)
