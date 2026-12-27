@@ -96,7 +96,8 @@ The codes: `agent_required`, `too_many_tools`, `tool_name`, `tool_twice`,
 the taf's tools, approved once with its Card, a vendor's describing tool with
 them; and so in a request with `reuse`), `setup_reads_left_out` (a reused sign-in's first tools without the Setup reads asked with it), `recipient_not_said` (a mail tool
 fixed to an address that isn't in the request's `person_wrote` and that the mailbox isn't known to receive on; `field` is the
-recipient's argument) (the request and its tools); `pin_shape`, `argument_name`, `argument_type`, `argument_schema`,
+recipient's argument), `recipient_open_unsaid` (a tool that sends mail is fixed to nobody and the request's `open_to` has no
+reason for it, while its `gave_address` says that the person gave an address) (the request and its tools); `pin_shape`, `argument_name`, `argument_type`, `argument_schema`,
 `argument_one_of`, `argument_path`, `argument_overlap`, `amount_argument`,
 `resource_argument` (a tool's pins and arguments); `lookup` (a
 `unit_lookup` or `amount_lookup`), `one_of` (an argument's `one_of` read);

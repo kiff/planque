@@ -2031,6 +2031,10 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		// PersonWrote are the addresses that the tools are fixed to and that the person wrote or picked, as the agent's
 		// program found them in its own record. Absent where the agent doesn't say (sentWhereNobodySaid).
 		PersonWrote *[]string `json:"person_wrote"`
+		// GaveAddress is true where the person gave any address in this chat, as that program found it: whether, and never
+		// which. OpenTo is the agent's reason, by tool, for a mail tool that may write to anyone (unsaidWhoItReaches).
+		GaveAddress bool              `json:"gave_address"`
+		OpenTo      map[string]string `json:"open_to"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2138,6 +2142,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		ask.already.add(refused)
 		ask.already.add(sentWhereNobodySaid(g, req.Tools, req.PersonWrote))
+		ask.already.add(unsaidWhoItReaches(g, req.Tools, req.GaveAddress, openAsServed(g.Request.Connector.Toolkit, req.OpenTo)))
 	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
 	// under an earlier rule.

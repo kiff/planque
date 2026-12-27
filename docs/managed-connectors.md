@@ -366,6 +366,13 @@ The account-authenticated catalog endpoints include upstream discovery:
    A mail tool fixed to any other address is refused (`recipient_not_said`),
    with the question to ask, and an agent that sends no `person_wrote` is
    answered as before.
+   Who a mail tool reaches is said each time. Where the person gave an address
+   (`gave_address`, true or false, never which one), a tool that sends mail is
+   fixed to somebody, or `open_to` has the agent's reason under the tool's
+   name: `{"outlook_send_email": "each new customer"}`. With neither it's
+   refused (`recipient_open_unsaid`), with both ways on, and the person is
+   asked nothing. planque judges no reason and keeps none: the approval says
+   who the mail may reach, as it's fixed. A draft isn't asked for one.
    A sign-in to the vendor's own server says both from the sign-in on, where
    the vendor lists the sign-in's account with its mode (Stripe); elsewhere it
    says neither.
