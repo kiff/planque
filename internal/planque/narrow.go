@@ -478,7 +478,7 @@ func (t GrantedTool) takeKIFFFixed(args map[string]any) error {
 		}
 		got, err := json.Marshal(v)
 		if err != nil || !sameJSON(got, pin) {
-			return fmt.Errorf("argument %s is fixed by the grant to %s, not %s", name, pin, got)
+			return argumentErrorf(name, "argument %s is fixed by the grant to %s, not %s", name, pin, got)
 		}
 		delete(args, name)
 	}
@@ -531,14 +531,14 @@ func (t ToolRequest) vendorArgs(args map[string]any) (json.RawMessage, error) {
 		for name, v := range args {
 			a, ok := t.Arguments[name]
 			if !ok {
-				return nil, fmt.Errorf("argument %s is not part of this grant", name)
+				return nil, argumentErrorf(name, "argument %s is not part of this grant", name)
 			}
 			if a.Type == "array" || a.Type == "object" {
 				if why := fits(v, a.Schema, name); why != "" {
-					return nil, fmt.Errorf("argument %s", why)
+					return nil, argumentErrorf(name, "argument %s", why)
 				}
 			} else if !hasType(v, a.Type) {
-				return nil, fmt.Errorf("argument %s must be a %s", name, a.Type)
+				return nil, argumentErrorf(name, "argument %s must be a %s", name, a.Type)
 			}
 			parts, _ := pathParts(a.Path)
 			set(out, parts, v)
@@ -546,7 +546,7 @@ func (t ToolRequest) vendorArgs(args map[string]any) (json.RawMessage, error) {
 		for name, a := range t.Arguments {
 			// The amount its Card counts is always given: a refund with none is of the whole charge.
 			if _, ok := args[name]; !ok && (a.Required || name == t.AmountArg) {
-				return nil, fmt.Errorf("argument %s is required", name)
+				return nil, argumentErrorf(name, "argument %s is required", name)
 			}
 			// A read sends the object an argument goes in even when the
 			// agent set none of its arguments: called with {} (a schedule's
@@ -762,11 +762,11 @@ func outsideEnum(schema json.RawMessage, args map[string]any) error {
 		// escaped two ways.
 		raw, err := json.Marshal(args[name])
 		if err != nil {
-			return fmt.Errorf("argument %s can't be read", name)
+			return argumentErrorf(name, "argument %s can't be read", name)
 		}
 		got, err := jcs.Canonical(raw)
 		if err != nil {
-			return fmt.Errorf("argument %s can't be read", name)
+			return argumentErrorf(name, "argument %s can't be read", name)
 		}
 		if slices.ContainsFunc(allowed, func(a json.RawMessage) bool {
 			c, err := jcs.Canonical(a)
@@ -785,7 +785,7 @@ func outsideEnum(schema json.RawMessage, args map[string]any) error {
 				words[i] = string(a)
 			}
 		}
-		return fmt.Errorf("argument %s must be one of %s", name, strings.Join(words, ", "))
+		return argumentErrorf(name, "argument %s must be one of %s", name, strings.Join(words, ", "))
 	}
 	return nil
 }

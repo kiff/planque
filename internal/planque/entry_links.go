@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html"
 	"io"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -634,6 +635,21 @@ func aLinkAlone(s string) bool {
 func holdsTheHole(args json.RawMessage) bool {
 	v, err := readAnswer(args)
 	return err == nil && anyText(v, func(s string) bool { return hasHole(s, 0) })
+}
+
+// holeIn is holdsTheHole, with the argument that holds it.
+func holeIn(args json.RawMessage) (holds bool, argument string) {
+	if !holdsTheHole(args) {
+		return false, ""
+	}
+	var each map[string]json.RawMessage
+	_ = json.Unmarshal(args, &each)
+	for _, name := range slices.Sorted(maps.Keys(each)) {
+		if holdsTheHole(each[name]) {
+			return true, name
+		}
+	}
+	return true, ""
 }
 
 func hasHole(s string, depth int) bool {

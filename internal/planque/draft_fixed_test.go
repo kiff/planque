@@ -110,7 +110,7 @@ func TestAMarkedToolsCallCarriesOnlyItsListedFields(t *testing.T) {
 	marked := GrantedTool{ToolRequest: ToolRequest{Name: "create_invoice", Tool: "create_invoice",
 		DraftFixed: &kiff.DraftFixed{Field: "status", Value: "draft", DescriptionSHA256: "d1"}}}
 	ok := map[string]any{"order": "o1", "status": "draft", "lines": []any{map[string]any{"text": "paper"}}}
-	if why := draftCallRefused(marked, op, "d1", ok); why != "" {
+	if _, why := draftCallRefused(marked, op, "d1", ok); why != "" {
 		t.Fatalf("its own fields: %q", why)
 	}
 	for name, c := range map[string]struct {
@@ -124,11 +124,11 @@ func TestAMarkedToolsCallCarriesOnlyItsListedFields(t *testing.T) {
 		"no status":                                 {map[string]any{"order": "o1"}, "d1", "status must be draft"},
 		"another version of the description":        {ok, "d2", "another version of the API description"},
 	} {
-		if why := draftCallRefused(marked, op, c.digest, c.args); !strings.Contains(why, c.want) {
+		if _, why := draftCallRefused(marked, op, c.digest, c.args); !strings.Contains(why, c.want) {
 			t.Errorf("%s: %q, want %q", name, why, c.want)
 		}
 	}
-	if why := draftCallRefused(GrantedTool{ToolRequest: ToolRequest{Name: "x"}}, op, "d1", map[string]any{"anything": true}); why != "" {
+	if _, why := draftCallRefused(GrantedTool{ToolRequest: ToolRequest{Name: "x"}}, op, "d1", map[string]any{"anything": true}); why != "" {
 		t.Fatalf("an unmarked tool: %q", why)
 	}
 }

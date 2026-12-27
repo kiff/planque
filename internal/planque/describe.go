@@ -592,31 +592,31 @@ func isModeOf(g *Grant, given json.RawMessage) bool {
 // another is refused, and so is any call on a connection that doesn't cover
 // exactly one account. A tool whose first call was checked (fieldsHold) goes
 // with the mode its owner signed, or with none, where the mode isn't known. It returns the arguments to send, or why not.
-func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, string, string) {
+func callAccount(g *Grant, tool string, args json.RawMessage) (held json.RawMessage, code, argument, why string) {
 	if _, ok := actsIn(tool); !ok {
-		return args, "", ""
+		return args, "", "", ""
 	}
 	if !strings.HasPrefix(g.Account, "acct_") {
-		return nil, CodeAccountUnclear, tool + " acts in one Stripe account, and this connection doesn't cover exactly one: the owner signs in again to the one account the taf uses"
+		return nil, CodeAccountUnclear, "", tool + " acts in one Stripe account, and this connection doesn't cover exactly one: the owner signs in again to the one account the taf uses"
 	}
 	var in map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(args))
 	dec.UseNumber()
 	if dec.Decode(&in) != nil || in == nil {
-		return nil, CodeBadArguments, tool + "'s arguments aren't an object"
+		return nil, CodeBadArguments, "", tool + "'s arguments aren't an object"
 	}
 	if given, ok := in[stripeContext]; ok && !isAccountOf(g, given) {
-		return nil, CodeArgumentsRefused, tool + " names another account than this connection's (" + g.Account + ")"
+		return nil, CodeArgumentsRefused, stripeContext, tool + " names another account than this connection's (" + g.Account + ")"
 	}
 	if given, ok := in[stripeLivemode]; ok && g.AccountLive != nil && !isModeOf(g, given) {
-		return nil, CodeArgumentsRefused, tool + " names another mode than this connection's, which is " + signInMode(g)
+		return nil, CodeArgumentsRefused, stripeLivemode, tool + " names another mode than this connection's, which is " + signInMode(g)
 	}
 	// A reviewed read never asks Stripe to expand a linked object, whatever
 	// reached the call (stripeExpandHeld): planque doesn't expand a Stripe
 	// read.
 	if tool == stripeRead {
 		if why := callExpands(in); why != "" {
-			return nil, CodeArgumentsRefused, why
+			return nil, CodeArgumentsRefused, narrowedParams, why
 		}
 	}
 	// What's sent is always the decoded object, never the bytes as they
@@ -625,9 +625,9 @@ func callAccount(g *Grant, tool string, args json.RawMessage) (json.RawMessage, 
 	maps.Copy(in, actsInOf(g))
 	out, err := json.Marshal(in)
 	if err != nil {
-		return nil, CodeBadArguments, tool + "'s arguments couldn't be sent"
+		return nil, CodeBadArguments, "", tool + "'s arguments couldn't be sent"
 	}
-	return out, "", ""
+	return out, "", "", ""
 }
 
 // callExpands says why a Stripe read's call is refused for an expand key in
