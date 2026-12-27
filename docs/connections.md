@@ -437,10 +437,10 @@ on the page, so it's held to the page's address and all its fields; a link is he
 to its address. What's written in no field of a form is held for every press, since
 the page's script may read it as the form goes, as a mail's does with its message:
 the page's own editors, and the fields that stand in no form, in an open shadow root
-or in a frame of the page's own site. Anything else is `page_changed`, nothing sent, and so is a showing
-that isn't kept, or a call that names none on a page shown more than one way.
-planque keeps a showing seven days, as salted digests: none of the page's words,
-values or addresses.
+or in a frame of the page's own site. Anything else is `page_changed`, nothing
+sent, and so is a showing that isn't kept, or a call that names none on a page
+shown more than one way. planque keeps a showing seven days, as salted digests:
+none of the page's words, values or addresses.
 
 The hosted browser says what a press sends as one digest, `sends`, which no
 answer to a taf carries: the hidden values never leave its worker. A password,
