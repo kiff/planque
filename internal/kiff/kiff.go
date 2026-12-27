@@ -83,10 +83,11 @@ func (m Me) ConnectorProblem(tenant string) string {
 	return ""
 }
 
-// Me asks KIFF's API who key speaks for.
+// Me asks KIFF's API who key speaks for. email=no: planque has no use for the person's address, and KIFF would fetch it from
+// its sign-in provider for each call. A KIFF that doesn't know the word answers in full.
 func (c *Client) Me(ctx context.Context, key string) (Me, error) {
 	var me Me
-	status, err := c.do(ctx, http.MethodGet, c.API+"/v1/me", key, nil, &me)
+	status, err := c.do(ctx, http.MethodGet, c.API+"/v1/me?email=no", key, nil, &me)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return Me{}, ErrUnauthorized
 	}
