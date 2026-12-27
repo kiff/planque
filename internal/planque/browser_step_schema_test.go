@@ -243,6 +243,9 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1}}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","fields":{"q":1}}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"host":"https://pay.example","method":"get"}}`,
+		// a search that says it isn't one, and one with no names
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1},"search":false}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","search":true}}`,
 		// a form with no action, and one with a key of its own
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post"}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","target":"_blank"}}`,
@@ -318,7 +321,7 @@ func TestEachFormAReadMarksCanBeNamedByAStep(t *testing.T) {
 			}
 		}
 	}
-	if got := slices.Sorted(maps.Keys(shapes)); !slices.Equal(got, []string{"action enctype fields method", "action method", "host"}) {
+	if got := slices.Sorted(maps.Keys(shapes)); !slices.Equal(got, []string{"action enctype fields method", "action enctype fields method search", "action method", "host"}) {
 		t.Errorf("the vector's marks have the shapes %q", got)
 	}
 }

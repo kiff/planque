@@ -1,0 +1,1 @@
+- **A read says which form is the page's own search.** A form's mark has `search: true` where the page marks it so, by a search field, the search role or the `search` element, and never by a word on it or where a message can be written. ([docs/connections.md](../docs/connections.md))
