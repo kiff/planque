@@ -244,5 +244,50 @@ class RollEnvironment(unittest.TestCase):
         self.assertEqual([j for j, e in jobs.items() if e is not None], ["roll"])
 
 
+
+class Manifest(unittest.TestCase):
+    """The image a live tag is put on: asked by its digest, answered once for each tag it has."""
+
+    DIGEST = "sha256:" + "b" * 64
+    MEDIA = "application/vnd.docker.distribution.manifest.v2+json"
+
+    def entry(self, tag, digest=DIGEST, text='{"mediaType": "from the text"}', media=MEDIA):
+        e = {"imageId": {"imageDigest": digest, "imageTag": tag}, "imageManifest": text}
+        return {**e, "imageManifestMediaType": media} if media else e
+
+    def test_an_image_that_was_live_before_goes_live_again(self):
+        text, media = weekly.manifest({"images": [self.entry("live-20261226T224209Z"), self.entry("as-built")], "failures": []}, self.DIGEST)
+        self.assertEqual((text, media), ('{"mediaType": "from the text"}', self.MEDIA))
+
+    def test_one_tag_and_a_media_type_in_the_manifest_alone(self):
+        self.assertEqual(weekly.manifest({"images": [self.entry("as-built", media=None)]}, self.DIGEST)[1], "from the text")
+
+    def test_no_image_a_failure_another_image_or_two_manifests_is_refused(self):
+        other = self.entry("other", digest="sha256:" + "c" * 64)
+        for answer in (
+            {},
+            {"images": [], "failures": [{"failureCode": "ImageNotFound"}]},
+            {"images": [self.entry("as-built")], "failures": [{"failureCode": "ImageNotFound"}]},
+            {"images": [other]},
+            {"images": [self.entry("as-built"), other]},
+            {"images": [self.entry("as-built"), self.entry("live", text='{"mediaType": "another"}')]},
+            {"images": [self.entry("as-built", text="")]},
+        ):
+            with self.subTest(answer=answer), self.assertRaises(Refused):
+                weekly.manifest(answer, self.DIGEST)
+
+    def test_the_file_has_the_manifest_byte_for_byte(self):
+        text = '{\r\n "mediaType": "x"\n}'
+        with tempfile.TemporaryDirectory() as d:
+            asked, out = os.path.join(d, "image"), os.path.join(d, "manifest")
+            with open(asked, "w") as f:
+                json.dump({"images": [self.entry("as-built", text=text)]}, f)
+            with redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(weekly.main(["weekly.py", "manifest", asked, self.DIGEST, out]), 0)
+            self.assertEqual(said.getvalue().strip(), self.MEDIA)
+            with open(out, "rb") as f:
+                self.assertEqual(f.read(), text.encode())
+
+
 if __name__ == "__main__":
     unittest.main()
