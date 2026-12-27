@@ -104,9 +104,44 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 	}
 }
 
-// matchesKind is a step checked against one kind as JSON Schema reads it, for
-// the keywords the kinds use: oneOf, required, additionalProperties false, and
-// each property's type and enum. An object that names no properties takes any.
+// schemaWords are the keywords matchesKind reads, and description, which
+// decides nothing. One it doesn't know would pass every step unread.
+var schemaWords = []string{"additionalProperties", "description", "enum", "items", "maxItems", "minItems", "oneOf", "properties", "required", "type"}
+
+// unread is each keyword under schema that matchesKind doesn't read.
+func unread(schema map[string]any) []string {
+	var out []string
+	for word, v := range schema {
+		if !slices.Contains(schemaWords, word) {
+			out = append(out, word)
+		}
+		switch word {
+		case "oneOf":
+			for _, alt := range v.([]any) {
+				out = append(out, unread(alt.(map[string]any))...)
+			}
+		case "properties":
+			for _, p := range v.(map[string]any) {
+				out = append(out, unread(p.(map[string]any))...)
+			}
+		case "items":
+			out = append(out, unread(v.(map[string]any))...)
+		}
+	}
+	return out
+}
+
+func TestEachWordOfTheStepsSchemaIsRead(t *testing.T) {
+	for _, k := range stepKinds(t) {
+		if words := unread(k); len(words) > 0 {
+			t.Errorf("matchesKind doesn't read %q", words)
+		}
+	}
+}
+
+// matchesKind is a step checked against one kind as JSON Schema reads it: a
+// key that the kind doesn't list is refused only where additionalProperties
+// is false, and an object that names no properties takes any.
 func matchesKind(step map[string]any, kind map[string]any) bool {
 	if alts, ok := kind["oneOf"].([]any); ok {
 		n := 0
@@ -129,7 +164,10 @@ func matchesKind(step map[string]any, kind map[string]any) bool {
 	for key, v := range step {
 		p, ok := props[key].(map[string]any)
 		if !ok {
-			return false
+			if kind["additionalProperties"] == false {
+				return false
+			}
+			continue
 		}
 		switch p["type"] {
 		case "string":
@@ -243,6 +281,7 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1}}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","fields":{"q":1}}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"host":"https://pay.example","method":"get"}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"host":"https://pay.example","method":"get","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1}}}`,
 		// a search that says it isn't one, and one with no names
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1},"search":false}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","search":true}}`,
