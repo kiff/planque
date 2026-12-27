@@ -86,6 +86,54 @@ func TestAPressSaysAllItSends(t *testing.T) {
 			}
 		})
 	}
+	// What's written in no field of a form counts for every press: a mail's script reads its message from an editor as it goes.
+	built := func(message, link, inner, framed, note, designed string) string {
+		return form(post, `<input name=to value=ana><div contenteditable>`+message+` <a href="`+link+`">here</a> <button type=button>Bold</button></div>`) +
+			`<div id=host></div><iframe id=frame></iframe><iframe id=design></iframe><button type=button>Script</button><script>
+			const root = document.getElementById('host').attachShadow({mode: 'open'});
+			root.innerHTML = '<input value="` + inner + `"><p contenteditable>` + inner + `</p>';
+			document.getElementById('frame').contentDocument.body.innerHTML = '<div role=textbox>` + framed + `</div><textarea>` + note + `</textarea>';
+			const d = document.getElementById('design').contentDocument;
+			d.body.textContent = '` + designed + `';
+			d.designMode = 'on';
+			</script>`
+	}
+	both := func(t *testing.T, html string) [2]string {
+		t.Helper()
+		p := read(t, "/p", html)
+		form, script := find(p.Controls, "Send"), find(p.Controls, "Script")
+		if form == nil || script == nil {
+			t.Fatalf("no buttons in %+v", p.Controls)
+		}
+		return [2]string{form.Sends, script.Sends}
+	}
+	was := both(t, built("See you", "https://maps.example/a", "in", "framed", "note", "designed"))
+	if len(was[0]) != 64 || len(was[1]) != 64 {
+		t.Fatalf("says %q", was)
+	}
+	// Read once more where it stands: what the worker marks on the page is no change.
+	again, err := r.sess.Look(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := [2]string{find(again.Controls, "Send").Sends, find(again.Controls, "Script").Sends}; got != was {
+		t.Errorf("the same page read twice: was %q, is %q", was, got)
+	}
+	for name, html := range map[string]string{
+		"the message":                    built("Cancel it", "https://maps.example/a", "in", "framed", "note", "designed"),
+		"where a link in it goes":        built("See you", "https://maps.example/b", "in", "framed", "note", "designed"),
+		"what a shadow root holds":       built("See you", "https://maps.example/a", "other", "framed", "note", "designed"),
+		"an editor in a frame":           built("See you", "https://maps.example/a", "in", "other", "note", "designed"),
+		"a field in a frame":             built("See you", "https://maps.example/a", "in", "framed", "other", "designed"),
+		"a frame that's an editor whole": built("See you", "https://maps.example/a", "in", "framed", "note", "other"),
+	} {
+		if is := both(t, html); is[0] == was[0] || is[1] == was[1] || is[0] == "" || is[1] == "" {
+			t.Errorf("%s: was %q, is %q", name, was, is)
+		}
+	}
+	if is := both(t, built(strings.Repeat("x", 1<<20), "https://maps.example/a", "in", "framed", "note", "designed")); is != [2]string{} {
+		t.Errorf("what's too long to say is said: %q", is)
+	}
 	// A form that can send what its fields don't show says nothing.
 	for name, html := range map[string]string{
 		"an element of the page's own": form(post, `<pay-to name=to></pay-to><script>customElements.define('pay-to', class extends HTMLElement { static formAssociated = true; constructor() { super(); this.attachInternals().setFormValue('ana') } })</script>`),
