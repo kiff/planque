@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/rest"
@@ -120,6 +121,9 @@ func deriveProfileFields(raw json.RawMessage, tools []ToolRequest, reviewed bool
 				return nil, fmt.Errorf("%s's marker is inside %s, which only a tool narrowed to one write operation takes", op.Tool, profile.NarrowedParams)
 			}
 		}
+		if op.Resource != nil {
+			op.Resource.Only = nil // never what was sent: sayWhoReached fills it
+		}
 		t.ReadOnly = op.Kind == "read"
 		t.AmountArg, t.AmountPath, t.AmountFormat, t.AmountUnit, t.AmountScale, t.AmountLookup, t.UnitLookup = "", "", "", "", nil, nil, nil
 		t.ResourceArg, t.ResourcePath = "", ""
@@ -152,6 +156,58 @@ func deriveProfileFields(raw json.RawMessage, tools []ToolRequest, reviewed bool
 				return nil, errors.New("a unit_read profile also needs a supported nominal-unit connection contract")
 			}
 		}
+	}
+	return json.Marshal(p)
+}
+
+// sayWhoReached is raw, g's profile for tools, with who each message can reach where its request settles that: KIFF then says
+// so on the approval, in the place of "can reach people outside your company". The contract answers it, so planque and KIFF read
+// one list, by the provider's own name for the tool: a server anybody runs may call its tool what it likes, so it says nothing.
+// An operation of approved keeps what its owner signed: tools added to a connection never change the words of one it has, and
+// one approved before planque said this has it at its next approval.
+func sayWhoReached(g *Grant, raw, approved json.RawMessage, tools []ToolRequest) (json.RawMessage, error) {
+	if g.Request.Connector == nil || g.Connector == nil || len(raw) == 0 {
+		return raw, nil
+	}
+	p, err := profile.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	signed := map[string]*profile.Resource{}
+	if len(approved) > 0 {
+		was, err := profile.Parse(approved)
+		if err != nil {
+			return nil, err
+		}
+		for _, op := range was.Operations {
+			signed[op.Tool] = op.Resource
+		}
+	}
+	slugs := map[string]string{}
+	for _, d := range g.Connector.Tools {
+		slugs[d.Alias()] = d.Slug
+	}
+	for _, op := range p.Operations {
+		r := op.Resource
+		if r == nil {
+			continue
+		}
+		if was, has := signed[op.Tool]; has {
+			if was != nil {
+				r.Only = was.Only
+			}
+			continue
+		}
+		i := slices.IndexFunc(tools, func(t ToolRequest) bool { return t.Name == op.Tool || t.Name == "" && t.Tool == op.Tool })
+		if i < 0 || op.Effect != profile.EffectSends || r.Outside == nil || !*r.Outside || !tools[i].narrowed() {
+			continue
+		}
+		var sets []string
+		for _, a := range tools[i].Arguments {
+			top, _, _ := strings.Cut(a.Path, ".")
+			sets = append(sets, top)
+		}
+		r.Only = contract.MailReaches(slugs[tools[i].Tool], tools[i].Fixed, sets)
 	}
 	return json.Marshal(p)
 }

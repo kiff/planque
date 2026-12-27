@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/jcs"
 )
 
@@ -219,6 +220,10 @@ type Resource struct {
 	// outside: false and opts out of the disclosure, which a draft carries by
 	// default; not said (nil) is not the same as false.
 	Outside *bool `json:"outside,omitempty"`
+	// Only are the addresses that every message goes to, where the request
+	// fixes them and leaves the agent nothing that names somebody. planque
+	// alone fills it, from the request (onlyReached), whatever was sent.
+	Only []string `json:"only,omitempty"`
 }
 
 // Amount is where a money operation's amount is and what it means.
@@ -462,6 +467,10 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		}
 		if r.Outside != nil && o.Effect != EffectSends && o.Effect != EffectDraft {
 			return errors.New("resource.outside is only for a sends operation, or a draft (none_until_approved), true or false")
+		}
+		if r.Only != nil && (o.Effect != EffectSends || r.Outside == nil || !*r.Outside || len(r.Only) == 0 || len(r.Only) > contract.MostReached ||
+			slices.ContainsFunc(r.Only, func(to string) bool { return !contract.PlainAddress(to) })) {
+			return errors.New("resource.only is the addresses that a message can reach, each alone and plain, on a sends operation that says outside: true")
 		}
 	}
 	if o.Money() != (o.Amount != nil) {

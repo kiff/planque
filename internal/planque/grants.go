@@ -2167,6 +2167,13 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	}
 	if misfit == nil {
 		req.Profile, misfit = deriveProfileFields(req.Profile, all, reviewed)
+		if misfit == nil {
+			var approved json.RawMessage
+			if adding {
+				approved = activeProfile(g)
+			}
+			req.Profile, misfit = sayWhoReached(g, req.Profile, approved, all)
+		}
 	}
 	header := ""
 	if g.Request.API != nil && g.Request.API.VersionPin != nil {
