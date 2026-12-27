@@ -26,7 +26,7 @@ Outlook has hundreds of tools; most jobs need these.
 | `OUTLOOK_QUERY_EMAILS` | Lists messages matching a filter (sender, date, unread, folder) | read | message ids, conversation ids |
 | `OUTLOOK_SEARCH_MESSAGES` | Finds messages by words | read | message ids |
 | `OUTLOOK_GET_MESSAGE` | Reads one message | read | its conversation id |
-| `OUTLOOK_GET_PROFILE` | Reads the signed-in person's name and address (the sign-in's own account, `User.Read`) | read | their address |
+| `OUTLOOK_GET_PROFILE` | Reads the signed-in person's name and the name they sign in with (`User.Read`), which may be another mailbox's address | read | nothing: ask the person where their mail should go |
 | `OUTLOOK_LIST_MAIL_FOLDERS` | Lists the mailbox's folders | read | folder ids |
 | `OUTLOOK_LIST_OUTLOOK_ATTACHMENTS` | Lists the files attached to one message | read | attachment ids, file names |
 | `OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT` | Opens one attached file, by the attachment id and file name the list gives | read | the file |

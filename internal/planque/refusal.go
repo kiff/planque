@@ -123,6 +123,7 @@ const (
 	refSetupReadsNotRead   = "setup_reads_not_read"   // setup_reads on a tool that isn't read-only
 	refSetupReadsAlone     = "setup_reads_alone"      // setting tools that are all setup reads: they go with the taf's tools, in one approval
 	refSetupReadsLeftOut   = "setup_reads_left_out"   // a reused sign-in's first tools without the Setup reads asked with it
+	refRecipientNotSaid    = "recipient_not_said"     // a mail tool fixed to an address that the person neither wrote nor picked; field = the recipient's argument
 
 	// checkNarrowing, checkPin
 	refPinShape         = "pin_shape"         // a pin's path isn't a dotted path, or its value isn't JSON; field = the pin
