@@ -20,7 +20,7 @@ import (
 // refuses fails one of the two suites.
 const (
 	actsVectorPath   = "testdata/browser-acts.json"
-	actsVectorSHA256 = "eaacb858f6fe2b8a2a79cf7698f28708e894be7392771cd299513393fb06c0f7"
+	actsVectorSHA256 = "613d7edf89bcdf11439f00cadc61dc91b99429e1e2d318a713563850de478e96"
 )
 
 // ActsVector is the vector as both browsers read it. Its marks run through
@@ -433,6 +433,7 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 		"fields, no enctype":    {Method: "get", Action: "https://shop.example/s", Fields: map[string]int{"q": 1}},
 		"an enctype, no fields": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded},
 		"another enctype":       {Method: "get", Action: "https://shop.example/s", Enctype: "text/plain", Fields: map[string]int{"q": 1}},
+		"a search of two keys":  {Method: "get", Action: "https://shop.example/s", Search: true},
 		"no names":              {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{}},
 		"an empty name":         {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"": 1}},
 		"a zero count":          {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 0}},
@@ -456,6 +457,7 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 	for name, f := range map[string]FormMark{
 		"two keys":               {Method: "get", Action: "https://shop.example/s"},
 		"one name":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
+		"a search":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Search: true},
 		"names at every bound":   {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{long: 64, "検索": 1}},
 		"names in other scripts": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"recherche[catégorie]": 2}},
 		"64 names":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: sixtyFour},

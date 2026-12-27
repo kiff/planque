@@ -1066,8 +1066,8 @@
       ]
     },
     {
-      "name": "what looks like a search and isn't marked as one, in Finnish: a text field with a search's words and name; a search field with a text field, a number or a date beside it; a field of several lines, inside a search role too; and a POST and a form with no name to send, each with the search role",
-      "html": "<form action=\"/a\" id=\"search\" class=\"search\"><input name=\"search\" placeholder=\"Hae\" aria-label=\"Hae kaupasta\"><button>Hae</button></form><form action=\"/b\"><input type=\"search\" name=\"q\" aria-label=\"Tuote\"><input name=\"m\" aria-label=\"Viesti\"><button>Yksi</button></form><form action=\"/c\"><input type=\"search\" name=\"q\" aria-label=\"Tuote 2\"><input type=\"number\" name=\"n\" aria-label=\"Määrä\"><button>Kaksi</button></form><form action=\"/d\"><input type=\"search\" name=\"q\" aria-label=\"Tuote 3\"><input type=\"date\" name=\"d\" aria-label=\"Päivä\"><button>Kolme</button></form><form action=\"/e\" role=\"search\"><textarea name=\"q\" aria-label=\"Kysymys\"></textarea><button>Neljä</button></form><form action=\"/f\" method=\"post\" role=\"search\"><input name=\"q\" aria-label=\"Sana\"><button>Viisi</button></form><form action=\"/g\" role=\"search\"><input aria-label=\"Nimetön\"><button>Kuusi</button></form>",
+      "name": "what looks like a search and isn't marked as one, in Finnish: a text field with a search's words and name; a search field with a text field, a number or a date beside it; a form with a choice and a tick and nothing to type in; a field of several lines, inside a search role too; and a POST and a form with no name to send, each with the search role",
+      "html": "<form action=\"/a\" id=\"search\" class=\"search\"><input name=\"search\" placeholder=\"Hae\" aria-label=\"Hae kaupasta\"><button>Hae</button></form><form action=\"/b\"><input type=\"search\" name=\"q\" aria-label=\"Tuote\"><input name=\"m\" aria-label=\"Viesti\"><button>Yksi</button></form><form action=\"/c\"><input type=\"search\" name=\"q\" aria-label=\"Tuote 2\"><input type=\"number\" name=\"n\" aria-label=\"Määrä\"><button>Kaksi</button></form><form action=\"/d\"><input type=\"search\" name=\"q\" aria-label=\"Tuote 3\"><input type=\"date\" name=\"d\" aria-label=\"Päivä\"><button>Kolme</button></form><form action=\"/e\" role=\"search\"><textarea name=\"q\" aria-label=\"Kysymys\"></textarea><button>Neljä</button></form><form action=\"/f\" method=\"post\" role=\"search\"><input name=\"q\" aria-label=\"Sana\"><button>Viisi</button></form><form action=\"/g\" role=\"search\"><input aria-label=\"Nimetön\"><button>Kuusi</button></form><form action=\"/h\"><select name=\"c\" aria-label=\"Koko\"><option>1</option></select><input type=\"checkbox\" name=\"s\" aria-label=\"Varastossa\"><button>Seitsemän</button></form>",
       "marks": [
         {
           "control": "Hae",
@@ -1139,6 +1139,18 @@
           "form": {
             "method": "get",
             "action": "https://shop.example/g"
+          }
+        },
+        {
+          "control": "Seitsemän",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/h",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "c": 1,
+              "s": 1
+            }
           }
         }
       ]
