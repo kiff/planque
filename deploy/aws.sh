@@ -363,7 +363,7 @@ table() {
     for n in $(seq 1 120); do
       at=$(aws dynamodb describe-table --table-name "$TABLE" --query "Table.GlobalSecondaryIndexes[?IndexName=='live'].IndexStatus|[0]" --output text)
       [[ "$at" == ACTIVE ]] && break
-      sleep 10
+      sleep "${INDEX_RETRY_SECONDS:-10}"
     done
     [[ "$at" == ACTIVE ]] || { echo "the table's live index isn't active yet ($at): nothing was deployed" >&2; exit 1; }
   fi
