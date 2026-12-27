@@ -124,6 +124,12 @@ func TestAnOrderTakesAnAddressAndNothingElse(t *testing.T) {
 	if len(s.orders) != 0 {
 		t.Errorf("%d kept", len(s.orders))
 	}
+	// A link says how many pens the form begins with, and nothing the shop doesn't sell.
+	for asked, begins := range map[string]string{"": "1", "?qty=2": "2", "?qty=0": "1", "?qty=100": "1", "?qty=%3Ci%3E": "1"} {
+		if st, _, body := ask("/order"+asked, nil); st != http.StatusOK || !strings.Contains(body, `name=qty type=number min=1 max=99 value="`+begins+`"`) {
+			t.Errorf("GET /order%s: %d %s", asked, st, body)
+		}
+	}
 	// Other scripts are addresses too.
 	if st, _, body := ask("/order", typed("line1", "Ул. Льва Толстого, 16", "city", "東京")); st != http.StatusSeeOther {
 		t.Errorf("another script: %d %s", st, body)
