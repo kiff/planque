@@ -661,9 +661,12 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	}
 	if reused == nil && req.API != nil && api != nil && reviewedDescription == "" {
 		// An entry reviewed whole needs no guide: nobody writes its values here.
-		if r := guideUnread(api.Base, req.API.Guide, refused); r != nil {
-			refused = r
+		unread, err := s.guideUnread(r.Context(), tenant, asked, req.Session, api.Base, req.API.Guide, refused)
+		if err != nil {
+			s.fail(w, r, err)
+			return
 		}
+		refused = cmp.Or(unread, refused)
 	}
 	if refused != nil {
 		writeRefusal(w, refused)

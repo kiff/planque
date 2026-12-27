@@ -328,6 +328,23 @@ func (t ToolRequest) setsCurrency() bool {
 	return false
 }
 
+// fixedCurrency is the currency t fixes on the call beside its amount, "" with none, or with two that differ.
+func (t ToolRequest) fixedCurrency() string {
+	found := ""
+	for path, pin := range t.Fixed {
+		var code string
+		if !t.currencyBesideAmount(path) || json.Unmarshal(pin, &code) != nil {
+			continue
+		}
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if found != "" && found != code {
+			return ""
+		}
+		found = code
+	}
+	return found
+}
+
 // fixedToAnother refuses a call whose currency is fixed to another than the one its amount is counted in.
 func fixedToAnother(t ToolRequest) *toolRefusal {
 	if t.AmountArg == "" || t.AmountUnit == "" || t.AmountLookup != nil {
@@ -342,9 +359,19 @@ func fixedToAnother(t ToolRequest) *toolRefusal {
 	return nil
 }
 
+// currencyRefusal is what t must change for KIFF to know the currency its amount is in. One that gives its amount's scale and
+// left out the unit is told that by unitInvalid: here it's judged by the currency it fixes beside the amount, so what else
+// it needs is said in the same answer.
 func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
-	if t.AmountArg == "" || t.AmountUnit == "" || t.AmountLookup != nil {
+	if t.AmountUnit == "" && t.AmountScale != nil {
+		t.AmountUnit = t.fixedCurrency()
+	}
+	if t.AmountArg == "" || t.AmountUnit == "" && t.AmountScale == nil || t.AmountLookup != nil {
 		return nil
+	}
+	in, unit := " in "+t.AmountUnit, t.AmountUnit
+	if unit == "" {
+		in, unit = "", "its amount_unit"
 	}
 	own := t.ownCurrency(op) != ""
 	switch {
@@ -358,13 +385,13 @@ func currencyRefusal(t ToolRequest, op CatalogTool) *toolRefusal {
 			on, of, name = "money that's there", "it", "name the argument that says which payment in resource_argument, "
 		}
 		return &toolRefusal{Code: refLookup, Tool: refTool(t), Field: "unit_lookup", Want: "the read that says the currency of " + of,
-			Msg: t.Tool + " moves money on " + on + " in " + t.AmountUnit + " but names no unit_lookup: " + name + "add the read that takes " + of +
+			Msg: t.Tool + " moves money on " + on + in + " but names no unit_lookup: " + name + "add the read that takes " + of +
 				" (one read of it, in this request) and name it in unit_lookup with the path of its currency, so KIFF refuses a payment in another currency. " +
-				"A new payment has nothing to read yet: on an API with a key, use the operation that requires its currency, fix that to " + t.AmountUnit +
+				"A new payment has nothing to read yet: on an API with a key, use the operation that requires its currency, fix that to " + unit +
 				" in fixed_arguments, send no other amount or currency, and leave out unit_lookup"}
 	case !own && t.UnitLookup == nil && t.setsCurrency():
-		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "fixed_arguments", Want: "the currency, fixed to " + t.AmountUnit,
-			Msg: t.Tool + " counts its amount in " + t.AmountUnit + " and lets the taf say which currency it is in: fix currency in fixed_arguments, to " + t.AmountUnit +
+		return &toolRefusal{Code: refAmountUnit, Tool: refTool(t), Field: "fixed_arguments", Want: "the currency, fixed to " + unit,
+			Msg: t.Tool + " counts its amount" + in + " and lets the taf say which currency it is in: fix currency in fixed_arguments, to " + unit +
 				", and never leave it to the taf"}
 	}
 	return nil

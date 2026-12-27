@@ -1,13 +1,16 @@
 package planque
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/kiff/planque/deploy/guides"
+	"github.com/kiff/planque/internal/store"
 )
 
 // guideSlug is the app a catalog entry connects, as its guide is named: a
@@ -47,7 +50,9 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 // a connection up, and one that didn't left out what a payment needs: the
 // person signed, and the first payment was refused. So the guide comes with
 // the answers to setting the app up: with its operations when they're asked
-// for (apiOperations), and, to a request made without it, as the refusal.
+// for (apiOperations), and as the refusal to the first request of a chat that
+// hasn't had it. planque keeps which chat it sent it to: whoever asks is never
+// made to prove what planque knows.
 
 // appGuide is an app's adapted guide as an agent setting up a connection to
 // its API is sent it. Mark names this text: a request that carries it was made
@@ -101,18 +106,47 @@ func guideAt(base string) (appGuide, bool) {
 		Note: "What this app can't do without, as data: set the tools by it, and send api.guide \"" + mark + "\" with the request."}, true
 }
 
-// guideUnread answers a request to connect the API at base that doesn't carry
-// its guide's mark: with the guide, and with what else is wrong with the
-// request, so both are put right at once. It comes before the owner is asked
-// anything. nil when the mark is the guide's, or the app has none.
-func guideUnread(base, mark string, fault *toolRefusal) *toolRefusal {
+// guideUnread answers a request to connect the API at base from a chat that wasn't sent its guide: with the guide, and with
+// what else is wrong with the request, so both are put right at once. It comes before the owner is asked anything. nil when
+// the request carries the guide's mark, when that chat was sent this guide already, or when the app has none.
+func (s *Server) guideUnread(ctx context.Context, tenant, asker, chat, base, mark string, fault *toolRefusal) (*toolRefusal, error) {
 	g, ok := guideAt(base)
 	if !ok || mark == g.Mark {
-		return nil
+		return nil, nil
+	}
+	if sent, err := s.guideSent(ctx, tenant, asker, chat, g.Mark); err != nil || sent {
+		return nil, err
+	}
+	if err := s.guideWasSent(ctx, tenant, asker, chat, g.Mark); err != nil {
+		return nil, err
 	}
 	msg := "nothing is asked for yet: this app has a guide, and it says what the app can't do without. Read it here, set each tool by it, and ask again with api.guide \"" + g.Mark + "\"."
 	if fault != nil {
 		msg += " Also put right: " + fault.Msg + "."
 	}
-	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: g.Mark, Msg: msg + "\n\n" + g.Text}
+	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: g.Mark, Msg: msg + "\n\n" + g.Text}, nil
+}
+
+// guideKept is how long a chat that was sent a guide counts as having it.
+const guideKept = 24 * time.Hour
+
+// skGuide is where it's kept that a chat of asker's was sent the guide of this mark. Another chat hasn't read it, so it
+// has a line of its own.
+func skGuide(asker, chat, mark string) string { return "GUIDE#" + mark + "#" + asker + "#" + chat }
+
+// guideSent says whether that chat was sent the guide of this mark. A request from no chat says nothing of who read it.
+func (s *Server) guideSent(ctx context.Context, tenant, asker, chat, mark string) (bool, error) {
+	if chat == "" {
+		return false, nil
+	}
+	it, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGuide(asker, chat, mark))
+	return ok && s.now().Unix() < it.TTL, err
+}
+
+// guideWasSent keeps, for a day, that the chat was sent the guide: which guide and which chat, and nothing of the request.
+func (s *Server) guideWasSent(ctx context.Context, tenant, asker, chat, mark string) error {
+	if chat == "" {
+		return nil
+	}
+	return s.KV.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skGuide(asker, chat, mark), Doc: []byte("{}"), TTL: s.now().Add(guideKept).Unix()}, store.Cond{})
 }
