@@ -519,6 +519,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/tools", s.refusalsLogged(s.setTools))
 	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}/tools", s.withdrawTools)
+	mux.HandleFunc("DELETE /v1/accounts/{tenant}/grants/{id}/receives-at", s.forgetWhereTheirMailArrives)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/read", s.setupRead)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/setup-reads", s.askSetupReads)
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.refusalsLoggedSigned(s.connects(s.approve))))

@@ -62,6 +62,10 @@ func TestAFreshSignInBringsBackEveryConnectionOnTheOldAccount(t *testing.T) {
 		t.Fatalf("named %q", first.Connector.AccountName)
 	}
 	declared, _ := e.kiff.Connection(tenant, "reply_ticket")
+	first.ReceivesAt = "ana@home.example"
+	if err := e.s.saveGrant(ctx, first); err != nil {
+		t.Fatal(err)
+	}
 	second := siblingOf(t, e, first, "grt_second", "Win-back offers")
 	other := siblingOf(t, e, first, "grt_other", "Another account's taf")
 	other.Connector.Account, other.Request.Connector.Account = "another_account", "another_account"
@@ -115,6 +119,12 @@ func TestAFreshSignInBringsBackEveryConnectionOnTheOldAccount(t *testing.T) {
 		if g.Status != StatusConnected || g.Connector.Account == first.Connector.Account || g.Request.Connector.Account != g.Connector.Account ||
 			len(g.Tools) != len(first.Tools) || g.Connector.AccountName == "" || g.Reconnect || g.FreshFrom != "" {
 			t.Fatalf("%s after the fresh sign-in: %s, account %q (was %q), bound %q, tools %d, name %q", id, g.Status, g.Connector.Account, first.Connector.Account, g.Request.Connector.Account, len(g.Tools), g.Connector.AccountName)
+		}
+	}
+	// Nothing shows that it's the same mailbox, so where the person's mail arrives is asked again, for each.
+	for id, want := range map[string]string{first.ID: "", second.ID: "", other.ID: "ana@home.example"} {
+		if got := receivesAt(t, e, id); got != want {
+			t.Errorf("%s after the fresh sign-in receives at %q, want %q", id, got, want)
 		}
 	}
 	// The owner can see where the tafs went: each re-pointed connection reads

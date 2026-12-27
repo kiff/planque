@@ -1926,7 +1926,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		return nil, err
 	}
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", "", time.Time{}
-	g.ReceivesAt = "" // nothing shows that it's the same account
+	g.ReceivesAt, g.SaidTheirs = "", "" // nothing shows that it's the same account
 	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
 	g.event(s.now(), "connected again on a fresh sign-in with the same tools and Card")
 	if err := s.saveGrant(ctx, g); err != nil {
@@ -1956,6 +1956,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		o.Connector = &ConnectorState{User: g.Connector.User, Session: g.Connector.Session, Account: g.Connector.Account, Tools: o.Connector.Tools,
 			AccountName: g.Connector.AccountName, Granted: g.Connector.Granted, Mode: g.Connector.Mode, ModeSeenAt: g.Connector.ModeSeenAt}
 		o.Request.Connector.Account = g.Connector.Account
+		o.ReceivesAt, o.SaidTheirs = "", ""
 		if o.Digest, err = digest(o.Request); err != nil {
 			s.log().WarnContext(ctx, "fresh sign-in: a connection wasn't moved", slog.String("grant", o.ID), logerr.Err(err))
 			continue

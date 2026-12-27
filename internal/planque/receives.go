@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -89,28 +91,65 @@ func (s *Server) keepWhereTheirMailArrives(ctx context.Context, g *Grant) {
 		return
 	}
 	g.ReceivesAt = theirs
-	failed := func(id string, err error) {
-		s.log().WarnContext(ctx, "where a person's mail arrives wasn't kept for another connection of theirs: it's asked again there", slog.String("grant", id), logerr.Err(err))
+	if err := s.receivesAtElsewhere(ctx, g, theirs); err != nil {
+		s.log().WarnContext(ctx, "where a person's mail arrives wasn't kept for each other connection of theirs: it's asked again there", slog.String("grant", g.ID), logerr.Err(err))
 	}
+}
+
+// receivesAtElsewhere keeps at, or "" for none, on each other connection on g's sign-in: the address goes with the sign-in, and a
+// connection made with it later takes it from the one it's made from.
+func (s *Server) receivesAtElsewhere(ctx context.Context, g *Grant, at string) error {
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
-		failed(g.ID, err)
-		return
+		return err
 	}
 	for _, it := range items {
 		var seen Grant
-		if json.Unmarshal(it.Doc, &seen) != nil || seen.ID == g.ID || !sameSignIn(&seen, g) {
+		if json.Unmarshal(it.Doc, &seen) != nil || seen.ID == g.ID || !sameSignIn(&seen, g) || seen.ReceivesAt == at {
 			continue
 		}
-		o, err := s.loadGrant(ctx, g.Tenant, seen.ID) // read again, for its version
-		if err == nil && sameSignIn(o, g) {
-			o.ReceivesAt = theirs
-			err = s.saveGrant(ctx, o)
+		o, lerr := s.loadGrant(ctx, g.Tenant, seen.ID) // read again, for its version
+		if lerr == nil && sameSignIn(o, g) {
+			o.ReceivesAt = at
+			lerr = s.saveGrant(ctx, o)
 		}
-		if err != nil {
-			failed(seen.ID, err)
-		}
+		err = errors.Join(err, lerr)
 	}
+	return err
+}
+
+// forgetWhereTheirMailArrives takes away the address that a person said is theirs (ReceivesAt), on every connection on this
+// sign-in, so that they're asked again. Whoever may decline what waits on the connection may ask it (withdrawTools): it takes
+// away and never adds, and a tool that's fixed to the address stays as its person approved it.
+func (s *Server) forgetWhereTheirMailArrives(w http.ResponseWriter, r *http.Request) {
+	tenant := r.PathValue("tenant")
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	g, err := s.loadGrant(r.Context(), tenant, r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		writeErr(w, http.StatusNotFound, "no such grant")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !saysNo(me) && !mayAct(me, g) {
+		writeErr(w, http.StatusForbidden, "only the agent that may set this grant's tools, or a person who connects this account's tools, in their own session, may have the address forgotten")
+		return
+	}
+	if err = s.receivesAtElsewhere(r.Context(), g, ""); err == nil {
+		g.ReceivesAt, g.SaidTheirs = "", ""
+		err = s.saveGrant(r.Context(), g)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // unsaidWhoItReaches refuses each of tools, asked on g, that sends mail, is fixed to nobody and comes with no reason in open,
@@ -144,10 +183,15 @@ func openAsServed(toolkit string, open map[string]string) map[string]string {
 	return served
 }
 
-// mailTool is the mail tool that g serves as tool.
+// mailTool is the mail tool that g serves as tool. Its definition is among those just read for a request, or, once that's asked for,
+// among those it's approved with.
 func (g *Grant) mailTool(tool string) (contract.MailTool, bool) {
-	if i := slices.IndexFunc(g.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == tool }); i >= 0 {
-		tool = g.Connector.Tools[i].Slug
+	defs := g.Connector.Tools
+	if g.Request.Connector != nil {
+		defs = slices.Concat(defs, g.Request.Connector.Tools)
+	}
+	if i := slices.IndexFunc(defs, func(d connector.Tool) bool { return d.Alias() == tool }); i >= 0 {
+		tool = defs[i].Slug
 	}
 	return contract.MailToolNamed(tool)
 }
