@@ -1,0 +1,1 @@
+- **planque reads an account's connections one way.** They come from the table's live index, and the older way beside it is gone, with its setting `PLANQUE_LIVE_GSI`. A server of your own needs that index before this version: `deploy/aws.sh up` makes it, and waits until it's ready.

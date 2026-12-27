@@ -1604,15 +1604,13 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		if named != "" && g.ID != named {
 			continue
 		}
-		if s.LiveIndex {
-			current, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGrant(g.ID))
-			if err != nil {
-				return nil, err
-			}
-			g = Grant{}
-			if !ok || json.Unmarshal(current.Doc, &g) != nil || g.Tenant != tenant {
-				continue
-			}
+		current, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGrant(g.ID))
+		if err != nil {
+			return nil, err
+		}
+		g = Grant{}
+		if !ok || json.Unmarshal(current.Doc, &g) != nil || g.Tenant != tenant {
+			continue
 		}
 		c := g.Request.Connector
 		if c == nil || c.Provider != providerID || c.Toolkit != toolkit || !g.holdsSignIn(s.now()) {
