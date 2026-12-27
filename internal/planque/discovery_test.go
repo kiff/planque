@@ -24,7 +24,7 @@ func TestNothingIsReadBeforeTheToolsAreApproved(t *testing.T) {
 		t.Fatalf("catalog: %d %v", st, out)
 	}
 	b, _ := json.Marshal(out)
-	if strings.Contains(string(b), "ch_customer_1") || strings.Contains(string(b), "customer@example.com") {
+	if strings.Contains(string(b), "ch_customer_") || strings.Contains(string(b), "customer@example.com") {
 		t.Fatalf("the catalog carries the account's data: %s", b)
 	}
 	if calls, err := e.vendor.CallsSoFar(t.Context()); err != nil || len(calls) != 0 {
