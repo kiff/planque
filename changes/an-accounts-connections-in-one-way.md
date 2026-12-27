@@ -1,0 +1,1 @@
+- **An account's connections open as fast after years of use as on the first day.** `GET /v1/accounts/{tenant}/connections`, which Home and a new chat read, no longer reads the connections that have ended, as the owner's list doesn't.

@@ -4872,14 +4872,19 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := seesGrantIDs(me)
-	items, err := s.KV.Query(r.Context(), tenantPK(tenant), "GRANT#")
+	began := time.Now()
+	// The records the owner's list reads: the ended ones hold no sign-in, so
+	// they stay where they are, however many there are.
+	items, err := s.listRecords(r.Context(), tenant)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	queried, stored := time.Since(began), 0
 	out := []connection{}
 	var listed []*Grant
 	for _, it := range items {
+		stored += len(it.Doc)
 		var g Grant
 		if json.Unmarshal(it.Doc, &g) != nil || g.Request.Agent == "" {
 			continue
@@ -4905,6 +4910,9 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 	// however many are older, and before the answer: on Lambda, work left
 	// after it may never run.
 	s.refreshAll(r.Context(), listed)
+	// As the owner's list says it: counts and times, and nobody's id.
+	s.log().InfoContext(r.Context(), "the account's connections", slog.Int("records", len(items)), slog.Int("rows", len(out)), slog.Int("stored_bytes", stored),
+		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
 	answer := map[string]any{"connections": out}
 	// While the owner's own Chrome is offered, its paired Chromes by name, so
 	// Coach offers a taf there only when one is paired, and says how to pair
