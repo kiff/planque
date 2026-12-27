@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 READS = re.compile(r"(describe|get|list|head|wait)(-|$)")
-SECRET = {"get-secret-value", "get-parameter", "get-parameters", "get-federation-token", "get-session-token"}
+# A read whose answer is a secret or a way in, by what its name says it gives: held back like a write.
+SECRET = re.compile(r"secret-value|parameter|token|password|credential")
 
 
 def parts(args):
@@ -97,7 +98,7 @@ def main():
     region, args = sys.argv[1], sys.argv[2:]
     call, opts = parts(args)
     op = call.split(" ")[-1]
-    if READS.match(op) and op not in SECRET:
+    if READS.match(op) and not SECRET.search(op):
         os.execvp("aws", ["aws", "--region", region, "--output", "text", *args])
     with open(os.environ["PLAN"], "a") as f:
         f.write("".join(f"  {line}\n" for line in lines(region, call, opts)))

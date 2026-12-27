@@ -49,6 +49,10 @@ wrote && bad "a policy was put"
 run plan 'aws lambda update-alias --function-name planque --name live --function-version sv-9 >/dev/null; aws secretsmanager get-secret-value --secret-id sv-id >/dev/null' || bad "other calls"
 says "lambda update-alias: function-name, function-version, name" "another call"; says "secretsmanager get-secret-value: secret-id" "a secret's read"
 [[ -s "$bin/log" ]] && bad "a call that isn't a plain read was sent"
+for c in "secretsmanager batch-get-secret-value" "ssm get-parameter" "ssm get-parameters" "ssm get-parameters-by-path" "sts get-session-token" "sts get-federation-token" \
+  "ecr get-login-password" "ecr get-authorization-token" "sso get-role-credentials"; do
+  run plan "aws $c >/dev/null" || bad "$c"; says "$c" "a read that answers a secret"; [[ -s "$bin/log" ]] && bad "$c was sent"
+done
 grep -q 'sv-' "$bin/out" && bad "a value is in the plan"
 
 run plan 'v=$(aws lambda get-alias --query FunctionVersion); aws lambda tag-resource --"v$v" x' || bad "a read"; says "lambda tag-resource: v424" "a read's own answer"
