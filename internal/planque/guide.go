@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,11 +29,18 @@ func guideSlug(entry string) string {
 // catalogGuide answers an app's adapted guide, for an agent of the
 // account, before any connection: GET /v1/accounts/{tenant}/catalog/{entry}/guide.
 // Coach reads it before it offers or connects the app. It names no owner's
-// data: it's the same for every account.
+// data: it's the same for every account. With session, the chat it's read
+// for, that chat isn't sent it again when it asks to connect the app.
 func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	chat := r.URL.Query().Get("session")
+	if !askedInOK(chat) {
+		writeErr(w, http.StatusBadRequest, askedInWant)
 		return
 	}
 	entry := r.PathValue("entry")
@@ -40,6 +48,10 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 	text, checked, ok := guides.Adapted(slug)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no guide for this app yet: read its catalog for its tools, what they return and the access each needs")
+		return
+	}
+	if err := s.guideWasSent(r.Context(), tenant, cmp.Or(me.AgentID, askedByAccountKey), chat, guideMark(text)); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"entry": entry, "app": slug, "checked": checked, "guide": text})
@@ -50,7 +62,7 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 // a connection up, and one that didn't left out what a payment needs: the
 // person signed, and the first payment was refused. So the guide comes with
 // the answers to setting the app up: with its operations when they're asked
-// for (apiOperations), and as the refusal to the first request of a chat that
+// for (apiOperations), on a page of its own (catalogGuide), and as the refusal to the first request of a chat that
 // hasn't had it. planque keeps which chat it sent it to: whoever asks is never
 // made to prove what planque knows.
 
@@ -100,10 +112,15 @@ func guideAt(base string) (appGuide, bool) {
 	if slug == "" || !ok {
 		return appGuide{}, false
 	}
-	sum := sha256.Sum256([]byte(text))
-	mark := hex.EncodeToString(sum[:4])
+	mark := guideMark(text)
 	return appGuide{App: slug, Mark: mark, Checked: checked, Text: text,
 		Note: "What this app can't do without, as data: set the tools by it, and send api.guide \"" + mark + "\" with the request."}, true
+}
+
+// guideMark names a guide's text.
+func guideMark(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:4])
 }
 
 // guideUnread answers a request to connect the API at base from a chat that wasn't sent its guide: with the guide, and with

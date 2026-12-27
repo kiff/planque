@@ -138,3 +138,39 @@ func TestAGuideReadWithTheOperationsCounts(t *testing.T) {
 		t.Fatalf("a session that isn't an id: %d %.300v", st, out)
 	}
 }
+
+// And whoever read it on its own page.
+func TestAGuideReadOnItsPageCounts(t *testing.T) {
+	e, v := withStripesGuide(t)
+	page := "/v1/accounts/" + tenant + "/catalog/stripe/guide"
+	if st, out := e.do("GET", page+"?session=ses_one", nil, nil, "k_setup"); st != 200 || out["guide"] == "" {
+		t.Fatalf("%d %.300v", st, out)
+	}
+	if st, out := e.askAPIGrant(v, deposit(nil), inChat(v, "ses_one")); st != 201 {
+		t.Fatalf("%d %.300v", st, out)
+	}
+	// Read for no chat, it says nothing of who has it.
+	if st, _ := e.do("GET", page, nil, nil, "k_setup"); st != 200 {
+		t.Fatal(st)
+	}
+	if st, out := e.askAPIGrant(v, deposit(nil), inChat(v, "ses_two")); st != 400 || out["field"] != "api.guide" {
+		t.Fatalf("another chat: %d %.300v", st, out)
+	}
+	if st, out := e.do("GET", page+"?session=not%20a%20chat", nil, nil, "k_setup"); st != 400 || out["error"] != askedInWant {
+		t.Fatalf("a session that isn't an id: %d %.300v", st, out)
+	}
+}
+
+// What a chat had put right was lost when its request was written anew for the mark alone. A request with nothing wrong in it
+// but the mark, from a chat that had the guide, is made.
+func TestARequestRightButForTheMarkIsMade(t *testing.T) {
+	e, v := withStripesGuide(t)
+	if st, _ := e.askAPIGrant(v, deposit(func(m map[string]any) { delete(m, "amount_unit") }), inChat(v, "ses_one")); st != 400 {
+		t.Fatal(st)
+	}
+	ask := apiWith(v, "0a1b2c3d") // a mark that isn't this guide's
+	ask["session"] = "ses_one"
+	if st, out := e.askAPIGrant(v, deposit(nil), ask); st != 201 {
+		t.Fatalf("%d %.300v", st, out)
+	}
+}
