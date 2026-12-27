@@ -142,17 +142,21 @@ rotated refresh token is kept), disconnecting revokes the token at the provider
 
 ## The live index
 
-The table's `live` index (`deploy/aws.sh` adds it) holds each connection that
-an owner's list shows, so the list and what reads live ones alone don't read
-the ended ones. It's used with `PLANQUE_LIVE_GSI=on`, set by hand once the
-index is active; without it, every read is of the table.
+The table's `live` index (`deploy/aws.sh` adds it, and waits until it's active)
+holds each connection that an owner's list shows, so the list and what reads
+live ones alone don't read the ended ones. There is no other way to read them.
 
-- **A record gets its key with each save,** whether the switch is on or not.
-  An account's older records get theirs once, at its first read with the
-  switch on. Two marks then say it's done: `LIVEGSI` and `LISTGSI`.
-- **Back, by the switch:** turn it off. Nothing else, and it can go on again.
+- **A record gets its key with each save.** An account's older records get
+  theirs once, at its first read. Two marks then say it's done: `LIVEGSI` and
+  `LISTGSI`.
+- **It's a moment behind the table.** So the list takes from it which
+  connections there are, and reads each from the table itself. What decides
+  whether a sign-in may be given back also reads the `LIVE#` rows, which are
+  written with each save and aren't behind.
+- **Back, to a version that has the switch** (`PLANQUE_LIVE_GSI`): set it to
+  `on` there, or that version reads every record the account ever had.
 - **Back, to a version from before the list used the index:** that version
-  gives a failed connection no key. Before the switch goes on again, delete
+  gives a failed connection no key. Before a newer one is live again, delete
   each account's `LISTGSI` record: the next read then gives every record its
   key once more. Left there, a connection that failed in between would be
   missing from the list.

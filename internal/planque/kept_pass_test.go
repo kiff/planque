@@ -47,7 +47,6 @@ func TestAUserTheIndexMissesKeepsTheSignIn(t *testing.T) {
 		e, f := newConnectorFixture(t)
 		ctx := context.Background()
 		ended := connectConnector(t, e, f)
-		e.s.LiveIndex = true
 		if _, err := e.s.liveGrants(ctx, tenant); err != nil {
 			t.Fatal(err)
 		}

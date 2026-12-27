@@ -94,7 +94,6 @@ func TestTheListReadsWhatItShows(t *testing.T) {
 	read := func(ended int) (int, map[string]string) {
 		e, f := newConnectorFixture(t)
 		connectConnector(t, e, f)
-		e.s.LiveIndex = true
 		ends(t, e.s, ended, StatusDisconnected)
 		ends(t, e.s, 2, StatusFailed)
 		ends(t, e.s, 1, StatusDisconnected, "gmail_send")
@@ -123,10 +122,9 @@ func TestTheListReadsWhatItShows(t *testing.T) {
 // Attack: an account made and removed hundreds of tafs; Home and each new chat with Coach read all their connections and threw them away
 // Refused: the ended ones aren't read, with the same answer as when they were
 func TestAnAccountsConnectionsReadTheLiveOnesAlone(t *testing.T) {
-	read := func(ended int, index bool) (int, string) {
+	read := func(ended int) (int, string) {
 		e, f := newConnectorFixture(t)
 		connectConnector(t, e, f)
-		e.s.LiveIndex = index
 		ends(t, e.s, ended, StatusDisconnected)
 		ends(t, e.s, 2, StatusFailed)
 		ends(t, e.s, 1, StatusDisconnected, "gmail_send")
@@ -152,13 +150,10 @@ func TestAnAccountsConnectionsReadTheLiveOnesAlone(t *testing.T) {
 		}
 		return <-c, first
 	}
-	few, _ := read(5, true)
-	many, said := read(200, true)
-	if few != many {
-		t.Fatalf("%d records read at 5 ended connections and %d at 200", few, many)
-	}
-	if all, was := read(200, false); all <= many || len(was) != len(said) {
-		t.Fatalf("without the index: %d records and %s, with it %d and %s", all, was, many, said)
+	few, small := read(5)
+	many, big := read(200)
+	if few != many || len(small) != len(big) {
+		t.Fatalf("%d records read at 5 ended connections and %d at 200: %s, %s", few, many, small, big)
 	}
 }
 
@@ -170,7 +165,6 @@ func TestTheListAsksForItsConnectionsOnce(t *testing.T) {
 	asked := func(n int) int64 {
 		e, f := newConnectorFixture(t)
 		connectConnector(t, e, f)
-		e.s.LiveIndex = true
 		ends(t, e.s, n-1, StatusFailed)
 		listed(t, e, "") // the account's records from before the index, keyed once
 		k := asking{KV: e.s.KV, n: new(atomic.Int64)}
@@ -185,19 +179,16 @@ func TestTheListAsksForItsConnectionsOnce(t *testing.T) {
 	}
 }
 
-// Asked for them, the ended ones are there, with the index or without.
+// Asked for them, the ended ones are there.
 func TestTheListHasTheEndedOnesWhenAsked(t *testing.T) {
-	for _, index := range []bool{true, false} {
-		e, f := newConnectorFixture(t)
-		connectConnector(t, e, f)
-		e.s.LiveIndex = index
-		ends(t, e.s, 3, StatusDisconnected)
-		if got := listed(t, e, ""); len(got) != 1 {
-			t.Fatalf("index %v: the list: %v", index, got)
-		}
-		if got := listed(t, e, "?include=disconnected"); len(got) != 4 {
-			t.Fatalf("index %v: asked for the ended ones: %v", index, got)
-		}
+	e, f := newConnectorFixture(t)
+	connectConnector(t, e, f)
+	ends(t, e.s, 3, StatusDisconnected)
+	if got := listed(t, e, ""); len(got) != 1 {
+		t.Fatalf("the list: %v", got)
+	}
+	if got := listed(t, e, "?include=disconnected"); len(got) != 4 {
+		t.Fatalf("asked for the ended ones: %v", got)
 	}
 }
 
@@ -218,7 +209,6 @@ func (k lateIndex) QueryLiveKeys(_ context.Context, live string) ([]store.Item, 
 func TestTheListSaysWhatTheTableSays(t *testing.T) {
 	e, f := newConnectorFixture(t)
 	g := connectConnector(t, e, f)
-	e.s.LiveIndex = true
 	ends(t, e.s, 1, StatusPending)
 	listed(t, e, "")
 	was := map[string][]store.Item{}
@@ -254,7 +244,7 @@ func TestTheListSaysWhatTheTableSays(t *testing.T) {
 // An account keyed when the index held live grants alone gets the rest of its list keyed once.
 func TestAnAccountKeyedBeforeGetsItsWholeList(t *testing.T) {
 	kv := &store.Memory{}
-	s := &Server{KV: kv, LiveIndex: true}
+	s := &Server{KV: kv}
 	for id, status := range map[string]string{"grt_a": StatusConnected, "grt_b": StatusFailed, "grt_c": StatusDisconnected} {
 		g := &Grant{ID: id, Tenant: tenant, Status: status, Request: Request{Tenant: tenant}}
 		live := ""

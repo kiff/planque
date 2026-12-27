@@ -229,51 +229,48 @@ func (g *grantReads) QueryKeys(ctx context.Context, pk, prefix string) ([]store.
 // two hundred ended connections costs what one with none does. What one entry settles, the next sees: the provider's account is
 // disabled once.
 func TestAKeptSignInAsksAfterTheOneItsKeptFor(t *testing.T) {
-	for _, index := range []bool{false, true} {
-		e, f := newConnectorFixture(t)
-		ctx := context.Background()
-		live := connectConnector(t, e, f)
-		e.s.LiveIndex = index
-		if _, err := e.s.liveGrants(ctx, tenant); err != nil { // the account's older grants are keyed, once
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	live := connectConnector(t, e, f)
+	if _, err := e.s.liveGrants(ctx, tenant); err != nil { // the account's older grants are keyed, once
+		t.Fatal(err)
+	}
+	const kept = 15
+	for i := range kept {
+		g := *live
+		c := *live.Connector
+		g.ID, g.Status, g.Connector, g.Transport, g.Transports, g.ver = fmt.Sprintf("grt_kept_%02d", i), StatusDisconnected, &c, "", nil, 0
+		if err := e.s.saveGrant(ctx, &g); err != nil {
 			t.Fatal(err)
 		}
-		const kept = 15
-		for i := range kept {
-			g := *live
-			c := *live.Connector
-			g.ID, g.Status, g.Connector, g.Transport, g.Transports, g.ver = fmt.Sprintf("grt_kept_%02d", i), StatusDisconnected, &c, "", nil, 0
-			if err := e.s.saveGrant(ctx, &g); err != nil {
-				t.Fatal(err)
-			}
-			if err := e.s.markKept(ctx, &g, ""); err != nil { // as an entry from before it said for whom
-				t.Fatal(err)
-			}
+		if err := e.s.markKept(ctx, &g, ""); err != nil { // as an entry from before it said for whom
+			t.Fatal(err)
 		}
-		reads := &grantReads{KV: e.kv}
-		pass := func(why string, revoked, revocations, living int) {
-			t.Helper()
-			reads.whole, reads.living = 0, 0
-			e.s.KV = reads
-			n, err := e.s.SweepKept(ctx)
-			e.s.KV = e.kv
-			if err != nil || n != revoked || f.revocations != revocations {
-				t.Fatalf("index %v, %s: %d, %v, %d revocations", index, why, n, err, f.revocations)
-			}
-			if reads.whole != 0 || reads.living != living {
-				t.Fatalf("index %v, %s: %d reads of every connection and %d of the living ones, want 0 and %d", index, why, reads.whole, reads.living, living)
-			}
+	}
+	reads := &grantReads{KV: e.kv}
+	pass := func(why string, revoked, revocations, living int) {
+		t.Helper()
+		reads.whole, reads.living = 0, 0
+		e.s.KV = reads
+		n, err := e.s.SweepKept(ctx)
+		e.s.KV = e.kv
+		if err != nil || n != revoked || f.revocations != revocations {
+			t.Fatalf("%s: %d, %v, %d revocations", why, n, err, f.revocations)
 		}
-		pass("the first pass finds whom each is kept for", 0, 0, 1)
-		pass("the next asks after that one alone", 0, 0, 0)
-		if keptEntries(t, e) != kept {
-			t.Fatalf("%d kept entries, want %d", keptEntries(t, e), kept)
+		if reads.whole != 0 || reads.living != living {
+			t.Fatalf("%s: %d reads of every connection and %d of the living ones, want 0 and %d", why, reads.whole, reads.living, living)
 		}
-		endWithoutRevoking(t, e, live.ID)
-		// Once for the pass, and once before each of the sixteen is given back.
-		pass("none uses it now", 1, 1, 1+kept+1)
-		if keptEntries(t, e) != 0 {
-			t.Fatalf("%d entries outlived the sweep", keptEntries(t, e))
-		}
+	}
+	pass("the first pass finds whom each is kept for", 0, 0, 1)
+	pass("the next asks after that one alone", 0, 0, 0)
+	if keptEntries(t, e) != kept {
+		t.Fatalf("%d kept entries, want %d", keptEntries(t, e), kept)
+	}
+	endWithoutRevoking(t, e, live.ID)
+	// Once for the pass, and once before each of the sixteen is given back.
+	pass("none uses it now", 1, 1, 1+kept+1)
+	if keptEntries(t, e) != 0 {
+		t.Fatalf("%d entries outlived the sweep", keptEntries(t, e))
 	}
 }
 
@@ -288,14 +285,14 @@ type grantMadeOnRead struct {
 	err  error
 }
 
-func (g *grantMadeOnRead) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+func (g *grantMadeOnRead) QueryKeys(ctx context.Context, pk, prefix string) ([]store.Item, error) {
 	if pk == tenantPK(tenant) && prefix == "LIVE#" {
 		g.n++
 		if g.n == g.nth {
 			g.err = g.s.saveGrant(ctx, g.made)
 		}
 	}
-	return g.KV.Query(ctx, pk, prefix)
+	return g.KV.QueryKeys(ctx, pk, prefix)
 }
 
 // A connection made on a kept sign-in after the sweep read the account keeps
@@ -308,6 +305,9 @@ func TestAGrantMadeDuringTheSweepKeepsTheKeptSignIn(t *testing.T) {
 	made := *live
 	c := *live.Connector
 	made.ID, made.Connector, made.ver = "grt_made_mid_sweep", &c, 0
+	if _, err := e.s.liveGrants(ctx, tenant); err != nil { // the account's older grants are keyed, once
+		t.Fatal(err)
+	}
 	endWithoutRevoking(t, e, live.ID)
 
 	// The sweep's own read sees no live grant; the new one is saved just

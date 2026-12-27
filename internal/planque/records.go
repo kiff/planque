@@ -698,15 +698,9 @@ const skEnrolment = "ENROLMENT"
 
 func skGrant(id string) string { return "GRANT#" + id }
 
-// skLive is a live grant's second row, a copy of its record kept for the
-// reads that only want live ones (the catalog, a held sign-in): a read of
-// the account's grants costs every grant it has ever held, finished ones
-// included, and an account that connects and disconnects a lot holds
-// hundreds (the Eval's held 960). skLiveIndexed marks an account whose
-// live rows are all written.
+// skLive is a live grant's second row, a copy of its record written right after it. What decides whether a sign-in may be given
+// back reads which rows there are (livingRecords), since the live index is a moment behind and these aren't. Nothing else does.
 func skLive(id string) string { return "LIVE#" + id }
-
-const skLiveIndexed = "LIVEIDX"
 
 // live says the grant still counts: every status but the finished ones.
 func (g *Grant) live() bool    { return g.Status != StatusDisconnected && g.Status != StatusFailed }
@@ -905,35 +899,6 @@ func (s *Server) keepLive(ctx context.Context, g *Grant, record json.RawMessage)
 	return putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skLive(g.ID), Ver: g.ver}, record, store.Cond{})
 }
 
-// ensureLive writes the live rows of an account's grants made before they
-// existed, once: a row already there is never overwritten (a save in between
-// wrote a newer one), a finished grant gets none, and a second call finds the
-// account marked and writes nothing.
-func (s *Server) ensureLive(ctx context.Context, tenant string) error {
-	if _, ok, err := s.KV.Get(ctx, tenantPK(tenant), skLiveIndexed); err != nil || ok {
-		return err
-	}
-	items, err := s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
-	if err != nil {
-		return err
-	}
-	for _, it := range items {
-		var g Grant
-		if json.Unmarshal(it.Doc, &g) != nil || !g.live() || g.ID == "" || skGrant(g.ID) != it.SK {
-			continue
-		}
-		row := store.Item{PK: it.PK, SK: skLive(g.ID), Doc: it.Doc, Ver: it.Ver}
-		if err := s.KV.Put(ctx, row, store.Cond{NotExists: true}); err != nil && !errors.Is(err, store.ErrCondition) {
-			return err
-		}
-	}
-	err = s.KV.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skLiveIndexed, Doc: []byte("{}"), Ver: 1}, store.Cond{NotExists: true})
-	if err != nil && !errors.Is(err, store.ErrCondition) {
-		return err
-	}
-	return nil
-}
-
 // inList says the owner's list has g: every grant that isn't ended, one that
 // failed (its card says why), and an ending one (its tools still in KIFF).
 func (g *Grant) inList() bool { return g.Status != StatusDisconnected || len(g.KIFFKept) > 0 }
@@ -959,13 +924,14 @@ func doneKey(tenant string) string { return "DONE#" + tenant }
 // their live index key.
 const skLiveIndexedGSI = "LIVEGSI"
 
-// liveFromIndex are the account's live grants as the live index has them:
-// one query, of live grants only, kept by DynamoDB in the same write as
-// each record, so no second record is kept in step by hand. The index is
-// eventually consistent: a grant saved a moment ago may be read as it was.
+// liveGrants are the account's grants that still count, as the live index has
+// them: one query, of live grants only, kept by DynamoDB in the same write as
+// each record, so what's read stays flat as finished grants grow. The index is
+// eventually consistent: a grant saved a moment ago may be read as it was, so
+// whoever acts on one reads its own record first (heldSignIn).
 // An account's records from before the index are given their key once
 // (indexLive), and that first read answers from the records themselves.
-func (s *Server) liveFromIndex(ctx context.Context, tenant string) ([]store.Item, error) {
+func (s *Server) liveGrants(ctx context.Context, tenant string) ([]store.Item, error) {
 	if _, ok, err := s.KV.Get(ctx, tenantPK(tenant), skLiveIndexedGSI); err != nil {
 		return nil, err
 	} else if !ok {
@@ -1035,13 +1001,8 @@ func (s *Server) indexGrants(ctx context.Context, tenant string) ([]store.Item, 
 // read of what the list shows, that stays flat as ended grants grow. The
 // index says which they are, and they're read from the table itself, in one
 // request, so a grant just signed never reads as it was. One asked for a
-// moment ago may not be in the index yet: the next read has it. Without the
-// index, the account's records are all read, the ended ones too, and it's the
-// caller that leaves those out.
+// moment ago may not be in the index yet: the next read has it.
 func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, error) {
-	if !s.LiveIndex {
-		return s.KV.Query(ctx, tenantPK(tenant), "GRANT#")
-	}
 	if _, ok, err := s.KV.Get(ctx, tenantPK(tenant), skListIndexed); err != nil {
 		return nil, err
 	} else if !ok {
@@ -1062,51 +1023,6 @@ func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, 
 		}
 	}
 	return s.KV.GetAll(ctx, tenantPK(tenant), slices.Sorted(maps.Keys(keys)))
-}
-
-// liveGrants are the account's grants that still count, as their records: it
-// reads only the live rows, after the account's older grants are indexed, and
-// confirms each against the grant's own record. A live row can outlive its
-// grant (a refresh saved after a revoke, a write that failed halfway, the
-// backfill racing a save), and a disconnected grant must never read as held:
-// a row whose grant is gone is deleted, one whose version disagrees is
-// rewritten from the grant if it still counts and deleted if not. The live
-// set is small, so this is a handful of reads, flat as finished grants grow.
-func (s *Server) liveGrants(ctx context.Context, tenant string) ([]store.Item, error) {
-	if s.LiveIndex {
-		return s.liveFromIndex(ctx, tenant)
-	}
-	if err := s.ensureLive(ctx, tenant); err != nil {
-		return nil, err
-	}
-	rows, err := s.KV.Query(ctx, tenantPK(tenant), "LIVE#")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]store.Item, 0, len(rows))
-	for _, row := range rows {
-		id := strings.TrimPrefix(row.SK, "LIVE#")
-		it, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGrant(id))
-		if err != nil {
-			return nil, err
-		}
-		var g Grant
-		switch {
-		case !ok || json.Unmarshal(it.Doc, &g) != nil || !g.live():
-			_, _, err = s.KV.Delete(ctx, row.PK, row.SK)
-		case it.Ver != row.Ver:
-			heal := store.Item{PK: row.PK, SK: row.SK, Doc: it.Doc, Ver: it.Ver}
-			if err = s.KV.Put(ctx, heal, store.Cond{}); err == nil {
-				out = append(out, heal)
-			}
-		default:
-			out = append(out, row)
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // RefusedSite is a site that refused the hosted browser: when, and why

@@ -351,12 +351,21 @@ table() {
   fi
   # The live index (store.LiveIndex): a grant record carries "live" only while
   # an owner's list shows it, so the index holds no ended one, kept by DynamoDB
-  # in the same write. Added once; reads use it only with PLANQUE_LIVE_GSI=on,
-  # set after it's active (docs/maintaining.md, "The live index").
+  # in the same write. Added once, before the code that reads it (docs/maintaining.md, "The live index").
   if [[ -z "$FAKE" ]] && [[ "$(aws dynamodb describe-table --table-name "$TABLE" --query "length(Table.GlobalSecondaryIndexes[?IndexName=='live'] || \`[]\`)")" == 0 ]]; then
     aws dynamodb update-table --table-name "$TABLE" --attribute-definitions AttributeName=live,AttributeType=S \
       --global-secondary-index-updates '[{"Create":{"IndexName":"live","KeySchema":[{"AttributeName":"live","KeyType":"HASH"}],"Projection":{"ProjectionType":"ALL"}}}]' \
       --query TableDescription.TableName >/dev/null
+  fi
+  # planque reads by it and has no other way, so nothing goes on before it's active.
+  if [[ -z "$FAKE" ]]; then
+    local at="" n
+    for n in $(seq 1 120); do
+      at=$(aws dynamodb describe-table --table-name "$TABLE" --query "Table.GlobalSecondaryIndexes[?IndexName=='live'].IndexStatus|[0]" --output text)
+      [[ "$at" == ACTIVE ]] && break
+      sleep 10
+    done
+    [[ "$at" == ACTIVE ]] || { echo "the table's live index isn't active yet ($at): nothing was deployed" >&2; exit 1; }
   fi
   # Point-in-time recovery, asked for on every run, so a table rebuilt or
   # changed by hand gets it back: without it, a bad write can't be undone.
@@ -880,7 +889,7 @@ if os.environ.get("PLANQUE_HANDS_URL") == "off":
     v.pop("PLANQUE_HAND_KEY", None); v.pop("PLANQUE_HANDS_URL", None)
 if os.environ.get("PLANQUE_CHROME_RELAY") == "off":
     v.pop("PLANQUE_CHROME_STEP_KEY", None); v.pop("PLANQUE_CHROME_WS_ENDPOINT", None)
-for k in ("PLANQUE_DIGEST","PLANQUE_WINDOW_REQUIRED","PLANQUE_COMPUTER_WINDOW_REQUIRED","PLANQUE_LIVE_GSI","PLANQUE_PICTURE_HOSTS"):
+for k in ("PLANQUE_DIGEST","PLANQUE_WINDOW_REQUIRED","PLANQUE_COMPUTER_WINDOW_REQUIRED","PLANQUE_PICTURE_HOSTS"):
     if os.environ.get(k) or now.get(k): v[k]=os.environ.get(k) or now[k]
 print(json.dumps({"Variables": v}))' "$1" "$TABLE" "$ALIAS"
   fi

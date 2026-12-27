@@ -68,9 +68,7 @@ func (s *Server) accountGrants(ctx context.Context, tenant string) ([]*Grant, er
 func (s *Server) livingGrants(ctx context.Context, tenant string) ([]*Grant, error) {
 	var items []store.Item
 	var err error
-	if !s.LiveIndex {
-		items, err = s.liveGrants(ctx, tenant)
-	} else if _, ok, gerr := s.KV.Get(ctx, tenantPK(tenant), skLiveIndexedGSI); gerr != nil {
+	if _, ok, gerr := s.KV.Get(ctx, tenantPK(tenant), skLiveIndexedGSI); gerr != nil {
 		return nil, gerr
 	} else if !ok {
 		items, err = s.indexGrants(ctx, tenant)
