@@ -106,7 +106,13 @@ func TestABurstOfOpensSendsOneStepAtATime(t *testing.T) {
 	began := time.Now()
 	for range 7 {
 		go func() {
-			_, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
+			// Each call has a record of its own, as a request reads it.
+			own, err := c.s.loadGrant(context.Background(), tenant, g.ID)
+			if err != nil {
+				out <- result{err.Error(), 0}
+				return
+			}
+			_, sc := c.call(own, browseOpen, map[string]any{"url": "https://shop.example/"})
 			out <- result{code(sc), time.Since(began)}
 		}()
 	}

@@ -14,7 +14,7 @@ import (
 // These are KIFF's synthetic kiff.profile.v1 / kiff.words.v1 vectors.
 func TestContractVectors(t *testing.T) {
 	files, err := filepath.Glob("testdata/*.expected.json")
-	if err != nil || len(files) != 8 {
+	if err != nil || len(files) != 9 {
 		t.Fatal("missing contract vectors")
 	}
 	for _, file := range files {

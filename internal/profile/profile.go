@@ -219,6 +219,11 @@ type Resource struct {
 	// outside: false and opts out of the disclosure, which a draft carries by
 	// default; not said (nil) is not the same as false.
 	Outside *bool `json:"outside,omitempty"`
+	// Only are the addresses that every message goes to, where the request
+	// fixes them and leaves the agent nothing that names somebody. planque
+	// alone fills it, from the request, whatever was sent (sayWhoReached),
+	// so what an address is and how many there are is KIFF's contract's to say.
+	Only []string `json:"only,omitempty"`
 }
 
 // Amount is where a money operation's amount is and what it means.
@@ -462,6 +467,9 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		}
 		if r.Outside != nil && o.Effect != EffectSends && o.Effect != EffectDraft {
 			return errors.New("resource.outside is only for a sends operation, or a draft (none_until_approved), true or false")
+		}
+		if r.Only != nil && (o.Effect != EffectSends || r.Outside == nil || !*r.Outside || len(r.Only) == 0) {
+			return errors.New("resource.only is who a message can reach, on a sends operation that says outside: true")
 		}
 	}
 	if o.Money() != (o.Amount != nil) {

@@ -325,6 +325,12 @@ The account-authenticated catalog endpoints include upstream discovery:
    versions and schemas as well as the profile. Upstream catalog membership
    never establishes reviewed profile status or test evidence. At most 20
    actions and 64 KB of selected upstream definitions fit one grant.
+   Where the tools fix who a mail goes to, and leave nothing that names somebody
+   to the agent, planque says so in the profile (`resource.only`, the addresses),
+   and KIFF words the approval by it, in place of "can reach people outside your
+   company". It's planque's to fill, never the request's, and only for the mail
+   tools whose every field is reviewed in KIFF's contract. A draft never says it,
+   and tools added later leave what was approved as it was.
 6. The device signs the updated digest and checked profile/words digests.
    Registration and KIFF profile application finish before any action can
    execute. Each action still requires an exact-call permit and the relay's
