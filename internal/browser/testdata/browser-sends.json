@@ -1,0 +1,29 @@
+{
+  "about": "What a press sends: its own form's fields, and what's written in no field of a form, wherever that stands. A page, the script that builds it, and one change at a time. Send is a form's button and By script a script's; what's under script moves the script's press alone. Each program that reads a page for a taf runs every case, so a yes that comes late means the same in all of them.",
+  "page": "<form method=\"post\" action=\"/send\"><input name=\"to\" aria-label=\"To\" value=\"ana\"><div id=\"body\" contenteditable aria-label=\"Message\">See you at <a id=\"map\" href=\"https://maps.example/a\">the office</a> <button type=\"button\">Bold</button></div><button>Send</button></form><textarea id=\"loose\" aria-label=\"Beside\">See you at ten</textarea><input id=\"held\" type=\"hidden\" value=\"1\"><form><input id=\"other\" aria-label=\"Other\" value=\"1\"></form><div id=\"plain\" contenteditable=\"plaintext-only\">Ana</div><div id=\"role\" role=\"textbox\">Best</div><div id=\"off\" contenteditable=\"false\">Read only</div><div id=\"nested\"></div><iframe id=\"frame\"></iframe><iframe id=\"design\"></iframe><button id=\"script\" type=\"button\">By script</button>",
+  "built": "const root = document.getElementById('nested').attachShadow({ mode: 'open' }); root.innerHTML = '<form><input id=\"in\" value=\"1\"></form><div><span id=\"deeper\"></span></div>'; root.getElementById('deeper').attachShadow({ mode: 'open' }).innerHTML = '<p contenteditable>Deep</p>'; document.getElementById('frame').contentDocument.body.innerHTML = '<div contenteditable>Framed</div><form><textarea>Note</textarea></form>'; const design = document.getElementById('design').contentDocument; design.body.innerHTML = 'Designed'; design.designMode = 'on';",
+  "moves": {
+    "a field of its own form": "document.querySelector('[name=to]').value = 'bob'",
+    "a field of no form": "document.getElementById('loose').value = 'Cancel it all'",
+    "a hidden field of no form": "document.getElementById('held').value = '2'",
+    "the message": "document.getElementById('body').append(' at five')",
+    "where a link in it goes": "document.getElementById('map').href = 'https://maps.example/b'",
+    "an editor that takes plain text": "document.getElementById('plain').textContent = 'Bob'",
+    "an editor by its role": "document.getElementById('role').textContent = 'Worst'",
+    "a field of a form in an open shadow root": "document.getElementById('nested').shadowRoot.getElementById('in').value = '2'",
+    "an editor in a shadow root's own": "document.getElementById('nested').shadowRoot.getElementById('deeper').shadowRoot.firstChild.textContent = 'Deeper'",
+    "an editor in a frame of the page's site": "document.getElementById('frame').contentDocument.querySelector('div').textContent = 'Moved'",
+    "a field of a form in such a frame": "document.getElementById('frame').contentDocument.querySelector('textarea').value = 'Moved'",
+    "a frame that's an editor whole": "document.getElementById('design').contentDocument.body.textContent = 'Moved'"
+  },
+  "script": {
+    "a field of another form": "document.getElementById('other').value = '2'"
+  },
+  "stays": {
+    "nothing": "",
+    "what nobody can write in": "document.getElementById('off').textContent = 'Moved'"
+  },
+  "unsaid": {
+    "what's too long to say": "document.getElementById('body').textContent = 'x'.repeat((1 << 20) + 1)"
+  }
+}

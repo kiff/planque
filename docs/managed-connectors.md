@@ -543,6 +543,14 @@ the same call as a named tool (`pinned_twins`), and the operation's answer goes 
 is narrowed to, what a call of it names, or what a person's own key calls. A named tool that hands its link over lends its
 operation nothing. The fields a row names also go from an answer cut short, or quoted in a sentence.
 
+**A look that no row knows is cut by where it goes** (`KIFFLinksAt`). A person's own key names no app, and its tools have the
+names their description gives them; a vendor's own server names its tools itself. There the app is told by the vendor's
+address, or by the connection's catalog entry, and each field that holds a way in on any of that app's reviewed looks goes: a
+payment's `receipt_url`, an invoice's `hosted_invoice_url`. Two things are left to the link's own look, as before: a field
+whose name some row says stays (`url`), since a person's own column can have it, and, in a text that broke off, a field that
+counts only inside another (`attachments.url`), since such a text doesn't show what it's inside of. An app whose address
+doesn't hold its name, and that has no entry, isn't told.
+
 **All of it is done in one place** (`way_out.go`). Whatever an app says reaches a taf, planque's record of the call and
 planque's log through `wayOut`: `finish` asks it for every end of a call (done, refused, unknown, signed out), and an event asks
 it too. What builds an answer cuts nothing itself, and a test fails when something does.

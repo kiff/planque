@@ -65,6 +65,52 @@ func TestAnOperationIsCutAsTheNamedToolItsTheSameCallAs(t *testing.T) {
 	left(t, "another app's", string(out), []string{"help/receipts"}, nil)
 }
 
+// Invariant: a look at a vendor's own address hands nobody a way in, whatever its tool is called
+// Category: exfiltration
+// Attack: a person's own key names no app, or an operation or a server's tool has a name no reviewed row knows, so the receipt,
+// the page of an invoice or the secret of a payment comes back whole
+// Refused: the address says whose API it is, and what any reviewed look of that app leaves out is left out there too
+func TestALookNoRowKnowsIsCutByWhereItGoes(t *testing.T) {
+	s := &Server{}
+	cut := func(base, op string, look bool, body string) string {
+		g := &Grant{Request: Request{Kind: KindAPIKey, API: &APIRequest{Base: base}}}
+		out, _ := json.Marshal(s.wayOutOf(g, GrantedTool{ToolRequest: ToolRequest{Tool: op, Name: "look"}}, asked{look: look, args: json.RawMessage(`{}`)}).leaves(toolResult(body, false)))
+		return string(out)
+	}
+	for _, op := range []string{"GetCharges", "GetChargesCharge", "one_payment"} {
+		for _, base := range []string{"https://api.stripe.com", "https://API.Stripe.com/v1"} {
+			left(t, op+" at "+base, cut(base, op, true, paidByCard), paidKeeps, []string{"ch_1/rcpt"})
+		}
+	}
+	const invoice = `{"id":"in_1","total":9500,"url":"https://an-app.example/plan","hosted_invoice_url":"https://pay.example/i/in_a1","note":"see https://pay.example/i/in_a1","payment_intent":{"client_secret":"pi_1_secret_x9"}}`
+	left(t, "an invoice", cut("https://api.stripe.com", "one_invoice", true, invoice), []string{"9500", "an-app.example/plan"}, []string{"i/in_a1", "secret_x9"})
+	var parts any
+	_ = json.Unmarshal([]byte(invoice), &parts)
+	key := &Grant{Request: Request{Kind: KindAPIKey, API: &APIRequest{Base: "https://api.stripe.com"}}}
+	inParts, _ := json.Marshal(s.wayOutOf(key, GrantedTool{ToolRequest: ToolRequest{Tool: "one_invoice", Name: "look"}}, asked{look: true, args: json.RawMessage(`{}`)}).leaves(map[string]any{"content": []any{}, "structuredContent": parts}))
+	left(t, "an invoice in structured parts", string(inParts), []string{"9500", "an-app.example/plan"}, []string{"i/in_a1", "secret_x9"})
+	// What it made hands its page over, as before: a taf that makes an invoice is asked for its link.
+	left(t, "an invoice made", cut("https://api.stripe.com", "PostInvoices", false, invoice), []string{"hosted_invoice_url", "i/in_a1"}, nil)
+	server := func(res string) string {
+		g := &Grant{Request: Request{Server: stripeServer}}
+		out, _ := json.Marshal(s.wayOutOf(g, GrantedTool{ToolRequest: ToolRequest{Tool: "list_payments", Name: "look"}}, asked{look: true, args: json.RawMessage(`{}`)}).leaves(toolResult(res, false)))
+		return string(out)
+	}
+	left(t, "a tool of its own server", server(paidByCard), paidKeeps, []string{"ch_1/rcpt"})
+	// A name that some look's row says stays is an ordinary field's: a person's own column of that name is theirs.
+	left(t, "a person's own column", cut("https://api.airtable.com/v0", "one_record", true, `{"fields":{"Shop":"Test Pens","url":"https://an-app.example/plan"}}`), []string{"an-app.example/plan"}, nil)
+	// A place inside another is the same: a file's link goes, and the task's own page stays, in a text that broke off too.
+	const task = `{"id":"9hx","url":"https://app.clickup.com/t/9hx","attachments":[{"title":"plan","url":"https://files.example/9hx/plan"}]}`
+	left(t, "a task", cut("https://api.clickup.com/api/v2", "one_task", true, task), []string{"app.clickup.com/t/9hx"}, []string{"9hx/plan"})
+	left(t, "a task, cut short", cut("https://api.clickup.com/api/v2", "one_task", true, task[:len(task)-2]), []string{"app.clickup.com/t/9hx"}, nil)
+	// An app is told by its entry too, where its address doesn't name it.
+	entry := &Grant{Request: Request{Kind: KindAPIKey, API: &APIRequest{Base: "https://api.an-app.example"}, CatalogEntry: StripeEntry}}
+	out, _ := json.Marshal(s.wayOutOf(entry, GrantedTool{ToolRequest: ToolRequest{Tool: "one_payment", Name: "look"}}, asked{look: true, args: json.RawMessage(`{}`)}).leaves(toolResult(paidByCard, false)))
+	left(t, "told by its entry", string(out), paidKeeps, []string{"ch_1/rcpt"})
+	// Another app's field of that name is its own.
+	left(t, "another app's", cut("https://api.an-app.example", "one_payment", true, `{"receipt_url":"https://an-app.example/help/receipts"}`), []string{"help/receipts"}, nil)
+}
+
 // Invariant: a payments' list asked of Stripe's own server reaches the taf, and planque's record, with no receipt in it
 // Category: exfiltration
 // Attack: the whole way, from the taf's call to what's kept of it

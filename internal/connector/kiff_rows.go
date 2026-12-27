@@ -183,6 +183,32 @@ func KIFFLookLinks(toolkit, slug string) (gone, kept []string, listed bool) {
 	return nil, nil, false
 }
 
+// KIFFLinksAt are the fields that hold a way in wherever a look of an app answers them, by the reviewed rows of that app's looks:
+// what's known of a call that no row knows by its name. On a person's own key a tool has the name its description gives it, and
+// a vendor's own server names its tools itself. The app is the one named toolkit, or the one host belongs to, told as it is
+// everywhere here: its name is a part of the address.
+//
+// A name that the row of any look says stays (url) is an ordinary field's too, so it says nothing by itself: a person's own
+// column can have it. A link there goes by what it looks like, as in any field.
+func KIFFLinksAt(toolkit, host string) []string {
+	parts := append(strings.Split(host, "."), toolkit)
+	var gone, kept []string
+	for app, rows := range kiffRows() {
+		theirs := slices.ContainsFunc(parts, func(part string) bool { return kiffToolkit(part) == app })
+		for _, r := range rows {
+			if !r.linkGoes {
+				continue
+			}
+			kept = append(kept, r.LinksKept...)
+			if theirs {
+				gone = append(gone, r.LinkIn...)
+			}
+		}
+	}
+	slices.Sort(gone)
+	return slices.DeleteFunc(slices.Compact(gone), func(name string) bool { return slices.Contains(kept, name) })
+}
+
 // KIFFLinkUnlessSelected lists the reads a pinned table names in
 // hands_out_unless: those KIFF holds unless the call's own select leaves the
 // link out (OneDrive's driveItem reads). Sorted; none for a toolkit without

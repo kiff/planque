@@ -324,7 +324,7 @@ func newCutter(host, app, tool string, was asked, v any) *cutter {
 	if c.text {
 		c.never, c.keys = heldFields(app, host), heldKeys
 	}
-	c.byRow(app, tool)
+	c.byRow(host, app, tool, was)
 	if was.look {
 		c.held = was.ids()
 		c.alone = passes{drawn: true, given: c.holds(v)}
@@ -468,7 +468,7 @@ func (c *cutter) cut(v any) any {
 		}
 		gone := c.gone
 		if c.said {
-			held := c.named.valuesIn(x)
+			held := c.inWords().valuesIn(x)
 			for _, v := range held {
 				gone = append(slices.Clone(gone), linkInText.FindAllString(x[v.from:v.to], -1)...)
 			}
