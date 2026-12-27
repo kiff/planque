@@ -25,7 +25,7 @@ func TestRebindMovesAStepToTheOnePartItFits(t *testing.T) {
 func TestRebindNeverMovesAFillToAPasswordField(t *testing.T) {
 	p := rebindPage([]Field{{Ref: "f2", Label: "Search", Kind: "password"}}, nil)
 	_, code, _ := Rebind(p, []Step{{Fill: "f1", Value: "lamp", Label: "Search"}}, kinds(map[string]string{"f1": "search"}))
-	if code != CodeApprovedStepGone {
+	if code != CodePageChanged {
 		t.Fatalf("a search fill on a password field: %q", code)
 	}
 }
@@ -47,7 +47,7 @@ func TestRebindRefusesAnythingButOneFit(t *testing.T) {
 		"not kept": {two, fill, kinds(nil)},
 		"submits":  {rebindPage(nil, []Control{{Ref: "c2", Label: "Go"}}), Step{Click: "c1", Label: "Go", Submits: true}, kinds(map[string]string{"c1": "control"})},
 	} {
-		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodeApprovedStepGone || out != nil {
+		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodePageChanged || out != nil {
 			t.Fatalf("%s: %q %+v", name, code, out)
 		}
 	}
@@ -72,8 +72,29 @@ func TestRebindChecksKindWordsAndRefuseEachOnItsOwn(t *testing.T) {
 		// The same kind and words, on a checkout page, where Refuse clicks no control.
 		"refused": {Page{URL: "https://shop.example/checkout", Checkout: &Checkout{}, Controls: []Control{{Ref: "c2", Label: "Go"}}}, Step{Click: "c1", Label: "Go"}, kinds(map[string]string{"c1": "control"})},
 	} {
-		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodeApprovedStepGone || out != nil {
+		if out, code, _ := Rebind(c.p, []Step{c.st}, c.w); code != CodePageChanged || out != nil {
 			t.Errorf("%s: %q %+v", name, code, out)
+		}
+	}
+}
+
+// Invariant: an origin is the whole of scheme, host and port, so no other place of a shop's is taken for the one a call names
+func TestAnOriginIsTheWholeOfIt(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://Shop.example/a?b#c":      "https://shop.example",
+		"https://shop.example:443/":       "https://shop.example",
+		"http://shop.example:80/":         "http://shop.example",
+		"https://shop.example:/":          "https://shop.example",
+		"https://shop.example:8443/":      "https://shop.example:8443",
+		"http://shop.example:443/":        "http://shop.example:443",
+		"https://pay.shop.example/":       "https://pay.shop.example",
+		"https://name@shop.example/":      "https://shop.example",
+		"about:blank":                     "",
+		"/basket":                         "",
+		"https://shop.example:not-a-port": "",
+	} {
+		if got := Origin(raw); got != want {
+			t.Errorf("Origin(%q) = %q, want %q", raw, got, want)
 		}
 	}
 }

@@ -140,19 +140,25 @@ func TestAPaySiteIsNeverAHostSharedByPath(t *testing.T) {
 	}
 }
 
-// A checkout at a listed test shop that redirects to a shop that isn't listed
-// (both on the grant's sites, so the redirect is allowed) pays nothing there:
-// the page the pay lands on is checked too, before any click.
-func TestAPayThatRedirectsToAShopNotListedPaysNothing(t *testing.T) {
+// A checkout that redirects to another shop (both on the grant's sites, so the
+// redirect is allowed) pays nothing there, whether planque pays at that shop
+// or not: the page the pay lands on is checked too, before any click.
+func TestAPayThatRedirectsToAnotherShopPaysNothing(t *testing.T) {
+	for name, paid := range map[string][]string{"one it doesn't pay at": {"shop.example"}, "one it pays at": {"shop.example", "other.example"}} {
+		t.Run(name, func(t *testing.T) { payRedirected(t, paid) })
+	}
+}
+
+func payRedirected(t *testing.T, paid []string) {
 	e := newBrowserEnv(t)
 	g := e.connectSites("shop.example", "other.example")
-	e.s.BrowserPay, e.s.BrowserPaySites = true, []string{"shop.example"}
+	e.s.BrowserPay, e.s.BrowserPaySites = true, paid
 	if _, sc := e.call(g, browseCheckout, map[string]any{"url": fakes.Away}); code(sc) != "" || sc["total"] == nil {
 		t.Fatalf("the checkout read: %v", sc)
 	}
 	clicks := e.b.Sent()
 	out, sc := e.call(g, browsePay, map[string]any{"url": fakes.Away, "ref": "place"})
-	if code(sc) != CodePayOff || sc["sent"] != false || len(e.b.Orders) != 0 || e.b.Sent() != clicks || !strings.Contains(out, "redirected to a shop") {
+	if code(sc) != browser.CodeOtherSite || sc["sent"] != false || sc["url"] != fakes.OtherSite || len(e.b.Orders) != 0 || e.b.Sent() != clicks {
 		t.Fatalf("a pay redirected off the listed shop: %s %v", out, sc)
 	}
 }

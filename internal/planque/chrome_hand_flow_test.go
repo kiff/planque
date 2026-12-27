@@ -136,6 +136,10 @@ func TestAHandOverGoesToThePersonAndTheirAnswerIsReadOnce(t *testing.T) {
 	if sc["state"] != handDone || sc["read"] == nil || strings.Contains(out, "hunter2") {
 		t.Fatalf("the answer read: %s", out)
 	}
+	// A step may be built on this page, so its read names its showing, as every page's does that a taf is given with refs.
+	if _, showing := cutShowing(sc["read"].(string)); showing == "" {
+		t.Fatalf("the page after the person's part is given with no showing: %v", sc["read"])
+	}
 	if _, sc := c.call(g, browseHandResult, map[string]any{"hand": hand}); code(sc) != CodeBadArguments {
 		t.Fatalf("read twice: %v", sc)
 	}

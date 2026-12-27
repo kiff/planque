@@ -1,11 +1,5 @@
 package browser
 
-// CodeApprovedStepGone: a step the owner approved, on a page whose read
-// changed since, has no one field, control or link left that the step's
-// words fit. Nothing ran. The taf tells the owner, and doesn't ask again for
-// the same step.
-const CodeApprovedStepGone = "approved_step_gone"
-
 // withRef is st naming ref in place of its own.
 func withRef(st Step, ref string) Step {
 	switch {
@@ -57,7 +51,7 @@ func KindOf(p Page, ref string) string {
 // the owner approved (was: that ref's kind there, as KindOf gives it; a
 // search box never becomes a password field). A step with no words (a scroll of the page, back)
 // keeps no ref and moves as it is. Any step that fits none, or more than
-// one, is CodeApprovedStepGone, and nothing is moved.
+// one, is CodePageChanged, and nothing is moved.
 func Rebind(p Page, steps []Step, was func(ref string) string) ([]Step, string, string) {
 	refs := make([]string, 0, len(p.Fields)+len(p.Controls)+len(p.Links))
 	for _, f := range p.Fields {
@@ -77,7 +71,7 @@ func Rebind(p Page, steps []Step, was func(ref string) string) ([]Step, string, 
 		}
 		kind := was(st.Ref())
 		if st.Label == "" || kind == "" {
-			return nil, CodeApprovedStepGone, "the page changed since the owner approved this, and what they approved can't be found again: nothing was done"
+			return nil, CodePageChanged, "the page changed since the owner approved this, and what they approved can't be found again"
 		}
 		var fits []Step
 		for _, ref := range refs {
@@ -97,9 +91,9 @@ func Rebind(p Page, steps []Step, was func(ref string) string) ([]Step, string, 
 		case 1:
 			out[i] = fits[0]
 		case 0:
-			return nil, CodeApprovedStepGone, "the page changed since the owner approved this, and what they approved (\"" + st.Label + "\") isn't on it any more: nothing was done"
+			return nil, CodePageChanged, "the page changed since the owner approved this, and what they approved (\"" + st.Label + "\") isn't on it any more"
 		default:
-			return nil, CodeApprovedStepGone, "the page changed since the owner approved this, and \"" + st.Label + "\" is now more than one thing on it: nothing was done"
+			return nil, CodePageChanged, "the page changed since the owner approved this, and \"" + st.Label + "\" is now more than one thing on it"
 		}
 	}
 	return out, "", ""
