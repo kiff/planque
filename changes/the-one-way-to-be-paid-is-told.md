@@ -1,0 +1,1 @@
+- **Nobody is asked how their customers pay where a taf can take a payment in one way alone.** It says which one before any key: the card that a customer saved with them and agreed can be charged later. Somebody whose customers pay by a link hears that no taf can take that yet. ([deploy/guides/stripe.md](../deploy/guides/stripe.md))
