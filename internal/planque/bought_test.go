@@ -294,6 +294,13 @@ func TestWhatAPayIsAskedOnIsKeptOnce(t *testing.T) {
 	if same, err := e.s.keepAsked(ctx, g, l.op, ask, rec); !same || err != nil || kept() != first {
 		t.Fatalf("asked again as it was, with no answer kept: %v, %v, kept %+v", same, err, kept())
 	}
+	// Its read telling of a purchase that the first one didn't is another
+	// question, though the checkout is the same.
+	told := rec
+	told.Named = at
+	if same, err := e.s.keepAsked(ctx, g, l.op, ask, told); same || err != nil || kept() != first {
+		t.Fatalf("asked again, told of a purchase: %v, %v, kept %+v", same, err, kept())
+	}
 	rec.Checkout.Lines[0].Item = "Paper"
 	if err := putDoc(ctx, e.kv, it, rec, store.Cond{}); err != nil {
 		t.Fatal(err)
