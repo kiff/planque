@@ -238,7 +238,22 @@ func TestACheckoutThatListsNothingIsHeldByItsShop(t *testing.T) {
 		}
 	}
 	// And the other way round: a pay that listed nothing holds any at its shop.
-	bare := payMark{Salt: "salt", Shop: bought("salt", fakes.ShopCheckout, nil)}
+	e = newBrowserEnv(t)
+	g = e.connect()
+	e.callOn(g, "", "", start, "browse_checkout", map[string]any{"url": l.args["url"]})
+	var rec checkoutRecord
+	it, err := getDoc(ctx, e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Checkout.Lines = nil
+	if out, ok := e.s.armPay(ctx, g, fakes.ShopCheckout, rec, it.Ver, nil, "op_bare"); !ok {
+		t.Fatalf("armed: %v", out)
+	}
+	var bare payMark
+	if _, err := getDoc(ctx, e.kv, tenantPK(tenant), skPayMark(g.ID, "op_bare"), &bare); err != nil {
+		t.Fatal(err)
+	}
 	if !sameThings(fakes.ShopCheckout, []browser.Line{{Item: "Paper", Quantity: 1}})(bare) || sameThings(fakes.OtherSite, []browser.Line{{Item: "Paper", Quantity: 1}})(bare) {
 		t.Error("a pay that listed nothing")
 	}
