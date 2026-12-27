@@ -1578,7 +1578,10 @@ type grantView struct {
 	// sign-in's account with its mode (signedInAccount): then both are known
 	// from the sign-in on.
 	AccountName string `json:"account_name,omitempty"`
-	Mode        string `json:"mode,omitempty"`
+	// Mailbox is an address the connection's own mailbox is known to receive on. AccountName isn't one by itself: it's the
+	// name somebody signs in with.
+	Mailbox string `json:"mailbox,omitempty"`
+	Mode    string `json:"mode,omitempty"`
 	// ModeWords is Mode in the owner's words, so every app says the same,
 	// planque's rule for an unknown mode included.
 	ModeWords string `json:"mode_words,omitempty"`
@@ -1668,7 +1671,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		v.Provider = c.Provider
 		v.Mode = connectorMode(g)
 		if st := g.Connector; st != nil {
-			v.AccountName = st.AccountName
+			v.AccountName, v.Mailbox = st.AccountName, g.mailbox()
 		}
 		v.ModeWords = modeWords[v.Mode]
 	} else if m := signInMode(g); g.SignedIn && m != "" || saysItsMode(g) {
@@ -2016,6 +2019,9 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tools   []ToolRequest   `json:"tools"`
 		Profile json.RawMessage `json:"profile"`
+		// PersonWrote are the addresses that the tools are fixed to and that the person wrote or picked, as the agent's
+		// program found them in its own record. Absent where the agent doesn't say (sentWhereNobodySaid).
+		PersonWrote *[]string `json:"person_wrote"`
 	}
 	if err := decodeStrict(body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2122,6 +2128,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ask.already.add(refused)
+		ask.already.add(sentWhereNobodySaid(g, req.Tools, req.PersonWrote))
 	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
 	// under an earlier rule.
