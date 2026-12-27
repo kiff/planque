@@ -57,14 +57,15 @@ func sentWhereNobodySaid(g *Grant, tools []ToolRequest, wrote *[]string) *toolRe
 	return wrong.refusal()
 }
 
-// whereToAsk is how an agent gets the address: from its person, and with the account's name as no more than one choice.
+// whereToAsk is how an agent gets the address: from its person. It names none, since a refusal's words go to planque's log: the
+// connection's view has the account's name and the mailbox.
 func whereToAsk(g *Grant) string {
-	if a := g.mailbox(); a != "" {
-		return "Their own mailbox receives on " + a + ". For anybody else, ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give"
+	if g.mailbox() != "" {
+		return "To the person themselves it may go to this connection's mailbox, as its view says it. For anybody else, ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give"
 	}
 	words := "Ask the person which address it should go to, with whatever else you still have to ask, and fix the one they give: an account's name says how they sign in, and not where their mail arrives"
-	if a := accountLabel(g); contract.PlainAddress(a) {
-		words += ". Offer " + a + ", the name they sign in with, as one choice"
+	if contract.PlainAddress(accountLabel(g)) {
+		words += ". This connection's account_name may be one of the choices"
 	}
 	return words
 }

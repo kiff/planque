@@ -64,13 +64,13 @@ func TestAMailToolIsFixedWhereItsPersonSaid(t *testing.T) {
 			if st != 400 || out["code"] != refRecipientNotSaid || out["field"] != c.field {
 				t.Fatalf("got %d %v, want it refused for %s", st, out, c.field)
 			}
-			for _, w := range []string{"which address it should go to", "Offer " + signedInAs, "not where their mail arrives"} {
+			for _, w := range []string{"which address it should go to", "account_name may be one of the choices", "not where their mail arrives"} {
 				if !strings.Contains(out["error"].(string), w) {
 					t.Errorf("the refusal lacks %q: %s", w, out["error"])
 				}
 			}
-			if strings.Contains(out["error"].(string), "eve@") {
-				t.Errorf("the refusal repeats an address nobody said: %s", out["error"])
+			if all, _ := json.Marshal(out); strings.Contains(string(all), "@") {
+				t.Errorf("the refusal has an address in it, and its words are logged: %s", all)
 			}
 			if g, err := e.s.loadGrant(context.Background(), tenant, id); err != nil || len(g.Request.Tools) != 0 {
 				t.Errorf("the connection took a tool: %v %v", g.Request.Tools, err)
@@ -91,7 +91,7 @@ func TestAnAddressNobodySaidIsRefusedWithTheRest(t *testing.T) {
 		t.Errorf("got %d %v", st, out)
 	}
 	// Demo Shop is a name and no address, so it isn't offered as one.
-	if strings.Contains(out["error"].(string), "Offer") {
+	if strings.Contains(out["error"].(string), "one of the choices") {
 		t.Errorf("a name is offered as an address: %v", out["error"])
 	}
 }
@@ -127,7 +127,7 @@ func TestAMailboxIsKnownOnlyWhereTheSignInIsToIt(t *testing.T) {
 	}
 	g := &Grant{Request: Request{Connector: &ConnectorRequest{Toolkit: "gmail"}}, Connector: &ConnectorState{AccountName: signedInAs, Tools: []connector.Tool{{Slug: "GMAIL_SEND_EMAIL"}}}}
 	other := ToolRequest{Tool: g.Connector.Tools[0].Alias(), Fixed: map[string]json.RawMessage{"recipient_email": json.RawMessage(`"eve@else.example"`)}}
-	if refused := sentWhereNobodySaid(g, []ToolRequest{other}, &[]string{}); refused == nil || !strings.Contains(refused.Msg, "receives on "+signedInAs) {
+	if refused := sentWhereNobodySaid(g, []ToolRequest{other}, &[]string{}); refused == nil || !strings.Contains(refused.Msg, "this connection's mailbox") || strings.Contains(refused.Msg, "@") {
 		t.Errorf("a mail to somebody nobody named, from a mailbox that's known: %v", refused)
 	}
 }
