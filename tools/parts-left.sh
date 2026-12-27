@@ -4,15 +4,17 @@
 #
 #   left <part>: <deploy>   a production part deployed by hand (pay, config): the deploy job fails
 #                           until it's live.
-#   test <part>: <deploy>   a test service (fakeshop, fakevendor): said as a warning, never a failure.
+#   test <part>: <deploy>   a test service (fakeshop, fakevendor) that tools/test-services.sh didn't roll
+#                           (ROLLED names those it did): said as a warning, never a failure.
 #                           They import planque's shared packages, so most pushes change them, and
 #                           nobody's data or money runs on them; a red deploy on every push would hide
 #                           a real one.
 #
 # lambda is CI's own deploy, and the worker is checked against the commit it reports, so neither is
-# printed here. An unknown part is left, so a new one is never skipped by default.
+# printed here (tools/worker-left.sh says the worker's). An unknown part is left, so a new one is never skipped by default.
 set -euo pipefail
 while read -r part _; do
+	if [[ "$part" == fake* && " ${ROLLED:-} " == *" $part "* ]]; then continue; fi
 	case "$part" in
 	"" | lambda | worker) ;;
 	pay) echo "left pay: PAY_APPLY=1 bash deploy/pay/aws.sh up (the task and proxy images), then check" ;;
