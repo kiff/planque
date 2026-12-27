@@ -132,6 +132,12 @@ type FormMark struct {
 	Action  string         `json:"action"`
 	Enctype string         `json:"enctype,omitempty"`
 	Fields  map[string]int `json:"fields,omitempty"`
+	// Search says that the page itself makes this form a search, by its
+	// structure and no word on it (page.js searchForm): a search landmark, or
+	// no field to type in but of type search, and none of several lines, nor an
+	// editable box. Only
+	// a mark with its fields says it.
+	Search bool `json:"search,omitempty"`
 	// Host is where the form goes, for one that says that alone: HostOnly.
 	Host string `json:"host,omitempty"`
 }
@@ -172,17 +178,18 @@ const (
 )
 
 // Same says f and g are the same mark: the same method, action, enctype
-// and host, and the same names with the same counts.
+// and host, the same names with the same counts, and a search both or
+// neither.
 func (f FormMark) Same(g FormMark) bool {
-	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && maps.Equal(f.Fields, g.Fields)
+	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && f.Search == g.Search && maps.Equal(f.Fields, g.Fields)
 }
 
 // FormFields says whether f's enctype and fields are a mark's: both unset,
-// or a get mark's urlencoded enctype with 1 to MaxFormFields names, each a
+// with no search said, or a get mark's urlencoded enctype with 1 to MaxFormFields names, each a
 // FormName sent 1 to MaxFormCount times, MaxFormNames bytes in all.
 func FormFields(f FormMark) bool {
 	if f.Enctype == "" && f.Fields == nil {
-		return true
+		return !f.Search
 	}
 	if f.Method != "get" || f.Enctype != FormURLEncoded || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
 		return false
@@ -950,7 +957,7 @@ func Mask(p Page, maxText int) Page {
 // request, never elsewhere. One that says its host alone keeps it only where
 // it's a whole https origin, exactly: anything else can't be read.
 func maskForm(f *FormMark) *FormMark {
-	if f != nil && f.HostOnly() && f.Action == "" && f.Enctype == "" && f.Fields == nil {
+	if f != nil && f.HostOnly() && f.Action == "" && f.Enctype == "" && f.Fields == nil && !f.Search {
 		if !httpsOrigin(f.Host) {
 			return &FormMark{}
 		}
@@ -963,7 +970,7 @@ func maskForm(f *FormMark) *FormMark {
 	if !strings.HasPrefix(a, "https://") {
 		return nil
 	}
-	return &FormMark{Method: f.Method, Action: a, Enctype: f.Enctype, Fields: maps.Clone(f.Fields)}
+	return &FormMark{Method: f.Method, Action: a, Enctype: f.Enctype, Fields: maps.Clone(f.Fields), Search: f.Search}
 }
 
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
@@ -1451,6 +1458,30 @@ func SendsTo(p Page, step Step) *FormMark {
 	return mark
 }
 
+// OutOfSearch says why step, a fill, isn't of the search that a step after it
+// sends (search: true in its form): form_mismatch and why, or "" where it is,
+// or no later step names one. A search may run with nobody asked, so its words
+// go in that form's own field of one line and nowhere else on the page: a
+// message box beside it, or another form's field, could be sent by the page's
+// own script. Only such a field has a form's mark in the read of either
+// browser, and it's the mark the step names.
+func OutOfSearch(p Page, step Step, after []Step) (code, why string) {
+	if step.Fill == "" {
+		return "", ""
+	}
+	for _, st := range after {
+		if f, ok := SaidForm(st.Form); !ok || !f.Search {
+			continue
+		}
+		if !slices.ContainsFunc(p.Fields, func(f Field) bool {
+			return f.Ref == step.Fill && f.Form != nil && SameForm(*f.Form, st.Form)
+		}) {
+			return CodeFormMismatch, step.Fill + " isn't the field of the search that " + st.Ref() + " sends: fill that form's own field, or leave search out of the form the step names"
+		}
+	}
+	return "", ""
+}
+
 // httpsOrigin says raw is a whole https origin and no more, as a browser
 // writes one: no path, query or name in it.
 func httpsOrigin(raw string) bool {
@@ -1490,19 +1521,23 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 // with method and action, each a string equal to the mark's (get in lower
 // case, the same action), with enctype and fields exactly the mark's when
 // it has them, or the host of a mark that says it alone, and no other key.
+// A step may leave search out, and is then no search to whoever decides on
+// it. It never says it of a form whose page doesn't.
 func SameForm(mark FormMark, said json.RawMessage) bool {
 	f, ok := SaidForm(said)
+	mark.Search = mark.Search && f.Search
 	return ok && f.Same(mark)
 }
 
 // SaidForm is a step's form as a mark, when it is one: an object with a
 // string method and action and nothing else, or with also a string
-// enctype and fields of whole counts (FormFields), or with a whole https
+// enctype and fields of whole counts (FormFields), those four with search:
+// true or not, or with a whole https
 // origin as its host and nothing else. The worker holds a
 // submit to it once Matches has found it to be the read's.
 func SaidForm(said json.RawMessage) (FormMark, bool) {
 	var m map[string]json.RawMessage
-	if len(said) == 0 || json.Unmarshal(said, &m) != nil || len(m) != 1 && len(m) != 2 && len(m) != 4 {
+	if len(said) == 0 || json.Unmarshal(said, &m) != nil || !slices.Contains([]int{1, 2, 4, 5}, len(m)) {
 		return FormMark{}, false
 	}
 	var f FormMark
@@ -1515,7 +1550,10 @@ func SaidForm(said json.RawMessage) (FormMark, bool) {
 	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
 		return FormMark{}, false
 	}
-	if len(m) == 4 {
+	if f.Search = len(m) == 5; f.Search && string(m["search"]) != "true" {
+		return FormMark{}, false
+	}
+	if len(m) >= 4 {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(m["enctype"], &f.Enctype) != nil || json.Unmarshal(m["fields"], &fields) != nil || fields == nil {
 			return FormMark{}, false

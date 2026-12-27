@@ -1955,7 +1955,7 @@ var browseActStep = `{"type":"object","oneOf":[` +
 // before it decides, so a shape that isn't here can't be named by any step.
 const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
-	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"}}},` +
+	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"search":{"type":"boolean","enum":[true],"description":"The page's own search: a fill before it goes in that form's own field"}}},` +
 	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"}}}]}`
 
 // stepSendsNothing is the submits property of a kind that sends nothing (a
@@ -2017,6 +2017,11 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			// The step's words for its ref are the page's: what the owner
 			// read on a held call is what runs.
 			code, why = browser.Matches(page, st)
+		}
+		if code == "" && p.Approval == "" {
+			// A search that no one was asked about takes its own words alone;
+			// a call its person said yes to runs as they read it.
+			code, why = browser.OutOfSearch(page, st, a.Steps[i+1:])
 		}
 		if mark := browser.SendsTo(page, st); code == "" && mark != nil && len(st.Form) == 0 {
 			switch to := mark.Origin(); {

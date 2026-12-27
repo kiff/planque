@@ -141,7 +141,8 @@
   };
   // What a submit sends (row 5, `form`; the owner's Chrome's formMark, case
   // for case in vectors/browser-acts.json `forms`): {method, action}, and
-  // for a GET with a name to send also {enctype, fields} (formNames), from
+  // for a GET with a name to send also {enctype, fields} (formNames), with
+  // search: true where the page says it's one (searchForm), from
   // the submitter's own formmethod and formaction when it has them, else the
   // form's, read with the prototypes' own getters so a field the page names
   // method or action never stands in. method is get, post or dialog (one
@@ -332,6 +333,19 @@
     if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
     return {method, to};
   };
+  // Whether the page itself says that form is a search (the owner's Chrome's
+  // searchForm, case for case): it, or a box around it, is a search landmark
+  // (role=search, or the search element), or each of its fields that a person
+  // types in is of type search. Never with a field of several lines or an
+  // editable box in it, which take a message. No word on the page is read.
+  const FORM_UNTYPED = [...FORM_UNHELD, 'checkbox', 'radio', 'range', 'color'];
+  const FORM_EDITABLE = '[contenteditable]:not([contenteditable="false" i])';
+  const searchForm = (fields, form) => {
+    if (fields.some(x => x.tagName === 'TEXTAREA') || Element.prototype.querySelector.call(form, FORM_EDITABLE)) return false;
+    if (Element.prototype.closest.call(form, 'search:not([role]), [role=search i]')) return true;
+    const typed = fields.filter(x => x.tagName === 'INPUT' && !FORM_UNTYPED.includes(x.type));
+    return typed.length > 0 && typed.every(x => x.type === 'search');
+  };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
@@ -353,7 +367,9 @@
     const names = formNames(submitter, fields, form);
     if (names === null) return host;
     if (Object.keys(names).length === 0) return {method, action: to.href};
-    return {method, action: to.href, enctype: 'application/x-www-form-urlencoded', fields: names};
+    const mark = {method, action: to.href, enctype: 'application/x-www-form-urlencoded', fields: names};
+    if (searchForm(fields, form)) mark.search = true;
+    return mark;
   };
   const formMarks = new Map();
   // Run with formWant (session.go Do: a click whose step says what its form
