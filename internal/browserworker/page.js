@@ -313,6 +313,22 @@
     }
     return total > FORM_MAX.total ? null : names;
   };
+  // How and where form goes when submitter sends it: the submitter's own
+  // formmethod and formaction, else the form's; an action that isn't there is
+  // the page's own address. Null when it can't be read.
+  const formGoes = (submitter, form) => {
+    const own = submitter ? SUBMITTER_GETS[submitter.tagName] : null;
+    let method, to;
+    try {
+      method = own && submitter.hasAttribute('formmethod') ? own.method.call(submitter) : FORM_GETS.method.call(form);
+      to = new URL(String(own && submitter.hasAttribute('formaction') ? own.action.call(submitter) : FORM_GETS.action.call(form)));
+    } catch (e) {
+      return null;
+    }
+    method = typeof method === 'string' ? method.toLowerCase() : '';
+    if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
+    return {method, to};
+  };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
@@ -323,23 +339,10 @@
       return secret(kindOf(x)) || personalField(x);
     });
     if (held) return null;
-    const own = submitter ? SUBMITTER_GETS[submitter.tagName] : null;
-    let method, action;
-    try {
-      method = own && submitter.hasAttribute('formmethod') ? own.method.call(submitter) : FORM_GETS.method.call(form);
-      action = own && submitter.hasAttribute('formaction') ? own.action.call(submitter) : FORM_GETS.action.call(form);
-    } catch (e) {
-      return null;
-    }
-    method = typeof method === 'string' ? method.toLowerCase() : '';
-    if (!['get', 'post', 'dialog'].includes(method)) method = 'post';
+    const goes = formGoes(submitter, form);
+    if (!goes) return null;
+    const {method, to} = goes;
     if (method === 'get' && !fields.some(shownField)) return null;
-    let to;
-    try {
-      to = new URL(String(action));
-    } catch (e) {
-      return null;
-    }
     to.search = '';
     to.hash = '';
     if (method !== 'get') return {method, action: to.href};
@@ -376,6 +379,65 @@
     setTimeout(() => window.removeEventListener('submit', guard, true), 10000);
     return 'armed';
   }
+  // What each press sends, all of it, what the page hides included: the
+  // worker makes a digest of it (sends.go), and none of this leaves it. A
+  // list of fields stands once, however many buttons send it: a press is
+  // [method, address, enctype, the submitter's own name and value, which
+  // list]. A press that sends no form of its own is a script's: it may send
+  // anything on the page, so it's the page's whole address and every field.
+  // A secret field the person types in says only whether it's filled; what a
+  // hidden one holds is the page's own. One with no name stands by its id,
+  // since a script can send it. A press whose form can't be read whole (a custom element's own value, a dirname) says nothing. What
+  // a page's script adds as the form goes isn't here: nothing shows it before.
+  const VALUES = {
+    INPUT: getterOf(HTMLInputElement.prototype, 'value'),
+    TEXTAREA: getterOf(HTMLTextAreaElement.prototype, 'value'),
+    BUTTON: getterOf(HTMLButtonElement.prototype, 'value'),
+  };
+  const sentOf = x => {
+    if (Element.prototype.matches.call(x, ':disabled')) return [];
+    const name = NAME_OF(x) || '#' + (Element.prototype.getAttribute.call(x, 'id') || '');
+    const t = (x.type || '').toLowerCase();
+    if (x.tagName === 'INPUT' && ['submit', 'button', 'image', 'reset'].includes(t)) return [];
+    if (x.tagName === 'SELECT') {
+      return [...x.options].filter(o => o.selected && !Element.prototype.matches.call(o, ':disabled')).map(o => [name, o.value]);
+    }
+    if (t === 'checkbox' || t === 'radio') return x.checked ? [[name, VALUES.INPUT.call(x)]] : [];
+    if (t === 'file') return [...(x.files || [])].map(f => [name, f.name, f.size]);
+    const value = VALUES[x.tagName].call(x);
+    return [t !== 'hidden' && secret(kindOf(x)) ? [name, value !== ''] : [name, value]];
+  };
+  const sends = {lists: [], presses: []};
+  const listOf = new Map();
+  const pressOf = new Map();
+  const listed = (key, fields) => {
+    if (!listOf.has(key)) listOf.set(key, sends.lists.push(fields.flatMap(sentOf)) - 1);
+    return listOf.get(key);
+  };
+  const said = press => sends.presses.push(press) - 1;
+  const everyField = () => [...document.querySelectorAll('input, textarea, select')];
+  // Which press of sends.presses submitter makes of form, -1 when it can't be said.
+  const pressed = (submitter, form) => {
+    if (!(form instanceof HTMLFormElement)) {
+      if (!pressOf.has(document)) pressOf.set(document, said(['page', String(location.href).split('#')[0], listed(document, everyField())]));
+      return pressOf.get(document);
+    }
+    const key = submitter || form;
+    if (pressOf.has(key)) return pressOf.get(key);
+    const fields = everyField().filter(x => x.form === form);
+    const goes = formGoes(submitter, form);
+    let press = -1;
+    if (goes && ![...FORM_ELEMENTS.call(form)].some(e => e.localName.includes('-')) &&
+      ![...fields, ...(submitter ? [submitter] : [])].some(x => Element.prototype.hasAttribute.call(x, 'dirname'))) {
+      // A get's own query is replaced by its fields.
+      if (goes.method === 'get') goes.to.search = '';
+      goes.to.hash = '';
+      const enctype = submitter && submitter.hasAttribute('formenctype') ? submitter.formEnctype : Element.prototype.getAttribute.call(form, 'enctype') || '';
+      press = said([goes.method, goes.to.href, enctype, submitter ? [NAME_OF(submitter), VALUES[submitter.tagName].call(submitter)] : null, listed(form, fields)]);
+    }
+    pressOf.set(key, press);
+    return press;
+  };
   const skip = t => ['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(t);
   const fields = [...document.querySelectorAll('input, select, textarea')]
     .filter(el => !skip((el.type || '').toLowerCase()) && !el.disabled && visible(el))
@@ -383,6 +445,7 @@
       const k = kindOf(el);
       const f = {ref: ref(el, 'f'), label: name(el), kind: k};
       if (personalField(el)) f.personal = true;
+      f.press = pressed(el.form && defaultButton(el.form), el.form);
       // Enter in a one-line field sends its form as its default button would.
       if (el.tagName === 'INPUT' && el.form) {
         if (!formMarks.has(el.form)) formMarks.set(el.form, formMark(defaultButton(el.form), el.form));
@@ -430,7 +493,9 @@
       const t = (el.type || '').toLowerCase();
       if (formOf(el) && ((el.tagName === 'BUTTON' && t !== 'button') || t === 'submit' || t === 'image')) c.submits = true;
       if (placesOrder(el)) c.places_order = true;
-      if (formSubmits(el) && el.form) {
+      const sender = formSubmits(el) && el.form;
+      c.press = pressed(sender ? el : null, sender || null);
+      if (sender) {
         const mark = formMark(el, el.form);
         if (mark) c.form = mark;
       }
@@ -850,6 +915,6 @@
   return JSON.stringify({
     url: location.href, title: clean(document.title),
     text: (document.body ? document.body.innerText : '').slice(0, MAX_TEXT),
-    fields, controls, links, payment_frame: paymentFrame, checkout, product,
+    fields, controls, links, payment_frame: paymentFrame, checkout, product, sends,
   });
 })()

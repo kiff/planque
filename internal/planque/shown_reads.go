@@ -35,21 +35,21 @@ type shownRead struct {
 	// Pays: the page took a payment as read (pagePays).
 	Pays  bool        `json:"pays,omitempty"`
 	Parts []shownPart `json:"parts,omitempty"`
-	// Forms are the fields and values of each form that takes a mark, by the
-	// mark's digest. Fields are all the page's: what a submit whose form
-	// takes no mark is compared by.
-	Forms  map[string]string `json:"forms,omitempty"`
-	Fields string            `json:"fields"`
 	// Checkout is the checkout as read: its lines, its total, where it goes.
 	Checkout string `json:"checkout"`
 }
 
-// shownPart is one field, control or link of a shown read: its ref, its kind,
-// and the form it sends, "" when that takes no mark.
+// shownPart is one field, control or link of a shown read: its ref and its
+// kind, and two digests of what a press of it sends. Seen is what the read
+// shows of that: the form's mark and its fields with their values, or all the
+// page's where it takes none; a link's address. Sends is all of it, what the
+// page hides and its whole address included, as the browser says it
+// (browser.Control.Sends), "" where that browser can't.
 type shownPart struct {
-	Ref  string `json:"r"`
-	Kind string `json:"k"`
-	Form string `json:"f,omitempty"`
+	Ref   string `json:"r"`
+	Kind  string `json:"k"`
+	Seen  string `json:"f,omitempty"`
+	Sends string `json:"s,omitempty"`
 }
 
 // skShownRead is where a read shown to g's taf is kept, its showings under it:
@@ -63,42 +63,43 @@ func shownAs(page browser.Page, salt string) shownRead {
 		sum := sha256.Sum256(append([]byte(salt+"\n"), b...))
 		return hex.EncodeToString(sum[:12])
 	}
-	form := func(m *browser.FormMark) string {
-		if m == nil {
+	sends := func(said string) string {
+		if said == "" {
 			return ""
 		}
-		return digest(m)
+		return digest(said)
 	}
-	r := shownRead{Salt: salt, Where: digest(pageWhere(page.URL)), Pays: pagePays(page), Forms: map[string]string{}}
+	r := shownRead{Salt: salt, Where: digest(pageWhere(page.URL)), Pays: pagePays(page), Checkout: digest(page.Checkout)}
 	// A field as a submit sends it: what it is, and what's in it. A secret
 	// one says only whether it's filled, since its value is never read.
 	type held struct {
 		Label, Kind, Value string
 		Filled             bool
 	}
-	var all []held
 	byForm := map[string][]held{}
 	for _, f := range page.Fields {
 		h := held{f.Label, f.Kind, f.Value, f.Filled}
-		all = append(all, h)
-		k := form(f.Form)
-		if k != "" {
-			byForm[k] = append(byForm[k], h)
+		byForm[""] = append(byForm[""], h)
+		if f.Form != nil {
+			byForm[digest(f.Form)] = append(byForm[digest(f.Form)], h)
 		}
-		r.Parts = append(r.Parts, shownPart{Ref: f.Ref, Kind: f.Kind, Form: k})
+	}
+	seen := func(m *browser.FormMark) string {
+		if m == nil {
+			return digest([]any{nil, byForm[""]})
+		}
+		return digest([]any{m, byForm[digest(m)]})
+	}
+	for _, f := range page.Fields {
+		r.Parts = append(r.Parts, shownPart{Ref: f.Ref, Kind: f.Kind, Seen: seen(f.Form), Sends: sends(f.Sends)})
 	}
 	for _, c := range page.Controls {
-		r.Parts = append(r.Parts, shownPart{Ref: c.Ref, Kind: "control", Form: form(c.Form)})
+		r.Parts = append(r.Parts, shownPart{Ref: c.Ref, Kind: "control", Seen: seen(c.Form), Sends: sends(c.Sends)})
 	}
 	for _, l := range page.Links {
-		r.Parts = append(r.Parts, shownPart{Ref: l.Ref, Kind: "link"})
+		at := digest(l.URL)
+		r.Parts = append(r.Parts, shownPart{Ref: l.Ref, Kind: "link", Seen: at, Sends: at})
 	}
-	for _, p := range r.Parts {
-		if p.Form != "" {
-			r.Forms[p.Form] = digest(byForm[p.Form])
-		}
-	}
-	r.Fields, r.Checkout = digest(all), digest(page.Checkout)
 	return r
 }
 
@@ -110,18 +111,31 @@ func (r shownRead) part(ref string) shownPart {
 	return shownPart{}
 }
 
-// sendsAs says a submit by ref now, on the page as now has it, sends what one
-// by was sent on r: the same form, the same fields with the same values, and
-// the same checkout. now is made with r's own salt.
-func (r shownRead) sendsAs(now shownRead, was, ref string) bool {
+// How a late yes's page stands to the one it was given on, for the log.
+const (
+	lateSame   = "same"          // it runs: all that the press sends is as it was
+	lateMoved  = "changed"       // what the read shows isn't as it was
+	lateHidden = "hidden_change" // only what the page doesn't show has changed
+	lateUnsaid = "unsaid"        // the page moved, and its browser doesn't say what it hides
+)
+
+// sendsAs is whether a press of ref now, on the page as now has it, sends all
+// that one of was sent on r, and over the same checkout. now is made with r's
+// own salt. moved says that the page reads otherwise now: a browser that can't
+// say what the page hides is taken at the read's word only where it doesn't.
+func (r shownRead) sendsAs(now shownRead, was, ref string, moved bool) string {
 	a, b := r.part(was), now.part(ref)
 	switch {
-	case a.Kind == "" || a.Form != b.Form || r.Checkout != now.Checkout:
-		return false
-	case a.Form == "":
-		return r.Fields == now.Fields
+	case a.Kind == "" || a.Seen != b.Seen || r.Checkout != now.Checkout:
+		return lateMoved
+	case a.Sends == "" && b.Sends == "" && !moved:
+		return lateSame
+	case a.Sends == "" || b.Sends == "":
+		return lateUnsaid
+	case a.Sends != b.Sends:
+		return lateHidden
 	}
-	return r.Forms[a.Form] == now.Forms[b.Form]
+	return lateSame
 }
 
 // shownHead is what's kept of a read beside its showings: the salt they all

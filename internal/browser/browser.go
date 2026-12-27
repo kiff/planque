@@ -95,6 +95,8 @@ type Field struct {
 	// with the form's default button as the submitter. Nil when the field is
 	// in no form, or its form takes no mark.
 	Form *FormMark `json:"form,omitempty"`
+	// Sends is what Enter in it sends, as Control.Sends.
+	Sends string `json:"sends,omitempty"`
 }
 
 // FormMark is what a submit sends, as the browser decides it (row 5,
@@ -204,6 +206,13 @@ type Control struct {
 	// Form is what a click on this control sends (FormMark), when it's a
 	// form's submit and its form takes a mark.
 	Form *FormMark `json:"form,omitempty"`
+	// Sends is a digest of all that a click on it sends, as the browser says
+	// it: the method, the whole address with its query, and every field with
+	// its value, the ones the page hides included; the whole page's where it
+	// sends no form of its own. Only two reads of one browser are compared by
+	// it. "" where that browser can't say it. Mask drops it: it says nothing
+	// to a taf.
+	Sends string `json:"sends,omitempty"`
 }
 
 // Link is a link on the page.
@@ -870,7 +879,7 @@ func Mask(p Page, maxText int) Page {
 		out.Controls = make([]Control, len(p.Controls))
 		for i, c := range p.Controls {
 			c.Label = MaskShown(c.Label, "")
-			c.Form = maskForm(c.Form)
+			c.Form, c.Sends = maskForm(c.Form), ""
 			out.Controls[i] = c
 		}
 	}
@@ -881,7 +890,7 @@ func Mask(p Page, maxText int) Page {
 		} else {
 			f.Value = MaskShown(f.Value, f.Label)
 		}
-		f.Form = maskForm(f.Form)
+		f.Form, f.Sends = maskForm(f.Form), ""
 		out.Fields[i] = f
 	}
 	if maxText > 0 && len(out.Text) > maxText {

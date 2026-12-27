@@ -1,8 +1,10 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +111,11 @@ func noMarks(p *browser.Page) {
 	p.Fields[0].Form, p.Fields[1].Form, p.Controls[0].Form = nil, nil, nil
 }
 
+// unsaid is p from a browser that doesn't say what a press sends.
+func unsaid(p *browser.Page) {
+	p.Fields[0].Sends, p.Fields[1].Sends, p.Controls[0].Sends = "", "", ""
+}
+
 // lateCases are the ways a page can have changed by the time a yes lands. The
 // page is a product with its quantity and its button in one form, and a
 // newsletter box in another.
@@ -125,9 +132,19 @@ var lateCases = map[string]lateCase{
 	"its button's form unmarked": {change: func(p *browser.Page) { p.Controls[0].Form = nil }},
 	"no form marked, the same":   {from: noMarks, change: func(*browser.Page) {}, runs: true},
 	"no form marked, a field":    {from: noMarks, change: func(p *browser.Page) { p.Fields[0].Value = "10" }},
-	"another page of the shop":   {change: func(p *browser.Page) { p.URL = "https://shop.example/item/ink" }},
-	"a total on the page":        {change: func(p *browser.Page) { p.Checkout = &browser.Checkout{Total: "12.50", Currency: "EUR"} }},
-	"a card asked on the page":   {change: func(p *browser.Page) { p.PaymentFrame = true }},
+	// What the page hides: its button would send another value there.
+	"a hidden field it sends": {change: func(p *browser.Page) { p.Controls[0].Sends = "basket for somebody else" }},
+	"and the clock went on, too": {change: func(p *browser.Page) {
+		p.Controls[0].Sends, p.Controls[1].Label = "basket for somebody else", "Offer ends in 09:58"
+	}},
+	"a hidden field of another form":  {change: func(p *browser.Page) { p.Fields[1].Sends = "other news" }, runs: true},
+	"no form marked, a hidden field":  {from: noMarks, change: func(p *browser.Page) { p.Controls[0].Sends = "basket for somebody else" }},
+	"its browser can't say, the same": {from: unsaid, change: func(*browser.Page) {}, runs: true},
+	"its browser can't say, it moved": {from: unsaid, change: func(p *browser.Page) { p.Controls[1].Label = "Offer ends in 09:58" }},
+	"its browser stopped saying":      {change: unsaid},
+	"another page of the shop":        {change: func(p *browser.Page) { p.URL = "https://shop.example/item/ink" }},
+	"a total on the page":             {change: func(p *browser.Page) { p.Checkout = &browser.Checkout{Total: "12.50", Currency: "EUR"} }},
+	"a card asked on the page":        {change: func(p *browser.Page) { p.PaymentFrame = true }},
 }
 
 func latePage() browser.Page {
@@ -136,8 +153,8 @@ func latePage() browser.Page {
 	}
 	news := &browser.FormMark{Method: "post", Action: "https://shop.example/news"}
 	return browser.Page{URL: fakes.ShopItem, Title: "Blue pen", Text: "Blue pen.",
-		Fields:   []browser.Field{{Ref: "qty", Label: "Quantity", Kind: "number", Value: "1", Form: basket()}, {Ref: "news", Label: "Newsletter", Kind: "text", Form: news}},
-		Controls: []browser.Control{{Ref: "add", Label: "Add to cart", Submits: true, Form: basket()}, {Ref: "clock", Label: "Offer ends in 09:59"}}}
+		Fields:   []browser.Field{{Ref: "qty", Label: "Quantity", Kind: "number", Value: "1", Form: basket(), Sends: "basket"}, {Ref: "news", Label: "Newsletter", Kind: "text", Form: news, Sends: "news"}},
+		Controls: []browser.Control{{Ref: "add", Label: "Add to cart", Submits: true, Form: basket(), Sends: "basket"}, {Ref: "clock", Label: "Offer ends in 09:59"}}}
 }
 
 // Invariant: a yes that comes later runs only when the step would send what it would have sent when the owner was asked, in either browser: the same form, each of its fields with its value, no new total; whatever else moved on the page doesn't stop it
@@ -173,6 +190,65 @@ func TestALateYesSendsOnlyWhatWasApproved(t *testing.T) {
 	}
 }
 
+// A link is a press too: a yes to one isn't sent to another address, whatever
+// its words, and the answer and the log say how a late yes ended, with nothing
+// of the page in the log.
+func TestHowALateYesEndedIsSaid(t *testing.T) {
+	press := []map[string]any{{"click": "add", "label": "Add to cart", "submits": true}}
+	follow := []map[string]any{{"click": "to", "label": "Send to Ana", "to": "shop.example"}}
+	linked := func(to string) func(p *browser.Page) {
+		return func(p *browser.Page) {
+			p.Links = []browser.Link{{Ref: "to", Label: "Send to Ana", URL: "https://shop.example/transfer?to=" + to}}
+		}
+	}
+	for name, c := range map[string]struct {
+		from, change func(p *browser.Page)
+		steps        []map[string]any
+		end, words   string
+	}{
+		"as it was":            {func(*browser.Page) {}, func(*browser.Page) {}, press, lateSame, ""},
+		"what's shown changed": {func(*browser.Page) {}, func(p *browser.Page) { p.Fields[0].Value = "10" }, press, lateMoved, "nothing was sent"},
+		"what's hidden changed": {func(*browser.Page) {}, func(p *browser.Page) { p.Controls[0].Sends = "for somebody else" }, press, lateHidden,
+			"the page isn't the one the owner saw: \"Add to cart\" would send something else now, in a part that the page doesn't show, so nothing was sent"},
+		"it can't be said":        {unsaid, func(p *browser.Page) { p.Controls[1].Label = "Offer ends in 09:58" }, press, lateUnsaid, "so nothing was sent"},
+		"the same link":           {linked("ana"), linked("ana"), follow, lateSame, ""},
+		"the link goes elsewhere": {linked("ana"), linked("bob"), follow, lateMoved, "nothing was sent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			g := e.connect()
+			var log bytes.Buffer
+			e.s.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			page := latePage()
+			c.from(&page)
+			e.b.Pages = map[string]browser.Page{fakes.ShopItem: page}
+			_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+			after := latePage()
+			c.from(&after)
+			c.change(&after)
+			e.b.Pages[fakes.ShopItem] = after
+			out, sc := e.callOn(g, "", "exc_late", time.Now(), browseAct, map[string]any{"url": fakes.ShopItem, "read": sc["read"], "steps": c.steps})
+			if (code(sc) == browser.CodePageChanged) != (c.end != lateSame) || !strings.Contains(out, c.words) {
+				t.Fatalf("answered %s", out)
+			}
+			var said []string
+			for line := range strings.Lines(log.String()) {
+				if strings.Contains(line, "a yes met its page") {
+					said = append(said, line)
+				}
+			}
+			if len(said) != 1 || !strings.Contains(said[0], "page="+c.end) {
+				t.Fatalf("the log: %q", said)
+			}
+			for _, word := range []string{"Add to cart", "Ana", "somebody", "shop.example"} {
+				if strings.Contains(said[0], word) {
+					t.Errorf("the log has %q: %s", word, said[0])
+				}
+			}
+		})
+	}
+}
+
 // A cart's button over a total that changed: refused as a page that changed.
 func TestALateYesOverAnotherTotalIsRefused(t *testing.T) {
 	was, is := latePage(), latePage()
@@ -181,7 +257,7 @@ func TestALateYesOverAnotherTotalIsRefused(t *testing.T) {
 		t.Skip("the read tells them apart by itself")
 	}
 	a, b := shownAs(was, "salt"), shownAs(is, "salt")
-	if a.sendsAs(b, "add", "add") || !a.sendsAs(shownAs(was, "salt"), "add", "add") {
+	if a.sendsAs(b, "add", "add", false) != lateMoved || a.sendsAs(shownAs(was, "salt"), "add", "add", false) != lateSame {
 		t.Fatal("a changed total isn't told from the same one")
 	}
 }

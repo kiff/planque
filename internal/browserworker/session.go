@@ -735,6 +735,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	// browse_product would never see a product.
 	m := browser.Mask(p, 0)
 	m.Product, m.ImageHosts = p.Product, p.ImageHosts
+	keepSends(&m, []byte(ev.Result.Value))
 	return m, nil
 }
 

@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/permit"
@@ -26,19 +27,22 @@ type rebound struct {
 //     anything the taf sends);
 //   - the read the steps name was shown to the taf, and that showing of it is
 //     kept (keepShown);
-//   - the page is at the same origin and path as that read (query and hash
-//     may differ);
+//   - the page is at the same origin and path as that read (its query may
+//     differ, where the press doesn't send it);
 //   - the page takes no payment if that read didn't;
 //   - each step fits one part of the page only, of the same kind, with the
 //     same words, submits and link host, that a step is allowed on at all
 //     (browser.Rebind: never a password, card or code field);
-//   - a step that submits would send what it would have sent then: the same
-//     form, each of its fields with its value, and the same checkout
-//     (shownRead.sendsAs). The page is read before the call's own first step,
-//     so what the call itself types isn't a change;
+//   - a step that submits, or follows a link, would send all that it would
+//     have sent then: the same address, query included, the same form, each
+//     of its fields with its value, the hidden ones too, and the same
+//     checkout (shownRead.sendsAs). The page is read before the call's own
+//     first step, so what the call itself types isn't a change. A name says
+//     nothing of what a field does, so a token that a shop makes anew at each
+//     opening ends the yes as any other field does;
 //   - the text and submits are the approved call's own, unchanged.
 //
-// A field the page hides isn't in its read, so its value isn't compared.
+// The log has how each ended, with no name and no value.
 //
 // A call KIFF allowed without the owner's yes is left as it is, on the exact
 // read it names. The approved call is one operation: run or refused once,
@@ -47,9 +51,14 @@ func (s *Server) approvedRebind(ctx context.Context, g *Grant, p permit.Permit, 
 	if p.Approval == "" || len(a.Steps) == 0 {
 		return nil, "", ""
 	}
-	changed := func(why string) (*rebound, string, string) {
-		return nil, browser.CodePageChanged, why + ", so nothing was done: read the page again, and ask for the step as it is there"
+	ended := func(how string) {
+		s.log().InfoContext(ctx, "a yes met its page", slog.String("grant", g.ID), slog.String("page", how))
 	}
+	refused := func(how, why string) (*rebound, string, string) {
+		ended(how)
+		return nil, browser.CodePageChanged, why + ", so nothing was sent: read the page again, and ask for the step as it is there"
+	}
+	changed := func(why string) (*rebound, string, string) { return refused(lateMoved, why) }
 	from := a.Read
 	if from == "" {
 		// Set aside as not the last shown (chrome_call.go): the read the call
@@ -78,10 +87,20 @@ func (s *Server) approvedRebind(ctx context.Context, g *Grant, p permit.Permit, 
 		}
 	}
 	for i, st := range steps {
-		if browser.Submitting(page, st) && !was.sendsAs(is, a.Steps[i].Ref(), st.Ref()) {
-			return changed("what \"" + st.Label + "\" sends isn't what it was when the owner approved it (its form, a field's value, or the checkout)")
+		if !browser.Submitting(page, st) && !(st.Click != "" && browser.KindOf(page, st.Ref()) == "link") {
+			continue
+		}
+		switch how := was.sendsAs(is, a.Steps[i].Ref(), st.Ref(), from != now); how {
+		case lateSame:
+		case lateHidden:
+			return refused(how, "the page isn't the one the owner saw: \""+st.Label+"\" would send something else now, in a part that the page doesn't show")
+		case lateUnsaid:
+			return refused(how, "the page changed since the owner approved this, and this browser can't say whether what \""+st.Label+"\" sends is still the same")
+		default:
+			return refused(how, "what \""+st.Label+"\" sends isn't what it was when the owner approved it (its form, a field's value, or the checkout)")
 		}
 	}
+	ended(lateSame)
 	a.Steps, a.Read, a.unshown, a.named = steps, now, false, ""
 	if from == now {
 		return nil, "", ""

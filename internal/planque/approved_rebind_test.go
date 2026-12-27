@@ -16,8 +16,8 @@ import (
 // the page.
 func movedPage(n int, extra map[string]any) map[string]any {
 	p := shopPage(fmt.Sprintf("rd_m%d", n), map[string]any{"url": "https://shop.example/s?tile=" + fmt.Sprint(n),
-		"fields":   []any{map[string]any{"ref": fmt.Sprintf("f%d", 10+n), "label": "Search", "kind": "search"}},
-		"controls": []any{map[string]any{"ref": fmt.Sprintf("c%d", 10+n), "label": "Go", "submits": true}},
+		"fields":   []any{map[string]any{"ref": fmt.Sprintf("f%d", 10+n), "label": "Search", "kind": "search", "sends": "the search"}},
+		"controls": []any{map[string]any{"ref": fmt.Sprintf("c%d", 10+n), "label": "Go", "submits": true, "sends": "the search"}},
 		"links":    []any{}})
 	for k, v := range extra {
 		p[k] = v
