@@ -7,9 +7,11 @@
   weekly.py service <describe-services.json>                 the worker service's task definition, or exits
   weekly.py rolled <describe-services.json> <taskdef>        "wait", or "done" once the service runs that alone
   weekly.py tasks <describe-tasks.json> <taskdef> <digest>   "ok" once every running task is that one, on that image,
-                                                             and healthy; "wait" before its health check answers
+                                                             "wait" while none runs
   weekly.py image <describe-tasks.json>                      the one image digest the running tasks run, or exits
   weekly.py age <describe-images.json> <now, epoch seconds>  the image's age in days; exits 1 at 8 days or more
+  weekly.py manifest <batch-get-image.json> <digest> <file>  writes that image's manifest to the file and prints its media
+                                                             type, or exits
   weekly.py rollsub <main's sub>                             the `sub` the roll role trusts: the worker environment's
 
 It prints no account id and no ARN: what it prints is a state word, a digest, a count, or a refusal's reason.
@@ -169,6 +171,21 @@ def roll_sub(main_sub):
     return main_sub[: -len(MAIN)] + ":environment:" + ROLL_ENVIRONMENT
 
 
+def manifest(answer, digest):
+    """One image's (manifest, media type), from an answer asked by its digest. ECR lists the image once for each tag it
+    has, so an image that was live before, or built with a tag, comes back several times. Every entry has to be that
+    digest, with the same manifest: a tag put on it then names exactly that image."""
+    images = answer.get("images") or []
+    if answer.get("failures") or not images:
+        raise Refused("no such image: " + json.dumps([f.get("failureCode") for f in answer.get("failures") or []]))
+    if any((i.get("imageId") or {}).get("imageDigest") != digest for i in images):
+        raise Refused("the answer names another image")
+    if len({i.get("imageManifest") for i in images}) != 1 or not images[0].get("imageManifest"):
+        raise Refused("the image's entries don't have one manifest")
+    text = images[0]["imageManifest"]
+    return text, images[0].get("imageManifestMediaType") or json.loads(text)["mediaType"]
+
+
 def main(argv):
     cmd, args = argv[1], argv[2:]
     load = lambda p: json.load(open(p))
@@ -187,6 +204,11 @@ def main(argv):
             print(tasks(load(args[0]), args[1], args[2]))
         elif cmd == "image":
             print(image(load(args[0])))
+        elif cmd == "manifest":
+            text, media = manifest(load(args[0]), args[1])
+            with open(args[2], "w", newline="") as f:
+                f.write(text)
+            print(media)
         elif cmd == "rollsub":
             print(roll_sub(args[0]))
         elif cmd == "age":

@@ -283,13 +283,7 @@ live() {
   acct=$(account)
   [[ $ref_acct == "$acct" && $ref_region == "$REGION" ]] || die "$ref isn't in this account's $REGION repositories"
   aws ecr batch-get-image --repository-name "$repo" --image-ids imageDigest="$digest" --output json > "$TMP/image"
-  python3 -c 'import json,sys
-d=json.load(open(sys.argv[1]))
-if d.get("failures") or len(d.get("images",[]))!=1: sys.exit("no such image: "+json.dumps(d.get("failures")))
-i=d["images"][0]
-open(sys.argv[2],"w",newline="").write(i["imageManifest"])
-print(i.get("imageManifestMediaType") or json.loads(i["imageManifest"])["mediaType"])' "$TMP/image" "$TMP/manifest" > "$TMP/media" ||
-    die "$repo@$digest isn't in its repository"
+  python3 "$HERE/weekly.py" manifest "$TMP/image" "$digest" "$TMP/manifest" > "$TMP/media" || die "$repo@$digest can't be tagged live"
   tag=live-$(date -u +%Y%m%dT%H%M%SZ)
   aws ecr put-image --repository-name "$repo" --image-tag "$tag" --image-digest "$digest" \
     --image-manifest "file://$TMP/manifest" --image-manifest-media-type "$(cat "$TMP/media")" --query 'image.imageId.imageTag' --output text >/dev/null
