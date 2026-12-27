@@ -39,11 +39,7 @@ func sentWhereNobodySaid(g *Grant, tools []ToolRequest, wrote *[]string) *toolRe
 	}
 	var wrong faults
 	for _, t := range tools {
-		slug := t.Tool
-		if i := slices.IndexFunc(g.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == t.Tool }); i >= 0 {
-			slug = g.Connector.Tools[i].Slug
-		}
-		mail, ok := contract.MailToolNamed(slug)
+		mail, ok := g.mailTool(t.Tool)
 		if !ok {
 			continue
 		}
@@ -55,6 +51,45 @@ func sentWhereNobodySaid(g *Grant, tools []ToolRequest, wrote *[]string) *toolRe
 		}
 	}
 	return wrong.refusal()
+}
+
+// unsaidWhoItReaches refuses each of tools, asked on g, that sends mail, is fixed to nobody and comes with no reason in open,
+// where the person gave an address in the chat. One sentence with one address in it gave a card for that address alone, and
+// then a card for anyone: whichever the person meant, the agent says it. No reason is judged here, since the agent has read
+// the person and planque hasn't. gave says that there is an address, and never which: the agent's own program has it.
+func unsaidWhoItReaches(g *Grant, tools []ToolRequest, gave bool, open map[string]string) *toolRefusal {
+	if !gave || g.Connector == nil {
+		return nil
+	}
+	var wrong faults
+	for _, t := range tools {
+		mail, ok := g.mailTool(t.Tool)
+		if !ok || mail.Draft || strings.TrimSpace(open[t.Tool]) != "" ||
+			slices.ContainsFunc(mail.To, func(field string) bool { return len(recipientsFixed(t.Fixed, field)) > 0 }) {
+			continue
+		}
+		wrong.add(&toolRefusal{Code: refRecipientOpenUnsaid, Tool: t.Tool, Field: mail.To[0], Want: "the address that the person gave, or the reason in open_to",
+			Msg: t.Tool + " may write to anyone, and the person gave an address in this chat. If their job writes to that address alone, fix " + mail.To[0] +
+				" to it. If it writes to others too, leave it open and say why in open_to, by the tool's name. Ask the person nothing for this"})
+	}
+	return wrong.refusal()
+}
+
+// openAsServed is open by the names that the catalog lists its tools by, as the request's own tools are read.
+func openAsServed(toolkit string, open map[string]string) map[string]string {
+	served := map[string]string{}
+	for tool, why := range open {
+		served[connectorToolName(toolkit, tool)] = why
+	}
+	return served
+}
+
+// mailTool is the mail tool that g serves as tool.
+func (g *Grant) mailTool(tool string) (contract.MailTool, bool) {
+	if i := slices.IndexFunc(g.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == tool }); i >= 0 {
+		tool = g.Connector.Tools[i].Slug
+	}
+	return contract.MailToolNamed(tool)
 }
 
 // whereToAsk is how an agent gets the address: from its person. It names none, since a refusal's words go to planque's log: the

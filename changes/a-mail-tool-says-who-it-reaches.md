@@ -1,0 +1,1 @@
+- **A taf that mails says who it writes to, each time it's set up.** The same sentence with one address in it gave a card for that address alone, and twenty minutes later a card for anyone. Now an agent that leaves it open, where its person gave an address, is asked once by planque: fix the address, or say why the mail goes to others too. The person is asked nothing more.
