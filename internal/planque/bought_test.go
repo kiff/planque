@@ -190,3 +190,32 @@ func TestAWordDoesntUndoAPurchaseThatWentThrough(t *testing.T) {
 		t.Fatalf("its mark: %v, %v", done, err)
 	}
 }
+
+// A page may list a cart anew in another order: what's bought is each item and
+// how many, and nothing of where it stood.
+// Category: money
+// Attack: a pay for what an unknown one may have bought, its lines the other way round
+// Refused: the unknown pay is found, and stands before the new one
+func TestTheSameThingsInAnotherOrderAreTheSamePurchase(t *testing.T) {
+	ctx := context.Background()
+	e := newBrowserEnv(t)
+	g := e.connect()
+	first := []browser.Line{{Item: "Pens", Quantity: 1, Price: "2.50"}, {Item: "Ink", Quantity: 2, Price: "4.00"}, {Item: "Pens", Quantity: 3, Price: "6.00"}}
+	mark := payMark{At: time.Now(), Salt: "salt", On: bought("salt", fakes.ShopCheckout, nil), Buys: bought("salt", fakes.ShopCheckout, first)}
+	if err := putDoc(ctx, e.kv, store.Item{PK: tenantPK(tenant), SK: skPayMark(g.ID, "op_first")}, mark, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		lines []browser.Line
+		same  bool
+	}{
+		"as they stood":        {first, true},
+		"the other way round":  {[]browser.Line{first[2], first[1], first[0]}, true},
+		"one more of the ink":  {[]browser.Line{first[2], {Item: "Ink", Quantity: 3}, first[0]}, false},
+		"the counts exchanged": {[]browser.Line{{Item: "Ink", Quantity: 1}, {Item: "Pens", Quantity: 2}, first[2]}, false},
+	} {
+		if lost, _, err := e.s.paysBeside(ctx, g, fakes.ShopCheckout, c.lines, ""); err != nil || (lost != nil) != c.same {
+			t.Errorf("%s: found %v, %v, want the same things: %v", name, lost != nil, err, c.same)
+		}
+	}
+}

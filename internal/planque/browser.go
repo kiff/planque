@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1664,8 +1665,9 @@ type payMark struct {
 }
 
 // bought is a digest under salt of the checkout at u, or, with lines, of what's
-// bought there: the shop's domain, each item and how many. A price that moved
-// is still the same thing bought.
+// bought there: the shop's domain, each item and how many, in whichever order
+// the page lists them, as KIFF compares them. A price that moved is still the
+// same thing bought.
 func bought(salt, u string, lines []browser.Line) string {
 	if lines == nil {
 		return hashOf(salt + " " + u)
@@ -1675,7 +1677,9 @@ func bought(salt, u string, lines []browser.Line) string {
 		shop = browser.Site(u)
 	}
 	what := []any{salt, shop}
-	for _, l := range lines {
+	for _, l := range slices.SortedFunc(slices.Values(lines), func(a, b browser.Line) int {
+		return cmp.Or(cmp.Compare(a.Item, b.Item), cmp.Compare(a.Quantity, b.Quantity))
+	}) {
 		what = append(what, l.Item, l.Quantity)
 	}
 	b, _ := json.Marshal(what)
