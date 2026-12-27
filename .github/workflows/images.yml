@@ -1,4 +1,5 @@
 name: images
+run-name: images of ${{ inputs.sha || github.sha }}
 # Each week, the browser worker's and the pay task's images built again from main on AWS (deploy/planque-images/
 # aws.sh), so Debian's Chromium security releases land without a code change. It builds and pushes; the press deploys
 # by digest. A push that changes either part builds them too (ci.yml, images), and one that changes the worker starts
