@@ -106,18 +106,31 @@ func TestAChatIsAnsweredWithAGuideOnce(t *testing.T) {
 // Another chat hasn't read it, the same day or not, and neither has one whose guide has changed, or was sent a day ago.
 func TestAGuideSentToOneChatIsSentToTheNext(t *testing.T) {
 	e, v := withStripesGuide(t)
-	refused := func(what, chat string) {
+	refused := func(what, chat string) string {
 		t.Helper()
-		if st, out := e.askAPIGrant(v, deposit(nil), inChat(v, chat)); st != 400 || out["field"] != "api.guide" {
+		st, out := e.askAPIGrant(v, deposit(nil), inChat(v, chat))
+		if st != 400 || out["field"] != "api.guide" {
 			t.Fatalf("%s: %d %.300v", what, st, out)
 		}
+		mark, _ := out["want"].(string)
+		return mark
 	}
-	refused("the first chat", "ses_one")
+	mark := refused("the first chat", "ses_one")
 	refused("another chat", "ses_two")
-	if err := e.s.guideWasSent(t.Context(), tenant, "k_other", "ses_three", "0a1b2c3d"); err != nil {
-		t.Fatal(err)
+	sent := func(asker, chat, mark string) {
+		t.Helper()
+		if err := e.s.guideWasSent(t.Context(), tenant, asker, chat, mark); err != nil {
+			t.Fatal(err)
+		}
 	}
+	sent("agt_setup", "ses_three", "0a1b2c3d")
 	refused("a chat sent another guide", "ses_three")
+	sent("agt_other", "ses_four", mark)
+	refused("a chat of that name, another agent's", "ses_four")
+	sent("agt_setup", "ses_five", mark)
+	if st, out := e.askAPIGrant(v, deposit(nil), inChat(v, "ses_five")); st != 201 {
+		t.Fatalf("a chat that was sent it: %d %.300v", st, out)
+	}
 	now := e.s.now()
 	e.s.Now = func() time.Time { return now.Add(25 * time.Hour) }
 	refused("a day later", "ses_one")

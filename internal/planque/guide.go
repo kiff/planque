@@ -151,16 +151,14 @@ const guideKept = 24 * time.Hour
 // has a line of its own.
 func skGuide(asker, chat, mark string) string { return "GUIDE#" + mark + "#" + asker + "#" + chat }
 
-// guideSent says whether that chat was sent the guide of this mark. A request from no chat says nothing of who read it.
+// guideSent says whether that chat was sent the guide of this mark: never so of a request from no chat.
 func (s *Server) guideSent(ctx context.Context, tenant, asker, chat, mark string) (bool, error) {
-	if chat == "" {
-		return false, nil
-	}
 	it, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGuide(asker, chat, mark))
 	return ok && s.now().Unix() < it.TTL, err
 }
 
-// guideWasSent keeps, for a day, that the chat was sent the guide: which guide and which chat, and nothing of the request.
+// guideWasSent keeps, for a day, that the chat was sent the guide: which guide and which chat, and nothing of the request. A
+// request from no chat says nothing of who read it, so nothing is kept.
 func (s *Server) guideWasSent(ctx context.Context, tenant, asker, chat, mark string) error {
 	if chat == "" {
 		return nil
