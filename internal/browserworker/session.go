@@ -782,31 +782,39 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	// at the request, and in the page at the submit. A form step anything
 	// but a click, or a mark the session's sites don't take, runs nothing.
 	var mark browser.FormMark
+	guard := "" // the submit guard's state in the page (guardStopped)
 	if len(step.Form) > 0 {
 		var ok bool
 		if mark, ok = browser.SaidForm(step.Form); !ok || step.Click == "" {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
-		if u, err := url.Parse(mark.Action); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
+		if u, err := url.Parse(mark.Origin()); err != nil || len(s.sites) > 0 && !listed(formHost(u), s.sites) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeSiteNotListed}
 		}
 		// The exact request the read's form would send, with only this act's
 		// typed words and choices: anything else is refused here, before the
-		// click (formfields.go).
-		body, err := s.armForm(ctx, step.Click)
+		// click (formfields.go). One that says its host alone is held to that:
+		// what's in it isn't read here either.
+		body, err := "", error(nil)
+		if !mark.HostOnly() {
+			body, err = s.armForm(ctx, step.Click)
+		}
 		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
-		s.form.expect(body)
+		if !mark.HostOnly() {
+			s.form.expect(body)
+		}
 		defer s.form.end()
 		var armed struct {
 			Result struct {
-				Value string `json:"value"`
+				ID string `json:"objectId"`
 			} `json:"result"`
 		}
-		if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": formGuardJS(mark), "returnByValue": true}, &armed); err != nil || armed.Result.Value != "armed" {
+		if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": formGuardJS(mark)}, &armed); err != nil || armed.Result.ID == "" {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
+		guard = armed.Result.ID
 	}
 	arg, _ := json.Marshal(step)
 	var ev struct {
@@ -882,7 +890,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		case off:
 			s.clearAgentRefusal()
 			return browser.Page{}, errFormLeft
-		case mark.Method != "dialog" && !went:
+		case mark.Method != "dialog" && !went && (!mark.HostOnly() || s.guardStopped(ctx, guard)):
 			s.clearAgentRefusal()
 			return browser.Page{}, errFormUnseen
 		}
@@ -893,6 +901,19 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		return browser.Page{}, err
 	}
 	return s.readPage(ctx)
+}
+
+// guardStopped says whether the submit guard whose state is guard stopped a
+// submit (page.js formWant). A page that has gone since has none to say: the
+// tab then made a page request, and the hold answers for that one.
+func (s *session) guardStopped(ctx context.Context, guard string) bool {
+	var stopped struct {
+		Result struct {
+			Value bool `json:"value"`
+		} `json:"result"`
+	}
+	err := s.c.call(ctx, s.sid, "Runtime.callFunctionOn", map[string]any{"objectId": guard, "functionDeclaration": "function() { return this.stopped === true }", "returnByValue": true}, &stopped)
+	return err == nil && stopped.Result.Value
 }
 
 // errFormLeft: a click's form was sent as its mark says, and its page then
