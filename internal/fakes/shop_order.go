@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -143,6 +144,12 @@ func (s *Shop) endPaying(visit, number string) {
 	}
 }
 
+// pensIn is how many pens a form or a link asks for, and whether it's a number the shop sells.
+func pensIn(v url.Values) (int, bool) {
+	n, err := strconv.Atoi(v.Get("qty"))
+	return n, err == nil && n >= 1 && n <= mostPens
+}
+
 // orderPages serves the order: its form, its review, its payment and its receipt.
 func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) string) {
 	form := func(w http.ResponseWriter, said, pens string, o order) {
@@ -158,12 +165,18 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, page("Your order", `<p>This order isn't open any more, and nothing was paid here.</p><a href=/order>Start again</a>`))
 	}
-	mux.HandleFunc("GET /order", func(w http.ResponseWriter, r *http.Request) { form(w, "", "1", order{}) })
+	mux.HandleFunc("GET /order", func(w http.ResponseWriter, r *http.Request) {
+		// The cart says how many are in it.
+		pens, ok := pensIn(r.URL.Query())
+		if !ok {
+			pens = 1
+		}
+		form(w, "", strconv.Itoa(pens), order{})
+	})
 	mux.HandleFunc("POST /order", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		_ = r.ParseForm()
-		pens, err := strconv.Atoi(r.PostForm.Get("qty"))
-		whole := err == nil && pens >= 1 && pens <= mostPens
+		pens, whole := pensIn(r.PostForm)
 		if !whole {
 			pens = 1
 		}
