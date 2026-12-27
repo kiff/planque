@@ -1,8 +1,10 @@
 package browserworker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -86,28 +88,33 @@ func TestAPressSaysAllItSends(t *testing.T) {
 			}
 		})
 	}
-	// What's written in no field of a form counts for every press: a mail's script reads its message from an editor as it goes.
-	built := func(message, link, inner, framed, note, designed string) string {
-		return form(post, `<input name=to value=ana><div contenteditable>`+message+` <a href="`+link+`">here</a> <button type=button>Bold</button></div>`) +
-			`<div id=host></div><iframe id=frame></iframe><iframe id=design></iframe><button type=button>Script</button><script>
-			const root = document.getElementById('host').attachShadow({mode: 'open'});
-			root.innerHTML = '<input value="` + inner + `"><p contenteditable>` + inner + `</p>';
-			document.getElementById('frame').contentDocument.body.innerHTML = '<div role=textbox>` + framed + `</div><textarea>` + note + `</textarea>';
-			const d = document.getElementById('design').contentDocument;
-			d.body.textContent = '` + designed + `';
-			d.designMode = 'on';
-			</script>`
+	// What's written in no field of a form counts for every press: a mail's script reads its message from an editor as it goes. The
+	// extension in a person's own Chrome holds the same cases (kiff/tafs vectors/browser-sends.json).
+	raw, err := os.ReadFile("../browser/testdata/browser-sends.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	both := func(t *testing.T, html string) [2]string {
+	var shared struct {
+		About, Page, Built   string
+		Moves, Stays, Unsaid map[string]string
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&shared); err != nil || len(shared.Moves) == 0 || len(shared.Stays) == 0 || len(shared.Unsaid) == 0 {
+		t.Fatalf("the shared cases: %v", err)
+	}
+	of := func(p browser.Page) [2]string {
 		t.Helper()
-		p := read(t, "/p", html)
-		form, script := find(p.Controls, "Send"), find(p.Controls, "Script")
+		form, script := find(p.Controls, "Send"), find(p.Controls, "By script")
 		if form == nil || script == nil {
 			t.Fatalf("no buttons in %+v", p.Controls)
 		}
 		return [2]string{form.Sends, script.Sends}
 	}
-	was := both(t, built("See you", "https://maps.example/a", "in", "framed", "note", "designed"))
+	both := func(change string) [2]string {
+		return of(read(t, "/p", shared.Page+"<script>{ "+shared.Built+" } "+change+"</script>"))
+	}
+	was := both("")
 	if len(was[0]) != 64 || len(was[1]) != 64 {
 		t.Fatalf("says %q", was)
 	}
@@ -116,23 +123,23 @@ func TestAPressSaysAllItSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := [2]string{find(again.Controls, "Send").Sends, find(again.Controls, "Script").Sends}; got != was {
+	if got := of(again); got != was {
 		t.Errorf("the same page read twice: was %q, is %q", was, got)
 	}
-	for name, html := range map[string]string{
-		"the message":                    built("Cancel it", "https://maps.example/a", "in", "framed", "note", "designed"),
-		"where a link in it goes":        built("See you", "https://maps.example/b", "in", "framed", "note", "designed"),
-		"what a shadow root holds":       built("See you", "https://maps.example/a", "other", "framed", "note", "designed"),
-		"an editor in a frame":           built("See you", "https://maps.example/a", "in", "other", "note", "designed"),
-		"a field in a frame":             built("See you", "https://maps.example/a", "in", "framed", "other", "designed"),
-		"a frame that's an editor whole": built("See you", "https://maps.example/a", "in", "framed", "note", "other"),
-	} {
-		if is := both(t, html); is[0] == was[0] || is[1] == was[1] || is[0] == "" || is[1] == "" {
+	for name, change := range shared.Moves {
+		if is := both(change); is[0] == was[0] || is[1] == was[1] || is[0] == "" || is[1] == "" {
 			t.Errorf("%s: was %q, is %q", name, was, is)
 		}
 	}
-	if is := both(t, built(strings.Repeat("x", 1<<20), "https://maps.example/a", "in", "framed", "note", "designed")); is != [2]string{} {
-		t.Errorf("what's too long to say is said: %q", is)
+	for name, change := range shared.Stays {
+		if is := both(change); is != was {
+			t.Errorf("%s moved it: was %q, is %q", name, was, is)
+		}
+	}
+	for name, change := range shared.Unsaid {
+		if is := both(change); is != [2]string{} {
+			t.Errorf("%s is said: %q", name, is)
+		}
 	}
 	// A form that can send what its fields don't show says nothing.
 	for name, html := range map[string]string{
@@ -145,7 +152,7 @@ func TestAPressSaysAllItSends(t *testing.T) {
 	}
 	// Enter in a field sends what the form's button does.
 	p := read(t, "/p", form(post, `<input type=hidden name=recipient value=somebody-in-particular>`)+`<input name=alone>`)
-	raw, err := json.Marshal(p)
+	raw, err = json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
