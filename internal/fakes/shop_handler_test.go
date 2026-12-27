@@ -117,7 +117,7 @@ func TestTheCartStartsEmptyAndTotalsWhatWasPutIn(t *testing.T) {
 	}
 	for _, path := range []string{"/cart", "/cart?qty=", "/cart?qty=0", "/cart?qty=100", "/cart?qty=2x", "/cart?qty=-1"} {
 		body := get(path)
-		if !strings.Contains(body, "Your cart is empty.") || strings.Contains(body, "Blue pen ×") || strings.Contains(body, "EUR") || strings.Contains(body, "/checkout") {
+		if !strings.Contains(body, "Your cart is empty.") || strings.Contains(body, "Blue pen ×") || strings.Contains(body, "EUR") || strings.Contains(body, "/order") {
 			t.Errorf("GET %s: want an empty cart with no line, total or checkout; got %q", path, body)
 		}
 	}
@@ -163,11 +163,10 @@ func TestShopHandlerServesItsRefusedPages(t *testing.T) {
 	}
 }
 
-// The deployed shop's address opens on a home page with three links: the
-// plain checkout, which it serves, the pen's own page (one at a time,
-// into the cart), and the order whose address is typed. A visitor finds all three from the shop's address alone, and
-// never a hostile page by following links.
-func TestShopHomePageLeadsToThePayCheckout(t *testing.T) {
+// Whoever walks into the deployed shop comes to the order whose address they type, by either of the home page's links: the
+// order itself, or the pen's own page and its cart, with as many pens as were put in. Never to /pay, whose address is the
+// shop's own, nor to a hostile page.
+func TestTheShopsHomePageLeadsToAnOrderSentToItsVisitor(t *testing.T) {
 	s, h := NewShopHandler()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -181,7 +180,7 @@ func TestShopHomePageLeadsToThePayCheckout(t *testing.T) {
 		t.Fatalf("GET /: %d, policy %q", res.StatusCode, res.Header.Get("Content-Security-Policy"))
 	}
 	links := regexp.MustCompile(`href=([^ >]+)`).FindAllStringSubmatch(string(body), -1)
-	if len(links) != 3 || links[0][1] != "/pay" || links[1][1] != "/item/pen" || links[2][1] != "/order" || !strings.Contains(string(body), "Test Pens") || !strings.Contains(string(body), s.Total) {
+	if len(links) != 2 || links[0][1] != "/order" || links[1][1] != "/item/pen" || !strings.Contains(string(body), "Test Pens") || !strings.Contains(string(body), s.Total) {
 		t.Fatalf("the home page: %s", body)
 	}
 	for _, l := range links {
@@ -193,6 +192,25 @@ func TestShopHomePageLeadsToThePayCheckout(t *testing.T) {
 		if got.StatusCode != http.StatusOK {
 			t.Fatalf("the home page's link %s: %d", l[1], got.StatusCode)
 		}
+	}
+	res, err = http.PostForm(srv.URL+"/cart", url.Values{"qty": {"3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cart, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	out := regexp.MustCompile(`href="?([^ ">]+)`).FindAllStringSubmatch(string(cart), -1)
+	if len(out) != 1 {
+		t.Fatalf("the cart's ways out: %s", cart)
+	}
+	res, err = http.Get(srv.URL + out[0][1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(order), `value="3"`) || !strings.Contains(string(order), "name=line1") {
+		t.Fatalf("the cart's checkout, %s: %d %s", out[0][1], res.StatusCode, order)
 	}
 	// The tests' shop has the home page at its root alone, not on every
 	// path it doesn't serve.

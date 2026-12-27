@@ -1,7 +1,9 @@
 name: images
+run-name: images of ${{ inputs.sha || github.sha }}
 # Each week, the browser worker's and the pay task's images built again from main on AWS (deploy/planque-images/
 # aws.sh), so Debian's Chromium security releases land without a code change. It builds and pushes; the press deploys
-# by digest. A push that changes either part builds them too (ci.yml, images). Off until PLANQUE_IMAGES=on.
+# by digest. A push that changes either part builds them too (ci.yml, images), and one that changes the worker starts
+# this workflow for its commit, so its image waits at the same gate. Off until PLANQUE_IMAGES=on.
 #
 # Then the browser worker's update (deploy/planque-images/weekly.sh), on once PLANQUE_WORKER_WEEKLY=on: the week's build
 # waited for, the browser image checked and its scan read (scan), and, only when the scan has no critical finding, the
@@ -16,11 +18,34 @@ on:
     - cron: "17 3 * * 2" # the week's build, then the worker's update
     - cron: "43 7 * * *" # each day: the live worker image's age
   workflow_dispatch:
+    inputs: # what ci.yml sends when a push changes the worker: its build is started already
+      sha:
+        description: "The commit on main the images are built from (empty: main now)"
+        default: ""
+      build:
+        description: "Its build in CodeBuild, already started (empty: start one)"
+        default: ""
 permissions:
   contents: read
 jobs:
+  # Before anything is built, checked or brought to a person's approval: the commit is one that was merged. A run started
+  # by hand can name any commit of this repository.
+  commit:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '43 7 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The commit is on main (tools/on-main.sh)
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+        run: bash tools/on-main.sh "$SHA"
   build:
-    if: github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on' && github.event.schedule != '43 7 * * *'
+    needs: commit
+    if: github.ref == 'refs/heads/main' && vars.PLANQUE_IMAGES == 'on' && github.event.schedule != '43 7 * * *' && inputs.build == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -36,16 +61,19 @@ jobs:
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
       - name: Start the build of main's images
         id: start
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
         run: |
           set -euo pipefail
           id=$(aws codebuild start-build --project-name planque-images \
-            --environment-variables-override "name=SHA,value=$GITHUB_SHA,type=PLAINTEXT" --query 'build.id' --output text)
+            --environment-variables-override "name=SHA,value=$SHA,type=PLAINTEXT" --query 'build.id' --output text)
           echo "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
   scan:
-    needs: build
+    needs: [commit, build]
     # The role reads only (planque-worker-check: main's CI may assume it).
-    if: vars.PLANQUE_WORKER_WEEKLY == 'on'
+    # A build that was started already skips the job above; one that failed there stops here.
+    if: ${{ !cancelled() && needs.commit.result == 'success' && github.ref == 'refs/heads/main' && vars.PLANQUE_WORKER_WEEKLY == 'on' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.build != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
@@ -64,19 +92,21 @@ jobs:
           mask-aws-account-id: true
       - name: The week's build succeeded
         env:
-          BUILD: ${{ needs.build.outputs.id }}
+          BUILD: ${{ inputs.build || needs.build.outputs.id }}
         run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh wait "$BUILD"
       - name: The browser image is checked, and its scan has no critical finding
         id: scan
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
         run: |
           set -euo pipefail
-          digest=$(PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh scan "$GITHUB_SHA")
+          digest=$(PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh scan "$SHA")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
   roll:
     # The last job, and the only one that changes the worker: it waits for the worker environment's approval,
     # and runs only when the scan passed. Its role (planque-worker-roll) trusts this environment's token alone.
     needs: scan
-    if: needs.scan.outputs.digest != ''
+    if: ${{ !cancelled() && needs.scan.result == 'success' && needs.scan.outputs.digest != '' }}
     environment: worker
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -90,16 +120,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # whether the live worker is newer
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.AWS_WORKER_ROLL_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
           mask-aws-account-id: true
+      - name: A commit on main, and never an older worker over a newer one
+        # A run may wait days for its approval, and a newer one may have rolled meanwhile.
+        env:
+          SHA: ${{ inputs.sha || github.sha }}
+          PLANQUE_PUBLIC_URL: ${{ vars.PLANQUE_PUBLIC_URL || 'https://planque.kiff.dev' }}
+        run: |
+          set -euo pipefail
+          live=$(curl -sf --max-time 20 "$PLANQUE_PUBLIC_URL/healthz" | jq -r '.browser_commit // ""')
+          bash tools/worker-onward.sh "$SHA" "$live"
       - name: The worker onto main's image, read back (browser_commit and the digest)
         env:
+          SHA: ${{ inputs.sha || github.sha }}
           DIGEST: ${{ needs.scan.outputs.digest }}
           PLANQUE_PUBLIC_URL: ${{ vars.PLANQUE_PUBLIC_URL || 'https://planque.kiff.dev' }}
-        run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh roll "$GITHUB_SHA" "$DIGEST"
+        run: PLANQUE_IMAGES_REGION="${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}" bash deploy/planque-images/weekly.sh roll "$SHA" "$DIGEST"
   age:
     # Red when the live worker image is 8 days old or more: a week's update missed. Reads only.
     if: github.ref == 'refs/heads/main' && vars.PLANQUE_WORKER_WEEKLY == 'on' && github.event_name == 'schedule' && github.event.schedule == '43 7 * * *'

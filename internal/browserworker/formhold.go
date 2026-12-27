@@ -50,8 +50,14 @@ import (
 // method and path: the tab's first page request must go there, or it's
 // failed before it leaves. No page request at all is no fault there: such a
 // form is often sent by its page's script, whose own request the send fence
-// sees and holds, with the host it goes to. A frame's page load isn't held:
-// what a page opens in a frame beside such a form is as often its own.
+// sees and holds, with the host it goes to. A script's send to the named host
+// that the fence let on is the form's own: the page may go on from there to
+// where the shop takes payment, and what went is never said as unsent. Until
+// the tab itself has gone to that host, any form is held to it, sent in the tab
+// or into a frame, before a script's send or after it: which load is a form's
+// is what the browser says of it (chrome.frameAsked), so a frame the page opens
+// for itself beside the form, a card's fields above all, loads. One the browser
+// gave no reason for is a form's.
 //
 // A post mark's request still meets the send fence after the hold: with no
 // reviewed row it's held there (held_send), as any form post is.
@@ -71,8 +77,10 @@ type formState struct {
 	// seen: the act's first page request came; went: it was the mark's, and
 	// the hold let it on; off: a page request the hold doesn't allow was
 	// failed; frameOff: a page load in a frame (not the tab's own) was
-	// failed before the mark's request went.
-	seen, went, off, frameOff bool
+	// failed before the mark's request went. A mark that says its host alone
+	// has went for a script's send to that host too, and for a form sent there
+	// in a frame; loaded: the tab went there, so the form's page is gone.
+	seen, went, loaded, off, frameOff bool
 	// body is the exact query (get) or body (post) the read's form sends
 	// with the act's own words (formfields.go); set, the mark's request must
 	// carry exactly it.
@@ -151,16 +159,17 @@ func (h *formHold) end() (went, off, frameOff bool) {
 // until the mark's own request has gone, and always under a dialog mark:
 // a form sent into a frame never goes, so a step the hold refused sent
 // nothing. Once the mark's request went, a frame loads as any does (the
-// answer's own iframes).
-func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
+// answer's own iframes). why is what the browser says a frame's load is
+// (chrome.frameAsked), which a mark that says its host alone goes by (astray).
+func (h *formHold) blocks(p requestPaused, mainFrame, why string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := &h.st
 	if !st.on || p.ResourceType != "Document" {
 		return false
 	}
-	if p.FrameID != mainFrame && st.mark.HostOnly() {
-		return false
+	if st.mark.HostOnly() {
+		return st.astray(p, p.FrameID == mainFrame, why)
 	}
 	if p.FrameID != mainFrame {
 		if st.mark.Method == "dialog" || !st.went {
@@ -176,11 +185,6 @@ func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 	}
 	if !st.seen {
 		st.seen = true
-		if st.mark.HostOnly() {
-			st.went = formOrigin(u) == st.origin
-			st.off = !st.went
-			return st.off
-		}
 		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
 			if st.mark.Fields != nil && !withinFields(u.RawQuery, st.mark.Fields) {
 				// A name the mark doesn't name, or one sent more often than
@@ -205,6 +209,44 @@ func (h *formHold) blocks(p requestPaused, mainFrame string) bool {
 		return true
 	}
 	return false
+}
+
+// astray is blocks under a mark that says its host alone.
+func (st *formState) astray(p requestPaused, tab bool, why string) bool {
+	if st.loaded {
+		return false
+	}
+	u, err := url.Parse(p.Request.URL)
+	home := err == nil && formOrigin(u) == st.origin
+	form := why == "" || strings.HasPrefix(why, "formSubmission")
+	switch {
+	case tab && home:
+		st.went, st.loaded = true, true
+	case !form && (!tab || st.went):
+	case home:
+		st.went = true
+	case tab:
+		st.off = true
+		return true
+	default:
+		st.frameOff = true
+		return true
+	}
+	return false
+}
+
+// sent tells the hold of a send the fence let on: under a mark that says its
+// host alone, one to that host is the form's own, sent by its page's script.
+func (h *formHold) sent(p requestPaused) {
+	switch p.Request.Method {
+	case "GET", "HEAD", "OPTIONS":
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if u, err := url.Parse(p.Request.URL); err == nil && h.st.on && h.st.mark.HostOnly() && formOrigin(u) == h.st.origin {
+		h.st.went = true
+	}
 }
 
 // formOrigin is u's scheme, host and port, in lower case, the port always

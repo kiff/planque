@@ -525,9 +525,6 @@ func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
 	if canceled > 0 || revoked > 0 {
 		s.log().InfoContext(r.Context(), "sweep: purchase cards and tokens ended", slog.Int("canceled", canceled), slog.Int("revoked", revoked))
 	}
-	// After its own work, within what's left of the run: how many live
-	// browser grants have no site list, counts only, once an hour (unlisted.go).
-	s.logUnlisted(r.Context())
 	s.readAhead(r.Context())
 	writeJSON(w, http.StatusOK, map[string]int{"canceled": canceled, "revoked": revoked})
 }

@@ -474,7 +474,13 @@ and path, whether the step says it or not (planque tells the browser): a submit
 the page moves to another origin is stopped, or fails at its request, and
 answers `form_mismatch`. Such a form is often sent by its page's own script, so
 no page load at all is no fault there: what the script posts meets the send
-fence and is held with the site it goes to, and a frame's page load isn't held.
+fence and is held with the site it goes to. One the fence lets on to the named
+site is the form's own, so the page may then go on to where the shop takes
+payment. Until the tab itself has gone to that site, any form the page sends is
+held to it, in the tab or into a frame, also after a script's send: which load is
+a form's is what the browser says of it, so a frame the page opens for itself,
+such as a card's fields, loads. Where a form was stopped after something had
+gone, the step answers `form_mismatch` and isn't said as unsent.
 What a page's script puts in an address it fetches from another site of the
 same connection isn't seen as the form's, with this mark or without it. A
 `dialog` mark sends nothing, so any page request fails

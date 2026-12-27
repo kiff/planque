@@ -239,9 +239,22 @@ class RollEnvironment(unittest.TestCase):
 
     def test_the_roll_job_alone_names_it(self):
         jobs = self.environments()
-        self.assertEqual(set(jobs), {"build", "scan", "roll", "age"})
+        self.assertEqual(set(jobs), {"commit", "build", "scan", "roll", "age"})
         self.assertEqual(jobs["roll"], weekly.ROLL_ENVIRONMENT)
         self.assertEqual([j for j, e in jobs.items() if e is not None], ["roll"])
+
+    def test_nothing_goes_on_for_a_commit_that_isnt_on_main(self):
+        """The build and the scan wait for the job that holds the commit against main, and the roll waits for the scan."""
+        with open(os.path.join(self.HERE, "..", "..", ".github", "workflows", "images.yml")) as f:
+            text = f.read()
+        job = {n: text.split(f"\n  {n}:\n", 1)[1].split("\n    steps:", 1)[0] for n in ("build", "scan", "roll")}
+        self.assertIn("\n  commit:\n", text)
+        self.assertIn('run: bash tools/on-main.sh "$SHA"', text)
+        self.assertIn("needs: commit\n", job["build"])
+        self.assertIn("needs: [commit, build]\n", job["scan"])
+        # The scan runs also where the build was skipped, so it asks for the commit's own success by name.
+        self.assertIn("needs.commit.result == 'success' && ", job["scan"])
+        self.assertIn("needs.scan.result == 'success' && ", job["roll"])
 
 
 
