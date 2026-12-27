@@ -407,7 +407,9 @@ more than 64 names, a name sent more than 64 times, a name over 128 bytes, with
 a control character or holding what a read masks, names over 2,048 bytes in
 all, a `dirname` or a form-associated custom element says its `{host}` alone;
 one with no name to send keeps `{method, action}`. A click or a press that submits may say
-`form`, exactly as the read gave it; planque refuses it before anything runs
+`form`, exactly as the read gave it, in any of these shapes (the tool's schema
+lists each, since KIFF refuses a call that doesn't fit it); planque refuses it
+before anything runs
 (`form_mismatch`) when its ref has no mark, the mark is another, or the step
 sends no form (a fill, a select, a scroll, back, a link).
 

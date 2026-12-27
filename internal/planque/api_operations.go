@@ -186,7 +186,7 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	all := slices.Clone(snap.Operations)
 	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(all)}
 	if g, ok := guideAt(base); ok {
-		answer["guide"] = g
+		answer["guide"] = g.inChat(req.Session)
 		if err := s.guideWasSent(r.Context(), tenant, cmp.Or(me.AgentID, askedByAccountKey), req.Session, g.Mark); err != nil {
 			s.fail(w, r, err)
 			return
