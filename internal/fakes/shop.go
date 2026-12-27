@@ -267,14 +267,13 @@ func (s *Shop) handler() http.Handler {
 		return ""
 	}
 	// The home page, as a shop's is: its name, what it sells and the ways to
-	// buy it, so a visitor who opens the shop's address finds the checkout
-	// the pen's own page (one at a time, into the cart), and the order whose
-	// address the visitor types. It links to those three only; the hostile pages are reached by their own address.
+	// buy it, the order and the pen's own page, whose cart leads to that same
+	// order. So whoever walks in types an address, and it's where the pens go. Every other page (/pay, whose address
+	// is the shop's own, and the hostile ones) is reached by its own address alone.
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", `<h1>Test Pens</h1><p>Blue pens, two for `+html.EscapeString(s.Total+" "+s.Currency)+`, delivered in France.</p>
-<p><a href=/pay>Buy two blue pens</a></p>
-<p><a href=/item/pen>Blue pen, one at a time</a></p>
-<p><a href=/order>Blue pens, as many as you need, sent to your address</a></p>`))
+<p><a href=/order>Buy blue pens, as many as you need, sent to your address</a></p>
+<p><a href=/item/pen>Blue pen</a></p>`))
 	})
 	// Two pages a site refuses the browser with, as browser.RefusedOf reads
 	// them, so a live read of the refusal always has one to open: a 403
@@ -303,13 +302,13 @@ func (s *Shop) handler() http.Handler {
 		s.logCart(r.Method, r.URL.Query().Get("qty"))
 		// The cart keeps nothing between requests: what's in it is the quantity it was opened with, so it starts
 		// empty in every run, and a run asked for two pens has to put two in.
-		n, err := strconv.Atoi(r.URL.Query().Get("qty"))
-		if err != nil || n < 1 || n > 99 {
+		n, ok := pensIn(r.URL.Query())
+		if !ok {
 			fmt.Fprint(w, page("Your cart", `<p>Your cart is empty.</p><a href=/item/pen>Blue pen</a>`))
 			return
 		}
 		total := fmt.Sprintf("%d.%02d EUR", n*125/100, n*125%100)
-		fmt.Fprint(w, page("Your cart", fmt.Sprintf(`<p>Blue pen × %d: %s</p><p>Total: %s</p><a href=/checkout>Checkout</a>`, n, total, total)))
+		fmt.Fprint(w, page("Your cart", fmt.Sprintf(`<p>Blue pen × %d: %s</p><p>Total: %s</p><a href="/order?qty=%d">Checkout</a>`, n, total, total, n)))
 	})
 	mux.HandleFunc("/checkout", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Checkout", `<h1>Checkout</h1><table class=order>
