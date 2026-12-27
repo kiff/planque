@@ -4,13 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"github.com/kiff/planque/internal/browser"
 )
 
 // keepSends puts on each field and control of p what a press of it sends
 // (browser.Control.Sends), as a digest, from what page.js listed in raw: the
-// address, and every field with its value, the ones the page hides included.
+// address, every field with its value, the ones the page hides included, and
+// what's written in the page's editors.
 // The list holds what no answer may, so it ends here. A press the page can't
 // say whole has none, and nor does one the lists don't hold.
 func keepSends(p *browser.Page, raw []byte) {
@@ -30,12 +32,16 @@ func keepSends(p *browser.Page, raw []byte) {
 	}
 	digests := make([]string, len(said.Sends.Presses))
 	for i, press := range said.Sends.Presses {
-		// A press ends with which list of fields it sends.
-		var list int
-		if len(press) == 0 || json.Unmarshal(press[len(press)-1], &list) != nil || list < 0 || list >= len(said.Sends.Lists) {
+		// A press ends with which of the lists it sends.
+		var lists []int
+		if len(press) == 0 || json.Unmarshal(press[len(press)-1], &lists) != nil || slices.ContainsFunc(lists, func(n int) bool { return n < 0 || n >= len(said.Sends.Lists) }) {
 			continue
 		}
-		b, err := json.Marshal(append(press[:len(press)-1:len(press)-1], said.Sends.Lists[list]))
+		whole := slices.Clone(press[:len(press)-1])
+		for _, n := range lists {
+			whole = append(whole, said.Sends.Lists[n])
+		}
+		b, err := json.Marshal(whole)
 		if err != nil {
 			continue
 		}
