@@ -5,6 +5,12 @@
 # only planque's role seal and open with it (keypolicy).
 #
 #   deploy/aws.sh up      create or update; prints the function URL
+#   deploy/aws.sh plan    what up would move, with the same variables, and
+#                         nothing is changed: the settings and the policies
+#                         held against what stands, by name and never a
+#                         value, and each other call by its arguments' names.
+#                         It reads a planque that's up: at a part that isn't
+#                         made yet it stops there and says so
 #   deploy/aws.sh health-alarm  set the four alarms, an app began to fail or
 #                         works again, the list of connections comes late,
 #                         a sign-in its person ended isn't given back,
@@ -188,7 +194,9 @@ set -euo pipefail
 REGION=${AWS_REGION:-eu-west-1}
 NAME=${PLANQUE_NAME:-planque}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-aws() ( command aws --region "$REGION" --output text "$@" )
+# Every call goes by here. In a plan, one that only reads is sent and any other is written down (deploy/plan_aws.py).
+unset PLAN # plan's own word, and never one left in the caller's shell: up would change nothing and say nothing
+aws() ( if [[ -n "${PLAN:-}" ]]; then python3 "$ROOT/deploy/plan_aws.py" "$REGION" "$@"; else command aws --region "$REGION" --output text "$@"; fi )
 
 ACCOUNT=$(aws sts get-caller-identity --query Account)
 TABLE=$NAME
@@ -1170,11 +1178,25 @@ down() {
   echo "removed $FN"
 }
 
+# plan runs up with every call that writes held back (aws, above), and prints what they'd have moved.
+plan() {
+  PLAN=$(mktemp); export PLAN
+  local rc
+  set +e # its status is kept; in the subshell a read that fails still stops it
+  (set -e; up) >/dev/null
+  rc=$?
+  set -e
+  echo "up would make these calls, and none was made:"
+  cat "$PLAN"; rm -f "$PLAN"
+  if [[ $rc != 0 ]]; then echo "the plan stops here: what comes next needs something that isn't there yet" >&2; return 1; fi
+}
+
 case "${1:-}" in
   up) up ;;
+  plan) plan ;;
   down) down ;;
   rollback) shift; rollback "$@" ;;
   hand-key) hand_key ;;
   health-alarm) health_alarm ;;
-  *) echo "usage: $0 up|down|hand-key|health-alarm|rollback [version] [--with-config] [--with-links]" >&2; exit 2 ;;
+  *) echo "usage: $0 up|plan|down|hand-key|health-alarm|rollback [version] [--with-config] [--with-links]" >&2; exit 2 ;;
 esac
