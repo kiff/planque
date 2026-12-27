@@ -149,25 +149,25 @@ func contentOnly(node map[string]json.RawMessage, depth int) bool {
 // argument the schema doesn't list, at any depth, would reach the vendor (a
 // switch the schema leaves out, such as an auto-send flag, is still one). An
 // unmarked tool is left as it was.
-func draftCallRefused(tool GrantedTool, op openapi.Operation, digest string, args map[string]any) string {
+func draftCallRefused(tool GrantedTool, op openapi.Operation, digest string, args map[string]any) (argument, why string) {
 	d := tool.DraftFixed
 	if d == nil {
-		return ""
+		return "", ""
 	}
 	if d.DescriptionSHA256 != digest {
-		return tool.Name + "'s draft mark was read from another version of the API description: ask for it again"
+		return "", tool.Name + "'s draft mark was read from another version of the API description: ask for it again"
 	}
 	if v, _ := args[d.Field].(string); v != d.Value {
-		return tool.Name + " makes drafts only: " + d.Field + " must be " + d.Value
+		return d.Field, tool.Name + " makes drafts only: " + d.Field + " must be " + d.Value
 	}
 	var schema map[string]json.RawMessage
 	if json.Unmarshal(op.InputSchema, &schema) != nil {
-		return tool.Name + "'s fields couldn't be read"
+		return "", tool.Name + "'s fields couldn't be read"
 	}
 	if path := unlisted(schema, args, ""); path != "" {
-		return tool.Name + " takes no field " + path + ": it makes drafts only, with the fields its description lists"
+		return path, tool.Name + " takes no field " + path + ": it makes drafts only, with the fields its description lists"
 	}
-	return ""
+	return "", ""
 }
 
 // unlisted is the first argument in v that node's schema doesn't list, by

@@ -410,6 +410,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	delete(args, IdempotencyArg)
 	if err := tool.takeKIFFFixed(args); err != nil {
+		end.refusedArgs(checkFixed, argumentOf(err))
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	// The agent was given names its model takes; the vendor gets its own.
@@ -426,6 +427,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 	}
 	if err := profileArguments(g, name, args); err != nil {
+		end.refusedArgs(checkProfile, argumentOf(err))
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	// A value the vendor doesn't list ("new" for open, pending or solved)
@@ -436,6 +438,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// runs a formula it was handed) is refused, whatever its tool pins.
 	if tool.narrowed() || g.Request.Application != nil {
 		if err := outsideEnum(tool.InputSchema, args); err != nil {
+			end.refusedArgs(checkValues, argumentOf(err))
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 		}
 	}
@@ -443,14 +446,17 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	// from its own description.
 	if !byKey(g) && s.lineDue(ctx, false, activeProfile(g), tool.ToolRequest) && tool.fixedWhole(vendorSchema(g, tool)) {
 		s.wordsFixed(ctx, g.ID, tool.Name)
+		end.refusedArgs(checkWords, "")
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+fixedWordsWhy+". Nothing was sent."))
 	}
 	vendorArgs, err := tool.vendorArgs(args)
 	if err != nil {
+		end.refusedArgs(checkGrant, argumentOf(err))
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	vendorArgs, err = profileMarker(g, name, p.Op, vendorArgs)
 	if err != nil {
+		end.refusedArgs(checkProfile, argumentOf(err))
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+err.Error()+". Nothing was sent."))
 	}
 	// A call through a vendor's broad write or read whose operation can't be read as one id isn't sent.
@@ -459,12 +465,14 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	}
 	// A call that acts in one account goes only to the connection's own,
 	// whatever the grant pinned (callAccount).
-	held, code, why := callAccount(g, tool.Tool, vendorArgs)
+	held, code, argument, why := callAccount(g, tool.Tool, vendorArgs)
 	if why != "" {
+		end.refusedArgs(checkAccount, argument)
 		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
 	}
 	vendorArgs = held
 	if why := notWhoWasSigned(op.Profile, tool, vendorArgs); why != "" {
+		end.refusedArgs(checkReaches, "")
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent."))
 	}
 	// What it set, against what KIFF signed, both ways: logged, and for an
@@ -480,7 +488,8 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 
 	end.out.was.args = vendorArgs
 	// What planque took a link out of is never written back over it.
-	if holdsTheHole(vendorArgs) {
+	if hole, at := holeIn(vendorArgs); hole {
+		end.refusedArgs(checkLinkHole, at)
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: the arguments hold \""+linkLeftOut+"\", which stands where a link was. Written back, it would replace that link for good. Change only the part you mean to, or leave those words out. Nothing was sent."))
 	}
 	if g.Request.Connector != nil {

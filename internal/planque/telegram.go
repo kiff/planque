@@ -465,11 +465,17 @@ func (s *Server) callTelegram(ctx context.Context, g *Grant, tool GrantedTool, t
 		if errors.Is(err, openapi.ErrServer) {
 			code = CodeDefinitionInvalid // the API's server, never the call's arguments
 		}
+		endingOf(ctx).refusedArgs(checkAppsOwn, argumentOf(err))
 		return OpNotSent, refusal(code, "Refused by planque: "+err.Error()+". Nothing was sent.")
 	}
 	chat := fmt.Sprint(args["chat_id"])
 	text, _ := args["text"].(string)
 	if _, err := strconv.ParseInt(chat, 10, 64); err != nil || strings.TrimSpace(text) == "" {
+		argument := "text"
+		if err != nil {
+			argument = "chat_id"
+		}
+		endingOf(ctx).refusedArgs(checkAppsOwn, argument)
 		return OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: chat_id is a chat's numeric id and text isn't empty. Nothing was sent.")
 	}
 	parts := splitTelegram(text)

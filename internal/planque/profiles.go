@@ -455,7 +455,7 @@ func profileArguments(g *Grant, name string, args map[string]any) error {
 	}
 	for _, required := range op.RequiredArguments {
 		if value, exists := args[required]; !exists || value == nil {
-			return fmt.Errorf("the profile requires argument %s", required)
+			return argumentErrorf(required, "the profile requires argument %s", required)
 		}
 	}
 	return nil
