@@ -172,6 +172,39 @@ func TestAReadFromBeforeAPurchaseBuysNothingMore(t *testing.T) {
 		if out, sc := e.describePay(g, second.op, second.asked, second.args); code(sc) != browser.CodeAlreadyBought || sc["browser_block"] != nil {
 			t.Fatalf("described: %s", out)
 		}
+		// Nor does it go with nobody asked.
+		it, _ = getDoc(context.Background(), e.kv, tenantPK(tenant), skCheckout(g.ID, fakes.ShopCheckout), &rec)
+		out, ok := e.s.armPay(context.Background(), g, fakes.ShopCheckout, rec, it.Ver, nil, "op_third")
+		if _, sc := textOf(out); ok || code(sc) != browser.CodeAlreadyBought {
+			t.Fatalf("armed: %v %v", ok, out)
+		}
+	})
+	// The first one's end came between the look for others and the moment the
+	// asking was kept, so it's older than an asking that doesn't tell of it.
+	t.Run("known just as it was asked for, and its owner said yes to both", func(t *testing.T) {
+		e := newBrowserEnv(t)
+		g := e.connect()
+		second := anotherAsk(l, "op_second")
+		second.args["url"] = fakes.ShopCheckout + "?checkout_session_id=cs_2"
+		e.asked(g, second, start)
+		pay, runner := boughtOnce(t, e, g, l, start, known)
+		var was askedPay
+		it, err := getDoc(context.Background(), e.kv, tenantPK(tenant), skAsked(g, second.op), &was)
+		if err != nil || !was.Named.IsZero() {
+			t.Fatalf("asked: %+v, %v", was, err)
+		}
+		was.At = known.Add(time.Second)
+		if err := putDoc(context.Background(), e.kv, it, was, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		e.nowIs(start.Add(time.Minute))
+		if op, sc := pay(second, "pc_2", byOwner); op != OpNotSent || code(sc) != browser.CodeAlreadyBought || len(runner.ids) != 1 {
+			t.Fatalf("paid: %s %v", op, sc)
+		}
+		e.nowIs(start.Add(time.Hour))
+		if out, sc := e.describePay(g, second.op, second.again, second.args); code(sc) != browser.CodeAlreadyBought || sc["browser_block"] != nil {
+			t.Fatalf("described again: %s", out)
+		}
 	})
 }
 
