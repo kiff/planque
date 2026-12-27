@@ -64,7 +64,6 @@ PLANQUE_KIFF_EVENT_SECRET	own	its own keys, held in one secret or in several
 PLANQUE_KIFF_EVENT_URL	own	KIFF takes an app's events from one planque alone
 PLANQUE_KIFF_SWITCHES	own	the operators' switches stop the browser people use
 PLANQUE_KMS_KEY	each	its own key
-PLANQUE_LIVE_GSI	own	on once a table has its index
 PLANQUE_LOOK	same
 PLANQUE_MANAGED_TEST_TENANTS	own	accounts, by name
 PLANQUE_NEVER_USE	own	connections, by name

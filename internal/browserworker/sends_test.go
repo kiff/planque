@@ -1,8 +1,10 @@
 package browserworker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -86,6 +88,65 @@ func TestAPressSaysAllItSends(t *testing.T) {
 			}
 		})
 	}
+	// What's written in no field of a form counts for every press: a mail's script reads its message from an editor as it goes. The
+	// extension in a person's own Chrome holds the same cases (kiff/tafs vectors/browser-sends.json).
+	raw, err := os.ReadFile("../browser/testdata/browser-sends.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared struct {
+		About, Page, Built string
+		Moves, Script      map[string]string
+		Stays, Unsaid      map[string]string
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&shared); err != nil || len(shared.Moves) == 0 || len(shared.Script) == 0 || len(shared.Stays) == 0 || len(shared.Unsaid) == 0 {
+		t.Fatalf("the shared cases: %v", err)
+	}
+	of := func(p browser.Page) [2]string {
+		t.Helper()
+		form, script := find(p.Controls, "Send"), find(p.Controls, "By script")
+		if form == nil || script == nil {
+			t.Fatalf("no buttons in %+v", p.Controls)
+		}
+		return [2]string{form.Sends, script.Sends}
+	}
+	both := func(change string) [2]string {
+		return of(read(t, "/p", shared.Page+"<script>{ "+shared.Built+" } "+change+"</script>"))
+	}
+	was := both("")
+	if len(was[0]) != 64 || len(was[1]) != 64 {
+		t.Fatalf("says %q", was)
+	}
+	// Read once more where it stands: what the worker marks on the page is no change.
+	again, err := r.sess.Look(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := of(again); got != was {
+		t.Errorf("the same page read twice: was %q, is %q", was, got)
+	}
+	for name, change := range shared.Moves {
+		if is := both(change); is[0] == was[0] || is[1] == was[1] || is[0] == "" || is[1] == "" {
+			t.Errorf("%s: was %q, is %q", name, was, is)
+		}
+	}
+	for name, change := range shared.Script {
+		if is := both(change); is[0] != was[0] || is[1] == was[1] || is[1] == "" {
+			t.Errorf("%s: was %q, is %q", name, was, is)
+		}
+	}
+	for name, change := range shared.Stays {
+		if is := both(change); is != was {
+			t.Errorf("%s moved it: was %q, is %q", name, was, is)
+		}
+	}
+	for name, change := range shared.Unsaid {
+		if is := both(change); is != [2]string{} {
+			t.Errorf("%s is said: %q", name, is)
+		}
+	}
 	// A form that can send what its fields don't show says nothing.
 	for name, html := range map[string]string{
 		"an element of the page's own": form(post, `<pay-to name=to></pay-to><script>customElements.define('pay-to', class extends HTMLElement { static formAssociated = true; constructor() { super(); this.attachInternals().setFormValue('ana') } })</script>`),
@@ -97,7 +158,7 @@ func TestAPressSaysAllItSends(t *testing.T) {
 	}
 	// Enter in a field sends what the form's button does.
 	p := read(t, "/p", form(post, `<input type=hidden name=recipient value=somebody-in-particular>`)+`<input name=alone>`)
-	raw, err := json.Marshal(p)
+	raw, err = json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}

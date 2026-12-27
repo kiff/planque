@@ -402,7 +402,16 @@ form can send with the most times it can go out, from its structure at the
 read: every enabled named field once (a hidden one too, a radio group once,
 a multiple select once per option that can be picked), and of the buttons
 only the submitter (an image button as `name.x` and `name.y`).
-Never a value, and the act's own steps never change it. A `get` form with
+Never a value, and the act's own steps never change it. It also has
+`search: true` where the page itself marks its form as a search: the form, or a
+box around it, has the search role or is the `search` element, or each of its
+fields that a person types in is of type `search`. A form with a field of
+several lines, or with an editable box in it, never has it. No word on the page is read for it. A step may
+leave it out, and is then decided on as any form's; it can't say it where the
+read doesn't. Where a call names a search and its person wasn't asked, each fill
+before it goes in that form's own field of one line: into any other field, a
+message box beside it or another form's, nothing is typed (`form_mismatch`). A
+`get` form with
 more than 64 names, a name sent more than 64 times, a name over 128 bytes, with
 a control character or holding what a read masks, names over 2,048 bytes in
 all, a `dirname` or a form-associated custom element says its `{host}` alone;
@@ -434,19 +443,24 @@ the whole address with its query, the form, each of its fields and what's in it,
 the ones the page hides included, the control, and the total where the page has
 one. A press that sends no form of its own is a script's, which may send anything
 on the page, so it's held to the page's address and all its fields; a link is held
-to its address. Anything else is `page_changed`, nothing sent, and so is a showing
-that isn't kept, or a call that names none on a page shown more than one way.
-planque keeps a showing seven days, as salted digests: none of the page's words,
-values or addresses.
+to its address. What's written in no field of a form is held for every press, since
+the page's script may read it as the form goes, as a mail's does with its message:
+the page's own editors, and the fields that stand in no form, in an open shadow root
+or in a frame of the page's own site. Anything else is `page_changed`, nothing
+sent, and so is a showing that isn't kept, or a call that names none on a page
+shown more than one way. planque keeps a showing seven days, as salted digests:
+none of the page's words, values or addresses.
 
 The hosted browser says what a press sends as one digest, `sends`, which no
 answer to a taf carries: the hidden values never leave its worker. A password,
 a card number or a code the person types is in it only as filled or empty. A form
 that can send what its fields don't show (a `dirname`, a form-associated custom
-element) has none. Where there's none, as in a worker before this one and in the
+element) has none, and nor does any press on a page whose editors hold more than a
+million characters. Where there's none, as in a worker before this one and in the
 owner's Chrome until its extension says it, a late yes runs only on a page that
 reads exactly as it was shown, and a page that moved is `page_changed`. What a page's
-script adds as the form goes can't be read before the press; a `GET` is held to
+script adds as the form goes can't be read before the press, and nor can an editor in
+a frame of another site, in a closed shadow root or drawn as a picture; a `GET` is held to
 its fields' names, above.
 
 No list says which hidden field is only a token: a name says nothing of what a

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-shard.sh [--list] <shard> runs one of CI's test shards, with -race:
+# test-shard.sh [--list] <shard> runs one of CI's test shards, with -race (but for the timed tests of rest, below):
 #
 #   planque/<i>/<n>  internal/planque's tests whose place in `go test -list` is i, counting modulo n
 #   browserworker    internal/browserworker
@@ -36,10 +36,17 @@ case "$shard" in
   rest)
     pkgs=$(go list ./... | grep -vxF -e "$planque" -e "$worker")
     if [[ -n "$list" ]]; then printf '%s\n' "$pkgs"; exit 0; fi
-    # internal/browser's linear tests mask million-character pages under -race, and the package takes about eight
-    # minutes there, so go test's default of ten leaves too little room: a package that hangs still stops at twenty.
+    # The tests named "…Linear…" time one pass over a million characters. That pass runs on one goroutine, so -race can
+    # find nothing in it and takes ten times as long: they run without it, and every other test with it. Which packages
+    # have one is read here, so a new one is run the day it's added.
+    linear='^Test.*Linear'
+    timed=$(for p in $pkgs; do
+      if grep -qsE '^func Test[A-Za-z0-9_]*Linear' "$(go list -f '{{.Dir}}' "$p")"/*_test.go; then echo "$p"; fi
+    done)
     # shellcheck disable=SC2086 # one package a word
-    go test -race -timeout 20m $pkgs
+    go test -race -skip "$linear" $pkgs
+    # shellcheck disable=SC2086 # one package a word
+    if [[ -n "$timed" ]]; then go test -run "$linear" $timed; fi
     ;;
   *)
     echo "usage: tools/test-shard.sh [--list] planque/<i>/<n>|browserworker|rest" >&2; exit 2 ;;

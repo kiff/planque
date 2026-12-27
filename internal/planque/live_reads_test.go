@@ -72,7 +72,7 @@ func finishedGrants(t *testing.T, s *Server, n int) {
 func TestTheCatalogAndAHeldSignInReadOnlyLiveGrants(t *testing.T) {
 	read := func(finished int) (reads int, states map[string]catalogEntryView, held *Grant) {
 		kv := &countingKV{KV: &store.Memory{}}
-		s := &Server{KV: kv}
+		s := &Server{KV: countingLive{kv}}
 		live := &Grant{ID: "grt_live", Tenant: tenant, Status: StatusConnected, SignedIn: true,
 			Request: Request{CatalogEntry: "gmail-key@1", Tenant: tenant,
 				Connector: &ConnectorRequest{Provider: "composio", Toolkit: "gmail"}},
@@ -96,7 +96,7 @@ func TestTheCatalogAndAHeldSignInReadOnlyLiveGrants(t *testing.T) {
 		}
 		finishedGrants(t, s, finished)
 		// Steady state: the account's older grants are indexed once, then read.
-		if err := s.ensureLive(t.Context(), tenant); err != nil {
+		if _, err := s.liveGrants(t.Context(), tenant); err != nil {
 			t.Fatal(err)
 		}
 		kv.read = 0
@@ -218,137 +218,6 @@ func TestReconnectAndAnEndedReapprovalAreReadAtOnce(t *testing.T) {
 	}
 }
 
-// A grant written the old way (no live row, straight to the table) is found
-// once the account is indexed; a second pass writes nothing; a finished grant
-// gets no live row; and a row a newer save wrote is never overwritten.
-func TestGrantsMadeBeforeLiveRowsAreIndexedOnce(t *testing.T) {
-	kv := &countingKV{KV: &store.Memory{}}
-	s := &Server{KV: kv}
-	old := func(id, status, entry string) *Grant {
-		g := &Grant{ID: id, Tenant: tenant, Status: status, SignedIn: true, Request: Request{CatalogEntry: entry, Tenant: tenant}}
-		if err := putDoc(t.Context(), kv, store.Item{PK: tenantPK(tenant), SK: skGrant(id), Ver: 1}, g, store.Cond{NotExists: true}); err != nil {
-			t.Fatal(err)
-		}
-		return g
-	}
-	old("grt_old_live", StatusConnected, "gmail-key@1")
-	old("grt_old_done", StatusDisconnected, "typeform-key@1")
-	old("grt_old_failed", StatusFailed, "third-key@1")
-	newer := old("grt_newer", StatusConnected, "fourth-key@1")
-	// A save in between wrote the grant's newer state and its live row (the
-	// grant first, as saveGrant does), before the backfill reached it.
-	newer.Status = StatusNeedsReconnect
-	for _, sk := range []string{skGrant(newer.ID), skLive(newer.ID)} {
-		if err := putDoc(t.Context(), kv, store.Item{PK: tenantPK(tenant), SK: sk, Ver: 2}, newer, store.Cond{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	st, err := s.entryStates(t.Context(), tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st["gmail-key@1"].State != "connected" || st["fourth-key@1"].State != "needs_reconnect" || len(st) != 2 {
-		t.Fatalf("after the backfill: %+v", st)
-	}
-	live, err := kv.KV.Query(t.Context(), tenantPK(tenant), "LIVE#")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(live) != 2 {
-		t.Fatalf("live rows: %d, want 2 (a finished grant gets none)", len(live))
-	}
-	before := kv.puts
-	if err := s.ensureLive(t.Context(), tenant); err != nil {
-		t.Fatal(err)
-	}
-	if kv.puts != before {
-		t.Fatalf("a second pass wrote %d items", kv.puts-before)
-	}
-}
-
-// A live row can outlive its grant: a refresh saved after a revoke, a write
-// that failed halfway, the backfill racing a save. Each leaves a live row that
-// says connected while the grant itself is finished, gone, or newer. None may
-// read as held or as connected, and the stale row is gone or mended after.
-func TestAStaleLiveRowIsNeverRead(t *testing.T) {
-	kv := &countingKV{KV: &store.Memory{}}
-	s := &Server{KV: kv}
-	grant := func(id, status string) *Grant {
-		return &Grant{ID: id, Tenant: tenant, Status: status, SignedIn: true,
-			Request: Request{CatalogEntry: "gmail-key@1", Tenant: tenant,
-				Connector: &ConnectorRequest{Provider: "composio", Toolkit: "gmail"}},
-			Connector: &ConnectorState{Account: "acct_1"}}
-	}
-	liveRow := func(g *Grant, ver int64) {
-		if err := putDoc(t.Context(), kv, store.Item{PK: tenantPK(tenant), SK: skLive(g.ID), Ver: ver}, g, store.Cond{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rowKept := func(id string) bool {
-		_, ok, err := kv.Get(t.Context(), tenantPK(tenant), skLive(id))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ok
-	}
-	reads := func() (string, *Grant) {
-		st, err := s.entryStates(t.Context(), tenant)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", nil, "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return st["gmail-key@1"].State, h
-	}
-
-	// 1. The grant was disconnected, and a stale connected copy came back.
-	g := grant("grt_revoked", StatusConnected)
-	if err := s.saveGrant(t.Context(), g); err != nil {
-		t.Fatal(err)
-	}
-	g.Status = StatusDisconnected
-	if err := s.saveGrant(t.Context(), g); err != nil {
-		t.Fatal(err)
-	}
-	stale := grant("grt_revoked", StatusConnected)
-	liveRow(stale, 1)
-	if st, h := reads(); st != "" || h != nil {
-		t.Fatalf("a revoked grant's stale row was read: %q %v", st, h)
-	}
-	if rowKept("grt_revoked") {
-		t.Fatal("the stale row was left")
-	}
-
-	// 2. The grant's own record is gone.
-	liveRow(grant("grt_gone", StatusConnected), 3)
-	if st, h := reads(); st != "" || h != nil {
-		t.Fatalf("a row with no grant was read: %q %v", st, h)
-	}
-	if rowKept("grt_gone") {
-		t.Fatal("the orphan row was left")
-	}
-
-	// 3. The row is older than a grant that still counts: it reads as the
-	// grant says, and the row is mended.
-	cur := grant("grt_cur", StatusConnected)
-	if err := s.saveGrant(t.Context(), cur); err != nil {
-		t.Fatal(err)
-	}
-	old := grant("grt_cur", StatusNeedsReconnect)
-	liveRow(old, 0)
-	if st, h := reads(); st != "connected" || h == nil || h.ID != "grt_cur" {
-		t.Fatalf("an older row must read as its grant: %q %v", st, h)
-	}
-	row, _, _ := kv.Get(t.Context(), tenantPK(tenant), skLive("grt_cur"))
-	var mended Grant
-	if err := json.Unmarshal(row.Doc, &mended); err != nil || mended.Status != StatusConnected {
-		t.Fatalf("the row wasn't mended: %v %q", err, mended.Status)
-	}
-}
-
 // countingLive also counts what the live index returns.
 type countingLive struct{ *countingKV }
 
@@ -366,7 +235,7 @@ func (c countingLive) QueryLive(ctx context.Context, live string) ([]store.Item,
 func TestTheLiveIndexListsLiveGrantsOnly(t *testing.T) {
 	read := func(finished int) (int, []string) {
 		kv := &countingKV{KV: &store.Memory{}}
-		s := &Server{KV: countingLive{kv}, LiveIndex: true}
+		s := &Server{KV: countingLive{kv}}
 		// Two live grants from before the index: records without its key.
 		for _, id := range []string{"grt_a", "grt_b"} {
 			g := &Grant{ID: id, Tenant: tenant, Status: StatusConnected, SignedIn: true,
@@ -407,7 +276,7 @@ func TestTheLiveIndexListsLiveGrantsOnly(t *testing.T) {
 // in it with its own save, and no LIVE# row is needed for either.
 func TestTheLiveIndexFollowsEachSave(t *testing.T) {
 	kv := &store.Memory{}
-	s := &Server{KV: kv, LiveIndex: true}
+	s := &Server{KV: kv}
 	if _, err := s.liveGrants(t.Context(), tenant); err != nil { // the account is keyed (nothing to key)
 		t.Fatal(err)
 	}
@@ -442,7 +311,7 @@ func TestTheLiveIndexFollowsEachSave(t *testing.T) {
 // key is written under the version read.
 func TestKeyingOldRecordsNeverOverwritesANewerSave(t *testing.T) {
 	kv := &store.Memory{}
-	s := &Server{KV: kv, LiveIndex: true}
+	s := &Server{KV: kv}
 	g := &Grant{ID: "grt_old", Tenant: tenant, Status: StatusConnected, SignedIn: true,
 		Request: Request{CatalogEntry: "gmail-key@1", Tenant: tenant}}
 	if err := putDoc(t.Context(), kv, store.Item{PK: tenantPK(tenant), SK: skGrant(g.ID), Ver: 1}, g, store.Cond{}); err != nil {
@@ -495,7 +364,7 @@ func TestAHeldSignInIsCheckedOnItsOwnRecordNotTheIndex(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			kv := &store.Memory{}
-			s := &Server{KV: kv, LiveIndex: true}
+			s := &Server{KV: kv}
 			g := &Grant{ID: "grt_live", Tenant: tenant, Status: StatusConnected, SignedIn: true,
 				Request: Request{CatalogEntry: "gmail-key@1", Tenant: tenant,
 					Connector: &ConnectorRequest{Provider: "composio", Toolkit: "gmail"}},

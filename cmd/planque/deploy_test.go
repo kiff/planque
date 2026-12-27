@@ -399,6 +399,7 @@ func TestDeploymentKeepsPointInTimeRecovery(t *testing.T) {
 	// unavailable is how often a new table refuses recovery before it takes
 	// it (ContinuousBackupsUnavailableException): a few times, then never.
 	indexes := "1" // the live index is there, unless a case says otherwise
+	building := 0  // how often it's still being built before it says ACTIVE
 	runAs := func(exists bool, unavailable int, fake, protected string) (string, error) {
 		found := "1"
 		if exists {
@@ -407,13 +408,18 @@ func TestDeploymentKeepsPointInTimeRecovery(t *testing.T) {
 		dir := t.TempDir()
 		log := dir + "/calls"
 		script := `set -euo pipefail
-TABLE=demo PITR_RETRY_SECONDS=0 FAKE=` + fake + `
+TABLE=demo PITR_RETRY_SECONDS=0 INDEX_RETRY_SECONDS=0 FAKE=` + fake + `
 refusals=` + strconv.Itoa(unavailable) + `
 aws() {
  echo "$*" >>` + log + `
  case "$1 $2" in
  "dynamodb describe-table")
   if [[ "$*" == *DeletionProtectionEnabled* ]]; then echo ` + protected + `; return 0; fi
+  if [[ "$*" == *IndexStatus* ]]; then
+   n=$(cat ` + dir + `/building 2>/dev/null || echo 0)
+   if (( n < ` + strconv.Itoa(building) + ` )); then echo $((n+1)) >` + dir + `/building; echo CREATING; else echo ACTIVE; fi
+   return 0
+  fi
   if [[ "$*" == *GlobalSecondaryIndexes* ]]; then echo ` + indexes + `; return 0; fi
   return ` + found + `;;
  "dynamodb create-table"|"dynamodb wait"|"dynamodb update-time-to-live"|"dynamodb update-table") return 0;;
@@ -477,6 +483,26 @@ aws() {
 		}
 	}
 	indexes = "1"
+	// planque reads by that index alone: a deploy waits until it's built, goes no further when it never is, and never
+	// asks it of the fake vendor's table.
+	for _, c := range []struct {
+		building, asked int
+		fake            string
+		goes            bool
+	}{{0, 1, "", true}, {3, 4, "", true}, {1000, 120, "", false}, {1000, 0, "vendor", true}} {
+		building = c.building
+		calls, err := runAs(true, 0, c.fake, "True")
+		if n := strings.Count(calls, "IndexStatus"); n != c.asked {
+			t.Fatalf("an index built after %d looks (fake=%q) was asked for %d times, want %d", c.building, c.fake, n, c.asked)
+		}
+		if (err == nil) != c.goes || strings.Contains(calls, "update-continuous-backups") != c.goes {
+			t.Fatalf("an index built after %d looks (fake=%q): the deploy went on=%v, want %v: %v", c.building, c.fake, !c.goes, c.goes, err)
+		}
+		if !c.goes && !strings.Contains(err.Error(), "isn't active yet (CREATING): nothing was deployed") {
+			t.Fatalf("an index that's never built isn't named: %v", err)
+		}
+	}
+	building = 0
 	// A new table that refuses recovery for a moment still gets it, and the run goes on.
 	calls, err := run(false, 2)
 	if err != nil {
