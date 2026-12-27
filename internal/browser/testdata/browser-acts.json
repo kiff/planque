@@ -1159,6 +1159,57 @@
       ]
     },
     {
+      "name": "an editable box takes several lines as a textarea does, in Swedish: a form with the search role, one inside the search element and one whose only field is a search field aren't searches with one inside them, and one with a box that nobody can edit still is",
+      "html": "<form action=\"/a\" role=\"search\"><input name=\"q\" aria-label=\"Sök\"><div contenteditable aria-label=\"Meddelande\"></div><button>Ett</button></form><search><form action=\"/b\"><input name=\"q\" aria-label=\"Sök 2\"><p><span contenteditable=\"plaintext-only\" role=\"textbox\" aria-label=\"Meddelande 2\"></span></p><button>Två</button></form></search><form action=\"/c\"><input type=\"search\" name=\"q\" aria-label=\"Sök 3\"><div contenteditable=\"TRUE\" aria-label=\"Meddelande 3\"></div><button>Tre</button></form><form action=\"/d\" role=\"search\"><input name=\"q\" aria-label=\"Sök 4\"><div contenteditable=\"FALSE\">Skriv ett ord</div><button>Fyra</button></form>",
+      "marks": [
+        {
+          "control": "Ett",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/a",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Två",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/b",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Tre",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/c",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            }
+          }
+        },
+        {
+          "control": "Fyra",
+          "form": {
+            "method": "get",
+            "action": "https://shop.example/d",
+            "enctype": "application/x-www-form-urlencoded",
+            "fields": {
+              "q": 1
+            },
+            "search": true
+          }
+        }
+      ]
+    },
+    {
       "name": "a page that can't scroll (its body's overflow hidden, which passes to the page), in Portuguese: a field placed past its right edge or its bottom leaves its form its host alone, and fields in view keep the whole mark, one of them below the body's own 20 pixels, which don't clip it",
       "html": "<style>body{overflow:hidden;height:20px;margin:0}</style><form action=\"/longe\"><input aria-label=\"Longe\" style=\"position:absolute;left:5000px;top:10px\"><button>Procurar longe</button></form><form action=\"/fundo\"><input aria-label=\"Fundo\" style=\"position:absolute;top:5000px;left:10px\"><button>Procurar no fundo</button></form><form action=\"/aqui\"><input aria-label=\"Aqui\"><button>Procurar aqui</button></form><form action=\"/perto\"><input aria-label=\"Perto\" style=\"position:absolute;top:100px;left:10px\"><button>Procurar perto</button></form>",
       "marks": [

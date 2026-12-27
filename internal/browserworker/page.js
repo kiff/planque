@@ -336,11 +336,12 @@
   // Whether the page itself says that form is a search (the owner's Chrome's
   // searchForm, case for case): it, or a box around it, is a search landmark
   // (role=search, or the search element), or each of its fields that a person
-  // types in is of type search. Never with a field of several lines, which
-  // takes a message. No word on the page is read.
+  // types in is of type search. Never with a field of several lines or an
+  // editable box in it, which take a message. No word on the page is read.
   const FORM_UNTYPED = [...FORM_UNHELD, 'checkbox', 'radio', 'range', 'color'];
+  const FORM_EDITABLE = '[contenteditable]:not([contenteditable="false" i])';
   const searchForm = (fields, form) => {
-    if (fields.some(x => x.tagName === 'TEXTAREA')) return false;
+    if (fields.some(x => x.tagName === 'TEXTAREA') || Element.prototype.querySelector.call(form, FORM_EDITABLE)) return false;
     if (Element.prototype.closest.call(form, 'search:not([role]), [role=search i]')) return true;
     const typed = fields.filter(x => x.tagName === 'INPUT' && !FORM_UNTYPED.includes(x.type));
     return typed.length > 0 && typed.every(x => x.type === 'search');

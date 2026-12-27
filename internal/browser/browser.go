@@ -134,7 +134,8 @@ type FormMark struct {
 	Fields  map[string]int `json:"fields,omitempty"`
 	// Search says that the page itself makes this form a search, by its
 	// structure and no word on it (page.js searchForm): a search landmark, or
-	// no field to type in but of type search, and none of several lines. Only
+	// no field to type in but of type search, and none of several lines, nor an
+	// editable box. Only
 	// a mark with its fields says it.
 	Search bool `json:"search,omitempty"`
 	// Host is where the form goes, for one that says that alone: HostOnly.

@@ -406,7 +406,7 @@ Never a value, and the act's own steps never change it. It also has
 `search: true` where the page itself marks its form as a search: the form, or a
 box around it, has the search role or is the `search` element, or each of its
 fields that a person types in is of type `search`. A form with a field of
-several lines never has it. No word on the page is read for it. A step may
+several lines, or with an editable box in it, never has it. No word on the page is read for it. A step may
 leave it out, and is then decided on as any form's; it can't say it where the
 read doesn't. Where a call names a search and its person wasn't asked, each fill
 before it goes in that form's own field of one line: into any other field, a
