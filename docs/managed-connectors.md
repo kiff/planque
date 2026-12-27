@@ -366,6 +366,11 @@ The account-authenticated catalog endpoints include upstream discovery:
    A mail tool fixed to any other address is refused (`recipient_not_said`),
    with the question to ask, and an agent that sends no `person_wrote` is
    answered as before.
+   An address that the person called their own goes in `theirs`, one of those
+   in `person_wrote`. It's kept with the sign-in once the person whose sign-in
+   it is approves a mail tool fixed to it, and every connection on that sign-in
+   then has it as its `mailbox`. A fresh sign-in, which may be another
+   account's, keeps none, and `DELETE …/grants/{id}/receives-at` forgets it.
    Who a mail tool reaches is said each time. Where the person gave an address
    (`gave_address`, true or false, never which one), a tool that sends mail is
    fixed to somebody, or `open_to` has the agent's reason under the tool's

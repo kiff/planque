@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,8 +77,17 @@ func TestAnAddressGivenOnceIsKnownAtTheNextTaf(t *testing.T) {
 	if st, out = setMail(e, next, mailAsk(map[string]string{"to": `"` + theirMail + `"`}, "subject", "body"), []string{}); st != 200 {
 		t.Fatalf("fixed to the known address: %d %v", st, out)
 	}
+	g, _ = e.s.loadGrant(ctx, tenant, next)
+	if only := onlyOf(t, e, next, g.Request.Tools[0].Name); !slices.Equal(only, []string{theirMail}) {
+		t.Errorf("what they approve next says that it reaches %q", only)
+	}
 
 	// Forgotten: on each connection on the sign-in, and what they approved stays.
+	for _, key := range []string{"k_taf", "k_connector", "k_other"} { // the taf itself, a key that's nobody's, another account's
+		if st, _ = e.do("DELETE", path+next+"/receives-at", nil, nil, key); st != 403 || receivesAt(t, e, next) != theirMail {
+			t.Errorf("%s had it forgotten: %d", key, st)
+		}
+	}
 	if st, _ = e.do("DELETE", path+next+"/receives-at", nil, nil, "k_setup"); st != 204 {
 		t.Fatalf("forgotten: %d", st)
 	}
