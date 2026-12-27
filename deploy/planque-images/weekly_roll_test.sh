@@ -11,7 +11,7 @@ printf '#!/bin/sh\nexit 0\n' > "$d/bin/sleep"
 cat > "$d/bin/aws" <<'AWS'
 #!/usr/bin/env python3
 """ECS and ECR as the two rolls meet them. State in $FAKE/state.json; FAKE_FAIL names what goes wrong."""
-import json, os, sys
+import json, os, sys, time
 args, path, broken = sys.argv[1:], os.path.join(os.environ["FAKE"], "state.json"), os.environ.get("FAKE_FAIL", "")
 st = json.load(open(path))
 def opt(name): return args[args.index(name) + 1] if name in args else ""
@@ -25,6 +25,12 @@ def paying(look=False):
     """Whether a payment is under way: for two looks when it ends, always when it doesn't."""
     if look: st["looks"] += 1
     return {"paying": st["looks"] <= 2, "paying on": True}.get(os.environ.get("FAKE_PAYING", ""), False)
+def pays(state):
+    """The pay tasks ECS lists: the one of FAKE_PAYING, one that ended long ago, and one begun as the old proxy stops."""
+    now = time.time()
+    old = [{"taskArn": "arn:x/pay-old", "createdAt": now - 1800, "s": "STOPPED"}]
+    late = [{"taskArn": "arn:x/pay-late", "createdAt": now, "s": "RUNNING"}] if os.environ.get("FAKE_PAYING") == "late" and st["stopped"] else []
+    return [t for t in old + late if t["s"] == state]
 def end(service, gone):
     if service == "payproxy" and gone and paying(): st["cut"] = True
     st["tasks"][service] = [t for t in st["tasks"][service] if t not in gone]
@@ -52,6 +58,7 @@ elif cmd == "ecs update-task-protection":
     for t in st["tasks"]["payproxy"]: t["kept"] = t["id"] in args
     out("1" if broken == "protection" else "0")
 elif cmd == "ecs stop-task":
+    st["stopped"] = True
     end("payproxy", [t for t in st["tasks"]["payproxy"] if t["id"] == opt("--task")]); out("STOPPED")
 elif cmd == "ecs describe-services":
     n = opt("--services"); arn = st["services"][n]
@@ -60,7 +67,11 @@ elif cmd == "ecs describe-services":
         {"status": "PRIMARY", "taskDefinition": arn, "desiredCount": 1, "runningCount": min(1, len(st["tasks"][n]) - len(others)),
          "rolloutState": "FAILED" if broken == "rollout" and not arn.endswith((":24", ":68")) else "COMPLETED"}] +
         [{"status": "ACTIVE", "taskDefinition": t["arn"], "desiredCount": 0, "runningCount": 1} for t in others]}]})
-elif cmd == "ecs list-tasks" and opt("--family"): out("1" if paying(look=True) else "0")
+elif cmd == "ecs list-tasks" and opt("--family") and opt("--query").startswith("length"): out("1" if paying(look=True) else "0")
+elif cmd == "ecs list-tasks" and opt("--family"):
+    if broken == "begun": sys.exit(254)
+    out(" ".join(t["taskArn"] for t in pays(opt("--desired-status"))) or "None")
+elif cmd == "ecs describe-tasks" and "arn:x/pay-old" in args: out({"tasks": [t for t in pays("STOPPED") + pays("RUNNING") if t["taskArn"] in args]})
 elif cmd == "ecs list-tasks": out(" ".join(t["id"] for t in st["tasks"][opt("--service-name")]) or "None")
 elif cmd == "ecs run-task": st["checked"] = opt("--task-definition"); out("arn:aws:ecs:eu-west-1:123456789012:task/planque-pay/check")
 elif cmd == "ecs describe-tasks":
@@ -101,7 +112,7 @@ def td(family, repo, name, role, digest):
 json.dump({"defs": {"planque-pay": {"22": td("planque-pay", "planque-pay-task", "pay", "planque-pay-task", sys.argv[2])},
                     "planque-pay-proxy": {"24": td("planque-pay-proxy", "planque-pay-proxy", "payproxy", "planque-pay-proxy", sys.argv[3])},
                     "planque-browser": {"68": td("planque-browser", "planque-browser", "worker", None, sys.argv[2])}},
-           "last": {"planque-pay": 22, "planque-pay-proxy": 24, "planque-browser": 68}, "live": [], "checked": "", "n": 0, "looks": 0, "cut": False,
+           "last": {"planque-pay": 22, "planque-pay-proxy": 24, "planque-browser": 68}, "live": [], "checked": "", "n": 0, "looks": 0, "cut": False, "stopped": False,
            "tasks": {"payproxy": [{"id": "payproxy-0", "arn": "arn:aws:ecs:eu-west-1:123456789012:task-definition/planque-pay-proxy:24"}],
                      "worker": [{"id": "worker-0", "arn": "arn:aws:ecs:eu-west-1:123456789012:task-definition/planque-browser:68"}]},
            "services": {"payproxy": "arn:aws:ecs:eu-west-1:123456789012:task-definition/planque-pay-proxy:24",
@@ -130,11 +141,17 @@ want() {
 	# GitHub hides the id from the line that names it to GitHub (add-mask) on; no other line may hold it.
 	if grep -v '^::add-mask::' "$d/out" | grep -q 123456789012; then echo "FAIL $1: the account id is in what it printed"; fail=1; fi
 }
+export GITHUB_ACTIONS=true # as it runs there: its warnings, and the mask
 want "both run the new images" "" passes "task=d proxy=e worker=a"
 want "the pay network doesn't hold with them: both back" check refused "task=a proxy=b worker=a"
 FAKE_PAYING=paying want "a payment under way ends first, and nothing cuts it" "" passes "task=d proxy=e worker=a"
 FAKE_PAYING=paying want "nothing cuts it when both go back either" check refused "task=a proxy=b worker=a"
 FAKE_PAYING="paying on" want "payments on end: none is cut, and the pay task stays" "" refused "task=a proxy=b worker=a"
+FAKE_PAYING=late want "a payment begun as the old proxy stops: the roll goes on" "" passes "task=d proxy=e worker=a"
+if [[ "$(grep -c '^::warning::a payment began while the pay proxy was swapped: pay-late at ' "$d/out")" != 1 ]] || grep -q pay-old "$d/out"; then
+	echo "FAIL the payment begun during the swap isn't named, or an older one is"; sed 's/^/     /' "$d/out"; fail=1
+else echo "ok   and it's named, by its id and its time, and no older one"; fi
+want "which payments began can't be read: said, and both back" begun refused "task=a proxy=b worker=a"
 want "the running proxy can't be kept: nothing replaced" protection refused "task=a proxy=b worker=a"
 want "the check can't be started: both back" "ecs run-task" refused "task=a proxy=b worker=a"
 want "the proxy doesn't come up: both back" rollout refused "task=a proxy=b worker=a"

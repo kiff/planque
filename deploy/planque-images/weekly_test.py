@@ -181,6 +181,14 @@ class Pay(unittest.TestCase):
             with self.subTest(why), self.assertRaisesRegex(Refused, why):
                 weekly.checked(d, NEW_ARN, DIGEST)
 
+    def test_the_payments_begun_since(self):
+        task = lambda name, at: {"taskArn": "arn:aws:ecs:eu-west-1:1:task/planque-pay/" + name, **({} if at is None else {"createdAt": at})}
+        d = {"tasks": [task("late", 1_765_000_060), task("then", "2025-12-06T05:46:40+00:00"), task("before", 1_764_999_999), task("unsaid", None)],
+             "failures": [{"arn": "arn:aws:ecs:eu-west-1:1:task/planque-pay/lost", "reason": "MISSING"}]}
+        self.assertEqual(weekly.begun(d, 1_765_000_000), ["unsaid at a time ECS doesn't say", "then at 05:46:40Z", "late at 05:47:40Z",
+                                                          "lost, which ECS couldn't describe"])
+        self.assertEqual(weekly.begun({"tasks": [task("before", 1)]}, 2), [])
+
     def test_the_commit_of_the_live_image(self):
         tags = lambda *t: {"imageDetails": [{"imageTags": list(t)}]}
         one, other = "1" * 40 + "-202652-b7", "2" * 40 + "-202652-b8"

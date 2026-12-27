@@ -234,8 +234,9 @@ holds() { # digest arn network: the pay task's network check, run once on that r
 
 # A payment goes out through one proxy from its start to its end, and that proxy closes the moment ECS stops it. So a swap
 # never leaves the stopping to ECS: guarded protects the running proxies from the deployment, the new one comes up beside
-# them, and they're stopped once no payment runs. A pay task started in the second between that look and the stop takes longer
-# to boot than they take to end and to leave the proxy's name, so it finds the new one.
+# them, and they're stopped once no payment runs. A payment can still begin in the second between that look and the stop.
+# It should find the new proxy, since it boots for longer than the old ones take to end; that's no hold, so begun reads which
+# ones there were, and the run names each.
 guarded() { # the pay proxies that run now, protected for an hour; refused if one of them isn't
   local old failed
   old=$(aws ecs list-tasks --cluster "$PAY" --service-name payproxy --desired-status RUNNING --query taskArns --output text) || return 1
@@ -246,8 +247,20 @@ guarded() { # the pay proxies that run now, protected for an hour; refused if on
   echo "$old"
 }
 
+begun() { # since (epoch seconds): the pay tasks begun since then, running or ended, one line each: its id and when
+  local ids="" more state
+  for state in RUNNING STOPPED; do # ECS lists an ended task for an hour
+    more=$(aws ecs list-tasks --cluster "$PAY" --family "$PAY" --desired-status "$state" --query taskArns --output text) || return 1
+    [ "$more" = None ] || ids="$ids $more"
+  done
+  [ -n "${ids// /}" ] || return 0
+  # shellcheck disable=SC2086 # the task ARNs, one word each
+  aws ecs describe-tasks --cluster "$PAY" --tasks $ids --output json > "$TMP/begun" || return 1
+  py begun "$TMP/begun" "$1"
+}
+
 swap() { # digest arn the guarded proxies: the pay proxy onto that revision
-  local digest=$1 arn=$2 old=$3 i state="" t paying=""
+  local digest=$1 arn=$2 old=$3 i state="" t paying="" looked during
   onto "$arn" || return 1
   for i in $(seq 1 40); do # 10 minutes
     aws ecs describe-services --cluster "$PAY" --services payproxy --output json > "$TMP/service" || return 1
@@ -257,6 +270,7 @@ swap() { # digest arn the guarded proxies: the pay proxy onto that revision
   done
   [ "$state" = up ] || { log "the pay proxy didn't come up in 10 minutes"; return 1; }
   for i in $(seq 1 40); do # 10 minutes: a pay task ends within 5
+    looked=$(date +%s)
     paying=$(aws ecs list-tasks --cluster "$PAY" --family "$PAY" --desired-status RUNNING --query 'length(taskArns)' --output text) || return 1
     [ "$paying" = 0 ] && break
     log "a payment is under way: the proxy it goes out through stays"
@@ -266,6 +280,15 @@ swap() { # digest arn the guarded proxies: the pay proxy onto that revision
   for t in $old; do
     aws ecs stop-task --cluster "$PAY" --task "$t" --reason "replaced, with no payment under way" --query task.desiredStatus --output text >/dev/null || return 1
   done
+  # Nothing is done to one that's found: it goes on, or it has ended. It isn't tried again by anybody before the shop's order
+  # and planque's record of its charge are read.
+  during=$(begun "$looked") || { log "WHICH PAYMENTS BEGAN DURING THE SWAP COULDN'T BE READ: read them by hand before any is tried again"; return 1; }
+  if [ -n "$during" ]; then
+    while read -r t; do
+      log "A PAYMENT BEGAN DURING THE SWAP: $t. Read the shop's order and its charge record before it's tried again or reported"
+      if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning::a payment began while the pay proxy was swapped: $t. Read the shop's order and its charge record first" >&2; fi
+    done <<<"$during"
+  fi
   settled "$digest" "$arn"
 }
 

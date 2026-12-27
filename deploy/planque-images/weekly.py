@@ -13,6 +13,7 @@ answered. [part] is worker (the default), pay-task or pay-proxy (PARTS).
                                                              image, "wait" while none runs
   weekly.py checked <describe-tasks.json> <taskdef> <digest>  "ok" when the pay task's network check ended well on that
                                                              revision and image, or exits
+  weekly.py begun <describe-tasks.json> <epoch seconds>       the tasks created at or after then: each one's id and its time
   weekly.py commit <describe-images.json>                    the commit an image was built from, by its build's tag, or exits
   weekly.py image <describe-tasks.json>                      the one image digest the running tasks run, or exits
   weekly.py age <describe-images.json> <now, epoch seconds>  the image's age in days; exits 1 at 8 days or more
@@ -187,6 +188,19 @@ def checked(d, arn, digest):
     return "ok"
 
 
+def begun(d, since):
+    """The pay tasks created since then, oldest first: "<id> at <UTC time>". One whose time isn't said counts as begun, and so
+    does one that ECS couldn't describe: neither may be passed over as if it weren't there."""
+    out = []
+    for t in d.get("tasks") or []:
+        at = t.get("createdAt")
+        if at is None or epoch(at) >= since:
+            when = "a time ECS doesn't say" if at is None else datetime.fromtimestamp(epoch(at), timezone.utc).strftime("%H:%M:%SZ")
+            out.append((0 if at is None else epoch(at), "%s at %s" % (str(t.get("taskArn", "")).rsplit("/", 1)[-1], when)))
+    lost = [f for f in d.get("failures") or []]
+    return [line for _, line in sorted(out)] + ["%s, which ECS couldn't describe" % str(f.get("arn", "")).rsplit("/", 1)[-1] for f in lost]
+
+
 def commit(d):
     """The commit the image was built from: the build tags it <commit>-<year and week>-b<number> (aws.sh, buildspec)."""
     details = d.get("imageDetails") or []
@@ -204,8 +218,8 @@ def image(d):
     return digests.pop()
 
 
-def pushed(value):
-    """The CLI's imagePushedAt: an ISO time, or seconds since the epoch."""
+def epoch(value):
+    """A time as the CLI gives it: an ISO time, or seconds since the epoch."""
     if isinstance(value, (int, float)):
         return float(value)
     return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(timezone.utc).timestamp()
@@ -215,7 +229,7 @@ def age(d, now):
     details = d.get("imageDetails") or []
     if len(details) != 1 or "imagePushedAt" not in details[0]:
         raise Refused("the live image isn't in %s" % REPOSITORY)
-    days = (now - pushed(details[0]["imagePushedAt"])) / 86400
+    days = (now - epoch(details[0]["imagePushedAt"])) / 86400
     return days
 
 
@@ -261,6 +275,8 @@ def main(argv):
             print(tasks(load(args[0]), args[1], args[2], *args[3:4]))
         elif cmd == "checked":
             print(checked(load(args[0]), args[1], args[2]))
+        elif cmd == "begun":
+            print("\n".join(begun(load(args[0]), float(args[1]))))
         elif cmd == "commit":
             print(commit(load(args[0])))
         elif cmd == "image":
