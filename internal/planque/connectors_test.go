@@ -39,6 +39,8 @@ const whoTool = `{"slug":"DESK_DEMO_GET_ME","toolkit":{"slug":"desk_demo"},"vers
 type connectorFixture struct {
 	listed, named int  // pages of the app's tools read, and requests for some by their slugs
 	endless       bool // its list goes on for ever
+	// mails lists OUTLOOK_SEND_EMAIL, a mail tool the contract knows field by field, with a field beside them that it doesn't.
+	mails bool
 	// taggedWrite lists DESK_DEMO_UPDATE_TICKET, a write the provider tags read-only.
 	taggedWrite                   bool
 	mu                            sync.Mutex
@@ -327,6 +329,9 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		if f.who {
 			items += "," + whoTool
+		}
+		if f.mails {
+			items += `,{"slug":"OUTLOOK_SEND_EMAIL","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Send an email","input_parameters":{"type":"object","properties":{"to":{"type":"string"},"cc_emails":{"type":"array","items":{"type":"string"}},"bcc_emails":{"type":"array","items":{"type":"string"}},"reply_to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"}}}}`
 		}
 		if f.taggedWrite {
 			items += `,{"slug":"DESK_DEMO_UPDATE_TICKET","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Update a ticket","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{"ticket":{"type":"string"}},"additionalProperties":false}}`
