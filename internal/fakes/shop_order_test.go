@@ -86,6 +86,9 @@ func TestAnOrderGoesWhereItsVisitorTyped(t *testing.T) {
 	if _, _, page := ask(other, nil); strings.Contains(page, "quai") || strings.Contains(page, "Address line 2") || !strings.Contains(page, "1.25 EUR") {
 		t.Errorf("another visitor's review: %s", page)
 	}
+	if _, _, receipt := ask(review+"/done", nil); !strings.Contains(receipt, "quai") {
+		t.Errorf("the first visitor's order after the second one's: %s", receipt)
+	}
 	if strings.Contains(logs.String(), "quai") || strings.Contains(logs.String(), "Strasbourg") {
 		t.Errorf("an address is in the shop's log: %s", logs.String())
 	}
