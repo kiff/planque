@@ -1,0 +1,1 @@
+- **A chat that was sent an app's guide isn't asked to send its mark back.** planque keeps which chat it sent a guide to, and its answer still told that chat to copy a mark into its request, where one put in the wrong place refused the whole request. In a chat the answer names no mark now. Whoever asks outside a chat sends `api.guide` as before. ([docs/api.md](../docs/api.md))

@@ -164,10 +164,13 @@ func inChat(v *restVendor, chat string) map[string]any {
 func TestAChatIsAnsweredWithAGuideOnce(t *testing.T) {
 	e, v := withStripesGuide(t)
 	wrong := deposit(func(m map[string]any) { delete(m, "amount_unit") })
-	if st, out := e.askAPIGrant(v, wrong, inChat(v, "ses_one")); st != 400 || out["field"] != "api.guide" || !strings.Contains(out["error"].(string), "needs an amount_unit") {
-		t.Fatalf("the first: %d %.300v", st, out)
-	}
 	st, out := e.askAPIGrant(v, wrong, inChat(v, "ses_one"))
+	if said, _ := out["error"].(string); st != 400 || out["field"] != "api.guide" || !strings.Contains(said, "needs an amount_unit") {
+		t.Fatalf("the first: %d %.300v", st, out)
+	} else if out["want"] != nil || !strings.Contains(said, "and ask again.") {
+		t.Fatalf("the chat is asked for a mark: %v %.300s", out["want"], said)
+	}
+	st, out = e.askAPIGrant(v, wrong, inChat(v, "ses_one"))
 	if said, _ := out["error"].(string); st != 400 || strings.Contains(said, "has a guide") || !strings.Contains(said, "needs an amount_unit") {
 		t.Fatalf("the second, still wrong: %d %.300v", st, out)
 	}
@@ -179,16 +182,19 @@ func TestAChatIsAnsweredWithAGuideOnce(t *testing.T) {
 // Another chat hasn't read it, the same day or not, and neither has one whose guide has changed, or was sent a day ago.
 func TestAGuideSentToOneChatIsSentToTheNext(t *testing.T) {
 	e, v := withStripesGuide(t)
-	refused := func(what, chat string) string {
+	refused := func(what, chat string) {
 		t.Helper()
 		st, out := e.askAPIGrant(v, deposit(nil), inChat(v, chat))
 		if st != 400 || out["field"] != "api.guide" {
 			t.Fatalf("%s: %d %.300v", what, st, out)
 		}
-		mark, _ := out["want"].(string)
-		return mark
 	}
-	mark := refused("the first chat", "ses_one")
+	at, ok := guideAt(v.URL + "/v1")
+	if !ok {
+		t.Fatal("no guide there")
+	}
+	mark := at.Mark
+	refused("the first chat", "ses_one")
 	refused("another chat", "ses_two")
 	sent := func(asker, chat, mark string) {
 		t.Helper()
@@ -215,6 +221,8 @@ func TestAGuideReadWithTheOperationsCounts(t *testing.T) {
 	ask := map[string]any{"api": apiWith(v, "")["api"], "operations": []string{"PostPaymentIntents"}, "session": "ses_one"}
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/api/operations", ask, nil, "k_setup"); st != 200 || out["guide"] == nil {
 		t.Fatalf("%d %.300v", st, out)
+	} else if g, _ := out["guide"].(map[string]any); g["mark"] != nil || strings.Contains(g["note"].(string), "api.guide") {
+		t.Fatalf("the chat is asked for a mark: %v %v", g["mark"], g["note"])
 	}
 	if st, out := e.askAPIGrant(v, deposit(nil), inChat(v, "ses_one")); st != 201 {
 		t.Fatalf("%d %.300v", st, out)
