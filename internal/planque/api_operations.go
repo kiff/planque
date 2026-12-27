@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,10 +79,11 @@ func (s *Server) countAPIRead(ctx context.Context, tenant string) error {
 // the key and the taf's Card come in one approval. It reads the description
 // document only, as anyone could: no key, no call to the vendor's API, none of
 // the account's data. Same parser, limits and refusals as a request; it keeps
-// nothing: no grant, no key, no snapshot.
+// no grant, no key and no snapshot, only that the chat was sent the app's guide.
 func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -100,11 +102,18 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 		// fields here instead of asking the owner for the vendor's own
 		// describing tool (b-tc-protect-the-job (1)(b)).
 		Operations *[]string `json:"operations"`
+		// Session is the chat that asks, as a grant's request says it: the
+		// guide it's answered with isn't sent there again.
+		Session string `json:"session"`
 	}
 	// Strict, as every request planque takes: a field it doesn't read is
 	// refused, naming it, never dropped without a word.
 	if err := decodeStrict(body, &req); err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if !askedInOK(req.Session) {
+		writeErr(w, http.StatusBadRequest, askedInWant)
 		return
 	}
 	if len(req.Q) > 200 {
@@ -178,6 +187,10 @@ func (s *Server) apiOperations(w http.ResponseWriter, r *http.Request) {
 	answer := map[string]any{"title": label(snap.Title), "servers": snap.Servers, "accounts": snap.Accounts, "total": len(all)}
 	if g, ok := guideAt(base); ok {
 		answer["guide"] = g
+		if err := s.guideWasSent(r.Context(), tenant, cmp.Or(me.AgentID, askedByAccountKey), req.Session, g.Mark); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	if req.Operations != nil {
 		// Exactly the named, in the order named, each with its arguments'

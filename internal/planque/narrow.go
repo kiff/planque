@@ -1403,8 +1403,8 @@ func scaleWords(tool, code string, exp int) string {
 	return fmt.Sprintf("%s's amount_scale for %s is %d, its minor unit: 800 at scale %d is %s", tool, code, exp, exp, MajorAmount(big.NewInt(800), code, exp))
 }
 
-// fixedUnitsNotCurrency is the first of the tools' fixedUnitNotCurrency
-// refusals, checked after KIFF's own unit check (unitInvalid) and the missing
+// fixedUnitsNotCurrency are the tools' fixedUnitNotCurrency
+// refusals, all in one, checked after KIFF's own unit check (unitInvalid) and the missing
 // unit_lookup, so each of those keeps its words for what it covers.
 //
 // fixedUnitNotCurrency is the refusal of a money tool whose unit is fixed
@@ -1418,12 +1418,11 @@ func scaleWords(tool, code string, exp int) string {
 // 100 times), and planque can't tell a tool that counts points from one that
 // moves money: every fixed unit is a currency's code.
 func fixedUnitsNotCurrency(tools []ToolRequest) *toolRefusal {
+	var refused faults
 	for _, t := range tools {
-		if r := fixedUnitNotCurrency(t); r != nil {
-			return r
-		}
+		refused.add(fixedUnitNotCurrency(t))
 	}
-	return nil
+	return refused.refusal()
 }
 
 func fixedUnitNotCurrency(t ToolRequest) *toolRefusal {

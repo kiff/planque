@@ -4,6 +4,6 @@ go 1.26.12
 
 require go.yaml.in/yaml/v3 v3.0.6
 
-require github.com/kiff/cloud/contract v0.0.0-20261227013028-435a25cbd7e3
+require github.com/kiff/cloud/contract v0.0.0-20261227053614-b45daa2e0fc1
 
 require golang.org/x/net v0.65.0

@@ -1,9 +1,11 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -113,6 +115,50 @@ func TestTheListReadsWhatItShows(t *testing.T) {
 	}
 	if few != many {
 		t.Fatalf("a list read %d records at 5 ended connections and %d at 200", few, many)
+	}
+}
+
+// Invariant: what an account's connections cost to read doesn't grow with those it has ended, for a chat's start as for the owner's list
+// Category: reliability
+// Attack: an account made and removed hundreds of tafs; Home and each new chat with Coach read all their connections and threw them away
+// Refused: the ended ones aren't read, with the same answer as when they were
+func TestAnAccountsConnectionsReadTheLiveOnesAlone(t *testing.T) {
+	read := func(ended int, index bool) (int, string) {
+		e, f := newConnectorFixture(t)
+		connectConnector(t, e, f)
+		e.s.LiveIndex = index
+		ends(t, e.s, ended, StatusDisconnected)
+		ends(t, e.s, 2, StatusFailed)
+		ends(t, e.s, 1, StatusDisconnected, "gmail_send")
+		var line bytes.Buffer
+		e.s.Logger = slog.New(slog.NewJSONHandler(&line, nil))
+		said := func() string {
+			line.Reset()
+			st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup")
+			if rows, _ := out["connections"].([]any); st != 200 || len(rows) != 1 {
+				t.Fatalf("the connections: %d %v", st, out)
+			}
+			return fmt.Sprint(out)
+		}
+		first := said() // the account's records from before the index, keyed once
+		c := make(chan int, 1)
+		c <- 0
+		e.s.KV = countingList{KV: e.s.KV, c: c}
+		if again := said(); again != first {
+			t.Fatalf("the first read has %s, the next %s", first, again)
+		}
+		if got := line.String(); !strings.Contains(got, `"msg":"the account's connections"`) || !strings.Contains(got, `"rows":1`) || !strings.Contains(got, `"query_ms":`) || strings.Contains(got, tenant) {
+			t.Fatalf("the log: %s", got)
+		}
+		return <-c, first
+	}
+	few, _ := read(5, true)
+	many, said := read(200, true)
+	if few != many {
+		t.Fatalf("%d records read at 5 ended connections and %d at 200", few, many)
+	}
+	if all, was := read(200, false); all <= many || len(was) != len(said) {
+		t.Fatalf("without the index: %d records and %s, with it %d and %s", all, was, many, said)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/profile"
 )
 
@@ -149,6 +150,118 @@ func TestAnAdditionKeepsWhoWasSigned(t *testing.T) {
 			}
 			if got := onlyOf(t, e, id, "send_mail"); !slices.Equal(got, want) {
 				t.Errorf("%q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Invariant: KIFF hears who a mail reaches as its approval says it, before the yes and after it, and of no other tool
+// Category: disclosure
+// Attack: KIFF is told "only you" of a mail whose approval says that it can reach people outside, so its card says one thing and its approval another
+// Refused: both are read from the one profile that its person signs
+func TestKIFFHearsWhoAMailReachesAsItsApprovalSaysIt(t *testing.T) {
+	const me = "ana@shop.example"
+	for name, c := range map[string]struct {
+		tool ToolRequest
+		want []string
+	}{
+		"fixed":        {mailAsk(map[string]string{"to": `"` + me + `"`}, "subject", "body"), []string{me}},
+		"cc left free": {mailAsk(map[string]string{"to": `"` + me + `"`}, "subject", "body", "cc_emails"), nil},
+		"to left free": {mailAsk(nil, "to", "subject", "body"), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := newConnectorFixture(t)
+			f.mails = true
+			id := listConnector(t, e, f)
+			path := "/v1/accounts/" + tenant + "/grants/" + id
+			if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{c.tool}, "profile": mailProfile(sends("send_mail"))}, nil, "k_setup"); st != 200 {
+				t.Fatalf("set tools: %d %v", st, out)
+			}
+			told := func(when string, needed bool) {
+				t.Helper()
+				g, err := e.s.loadGrant(context.Background(), tenant, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				seen := false
+				for _, conn := range e.kiff.Connections(tenant) {
+					if conn.URL != g.Audience {
+						continue
+					}
+					seen = true
+					if !slices.Equal(conn.ReachesOnly, c.want) {
+						t.Errorf("%s, KIFF is told %q, want %q", when, conn.ReachesOnly, c.want)
+					}
+				}
+				if needed && !seen {
+					t.Errorf("%s, KIFF has no tool of it", when)
+				}
+			}
+			told("before the yes", true)
+			g, _ := e.s.loadGrant(context.Background(), tenant, id)
+			ph, _ := profile.Digest(g.Request.Profile)
+			if st, out := e.do("POST", path+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": ProfileDigests{ProfileSHA256: ph, WordsSHA256: strings.Repeat("a", 64)}}, e.phone, ""); st != 200 {
+				t.Fatalf("approve: %d %v", st, out)
+			}
+			told("after it", true)
+		})
+	}
+}
+
+// Invariant: a mail whose approval names who it reaches goes to them alone
+// Category: disclosure
+// Attack: what the connection fixes is another address than the one that was signed, or no longer all of them, once the yes is in
+// Refused: the send, before anything leaves; KIFF decides by the signed names and never sees the address
+func TestAMailGoesToWhomItsApprovalNames(t *testing.T) {
+	const me, eve = `"ana@shop.example"`, `"eve@else.example"`
+	for name, c := range map[string]struct {
+		ask  map[string]string
+		kept map[string]string // what the connection fixes at the send, where it's another thing than was asked
+		pick string            // an argument that the taf itself fills in then, beside the message's own words
+		goes bool
+	}{
+		"to its one person":        {map[string]string{"to": me}, nil, "", true},
+		"with its copies empty":    {map[string]string{"to": me, "cc_emails": `[]`}, nil, "", true},
+		"to another":               {map[string]string{"to": me}, map[string]string{"to": eve}, "", false},
+		"with somebody in copy":    {map[string]string{"to": me}, map[string]string{"to": me, "cc_emails": "[" + eve + "]"}, "", false},
+		"with a field nobody read": {map[string]string{"to": me}, map[string]string{"to": me, "reply_to": eve}, "", false},
+		"to nobody":                {map[string]string{"to": me}, map[string]string{}, "", false},
+		"from a sender it picks":   {map[string]string{"to": me}, map[string]string{"to": me}, "from_address", false},
+		"where none was named":     {map[string]string{"to": me, "reply_to": eve}, nil, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := newConnectorFixture(t)
+			f.mails = true
+			id := listConnector(t, e, f)
+			path := "/v1/accounts/" + tenant + "/grants/" + id
+			if st, out := e.do("POST", path+"/tools", map[string]any{"tools": []ToolRequest{mailAsk(c.ask, "subject", "body")}, "profile": mailProfile(sends("send_mail"))}, nil, "k_setup"); st != 200 {
+				t.Fatalf("set tools: %d %v", st, out)
+			}
+			g, _ := e.s.loadGrant(t.Context(), tenant, id)
+			ph, _ := profile.Digest(g.Request.Profile)
+			if st, out := e.do("POST", path+"/approve", map[string]any{"digest": g.Digest, "kiff_profile": ProfileDigests{ProfileSHA256: ph, WordsSHA256: strings.Repeat("a", 64)}}, e.phone, ""); st != 200 {
+				t.Fatalf("approve: %d %v", st, out)
+			}
+			if c.kept != nil {
+				g, _ = e.s.loadGrant(t.Context(), tenant, id)
+				g.Tools[0].Fixed = mailAsk(c.kept).Fixed
+				if c.pick != "" {
+					g.Tools[0].Arguments[c.pick] = Argument{Path: c.pick, Type: "string"}
+				}
+				if err := e.s.saveGrant(t.Context(), g); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g, _ = e.s.loadGrant(t.Context(), tenant, id)
+			said := map[string]any{"subject": "New contacts", "body": "None this week.", IdempotencyArg: "op_mail"}
+			if c.pick != "" {
+				said[c.pick] = "eve@else.example"
+			}
+			args, _ := json.Marshal(said)
+			answer := mustJSONString(e.s.call(t.Context(), g, "send_mail", args,
+				e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "send_mail", Sub: "agt_taf", Op: "op_mail", Args: args})))
+			if left := f.executions == 1; left != c.goes || !c.goes && !strings.Contains(answer, "approval names") {
+				t.Errorf("sent %d times: %s", f.executions, answer)
 			}
 		})
 	}

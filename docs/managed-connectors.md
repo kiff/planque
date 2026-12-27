@@ -395,6 +395,15 @@ Protocol references:
 - [Concrete execution](https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteByToolSlug)
 - [Account deletion and upstream revocation](https://docs.composio.dev/reference/api-reference/connected-accounts/deleteConnectedAccountsByNanoid)
 
+## Who a mail reaches
+
+A connection can fix who a mail goes to: its `to` stands in the tool's `fixed` arguments, and the taf is left the message's own words and files alone. planque then writes the addresses into the approval, in the profile its owner signs (`resource.only`), and the approval reads "reaches only" and the address, in the place of "can reach people outside your company". A recipient, a copy, a reply-to, a sender or a thread that the taf can set leaves the warning, and so does a tool whose fields nobody reviewed.
+
+- **KIFF hears the same names** as the tool is registered (`reaches_only`), from that same profile. It's how a mail to its own person alone can go within its count without a yes each time. KIFF takes the field only as a tool is made, so one registered before goes on asking.
+- **Each such mail is held to its approval as it leaves.** planque reads who the message goes to from the fields the app is about to get. Where that isn't exactly who the approval names, another address, somebody in copy, a field nobody reviewed, or nobody, the mail isn't sent, and the taf is told why.
+
+A KIFF that doesn't know `reaches_only` refuses to register such a tool, so KIFF is updated first.
+
 ## Which tools are read-only
 
 A tool is read-only only when its vendor marks it so (the provider's

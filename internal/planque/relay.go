@@ -469,6 +469,9 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		return s.finish(ctx, claim, op, OpNotSent, refusal(code, "Refused by planque: "+why+". Nothing was sent."))
 	}
 	vendorArgs = held
+	if why := notWhoWasSigned(op.Profile, tool, vendorArgs); why != "" {
+		return s.finish(ctx, claim, op, OpNotSent, refusal(CodeArgumentsRefused, "Refused by planque: "+why+". Nothing was sent."))
+	}
 	// What it set, against what KIFF signed, both ways: logged, and for an
 	// account that enforces pins (PLANQUE_ENFORCE_PINS), any difference
 	// refuses the call before anything is sent.

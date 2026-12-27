@@ -1,13 +1,17 @@
 package planque
 
 import (
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/kiff/planque/deploy/guides"
+	"github.com/kiff/planque/internal/store"
 )
 
 // guideSlug is the app a catalog entry connects, as its guide is named: a
@@ -25,11 +29,18 @@ func guideSlug(entry string) string {
 // catalogGuide answers an app's adapted guide, for an agent of the
 // account, before any connection: GET /v1/accounts/{tenant}/catalog/{entry}/guide.
 // Coach reads it before it offers or connects the app. It names no owner's
-// data: it's the same for every account.
+// data: it's the same for every account. With session, the chat it's read
+// for, that chat isn't sent it again when it asks to connect the app.
 func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, err := s.agentKey(r, tenant); err != nil {
+	me, err := s.agentKey(r, tenant)
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	chat := r.URL.Query().Get("session")
+	if !askedInOK(chat) {
+		writeErr(w, http.StatusBadRequest, askedInWant)
 		return
 	}
 	entry := r.PathValue("entry")
@@ -37,6 +48,10 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 	text, checked, ok := guides.Adapted(slug)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "no guide for this app yet: read its catalog for its tools, what they return and the access each needs")
+		return
+	}
+	if err := s.guideWasSent(r.Context(), tenant, cmp.Or(me.AgentID, askedByAccountKey), chat, guideMark(text)); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"entry": entry, "app": slug, "checked": checked, "guide": text})
@@ -47,7 +62,9 @@ func (s *Server) catalogGuide(w http.ResponseWriter, r *http.Request) {
 // a connection up, and one that didn't left out what a payment needs: the
 // person signed, and the first payment was refused. So the guide comes with
 // the answers to setting the app up: with its operations when they're asked
-// for (apiOperations), and, to a request made without it, as the refusal.
+// for (apiOperations), on a page of its own (catalogGuide), and as the refusal to the first request of a chat that
+// hasn't had it. planque keeps which chat it sent it to: whoever asks is never
+// made to prove what planque knows.
 
 // appGuide is an app's adapted guide as an agent setting up a connection to
 // its API is sent it. Mark names this text: a request that carries it was made
@@ -95,24 +112,56 @@ func guideAt(base string) (appGuide, bool) {
 	if slug == "" || !ok {
 		return appGuide{}, false
 	}
-	sum := sha256.Sum256([]byte(text))
-	mark := hex.EncodeToString(sum[:4])
+	mark := guideMark(text)
 	return appGuide{App: slug, Mark: mark, Checked: checked, Text: text,
 		Note: "What this app can't do without, as data: set the tools by it, and send api.guide \"" + mark + "\" with the request."}, true
 }
 
-// guideUnread answers a request to connect the API at base that doesn't carry
-// its guide's mark: with the guide, and with what else is wrong with the
-// request, so both are put right at once. It comes before the owner is asked
-// anything. nil when the mark is the guide's, or the app has none.
-func guideUnread(base, mark string, fault *toolRefusal) *toolRefusal {
+// guideMark names a guide's text.
+func guideMark(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:4])
+}
+
+// guideUnread answers a request to connect the API at base from a chat that wasn't sent its guide: with the guide, and with
+// what else is wrong with the request, so both are put right at once. It comes before the owner is asked anything. nil when
+// the request carries the guide's mark, when that chat was sent this guide already, or when the app has none.
+func (s *Server) guideUnread(ctx context.Context, tenant, asker, chat, base, mark string, fault *toolRefusal) (*toolRefusal, error) {
 	g, ok := guideAt(base)
 	if !ok || mark == g.Mark {
-		return nil
+		return nil, nil
+	}
+	if sent, err := s.guideSent(ctx, tenant, asker, chat, g.Mark); err != nil || sent {
+		return nil, err
+	}
+	if err := s.guideWasSent(ctx, tenant, asker, chat, g.Mark); err != nil {
+		return nil, err
 	}
 	msg := "nothing is asked for yet: this app has a guide, and it says what the app can't do without. Read it here, set each tool by it, and ask again with api.guide \"" + g.Mark + "\"."
 	if fault != nil {
 		msg += " Also put right: " + fault.Msg + "."
 	}
-	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: g.Mark, Msg: msg + "\n\n" + g.Text}
+	return &toolRefusal{Code: CodeCoachRequest, Field: "api.guide", Want: g.Mark, Msg: msg + "\n\n" + g.Text}, nil
+}
+
+// guideKept is how long a chat that was sent a guide counts as having it.
+const guideKept = 24 * time.Hour
+
+// skGuide is where it's kept that a chat of asker's was sent the guide of this mark. Another chat hasn't read it, so it
+// has a line of its own.
+func skGuide(asker, chat, mark string) string { return "GUIDE#" + mark + "#" + asker + "#" + chat }
+
+// guideSent says whether that chat was sent the guide of this mark: never so of a request from no chat.
+func (s *Server) guideSent(ctx context.Context, tenant, asker, chat, mark string) (bool, error) {
+	it, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGuide(asker, chat, mark))
+	return ok && s.now().Unix() < it.TTL, err
+}
+
+// guideWasSent keeps, for a day, that the chat was sent the guide: which guide and which chat, and nothing of the request. A
+// request from no chat says nothing of who read it, so nothing is kept.
+func (s *Server) guideWasSent(ctx context.Context, tenant, asker, chat, mark string) error {
+	if chat == "" {
+		return nil
+	}
+	return s.KV.Put(ctx, store.Item{PK: tenantPK(tenant), SK: skGuide(asker, chat, mark), Doc: []byte("{}"), TTL: s.now().Add(guideKept).Unix()}, store.Cond{})
 }
