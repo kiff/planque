@@ -26,11 +26,11 @@
 # red.
 #
 # payroll does the same for the pay task (deploy/pay/aws.sh makes the rest: its network, roles, secret and settings). The proxy
-# rolls first and is read back as the worker is. Then the pay task's family gets a new revision with only its image changed.
-# planque starts the family's newest revision for each payment, so it's live once registered: its network check is run on it at
-# once (the task's own PAY_CHECK=network, out through the new proxy). When any of it fails, the new revision is taken away, so
-# the one before is the newest again, and the proxy goes back to the revision it ran. A payment made in that minute is made by
-# the new one.
+# goes first, with no payment cut (guarded, swap). Then the pay task's new image is registered under a family of its own,
+# planque-pay-check, which nothing starts by itself, and the task's own network check (PAY_CHECK=network) runs on it, out
+# through the new proxy. Only when that holds is it registered as planque-pay, whose newest revision planque starts for each
+# payment. So no payment is ever made by an image that wasn't checked, also when a run is cancelled halfway. When any of it
+# fails, the proxy goes back to the revision it ran, the same way.
 #
 # The roles, for GitHub's OIDC (the `sub` copied from the deploy role's trust, as aws.sh does, or PLANQUE_IMAGES_OIDC_SUB):
 # - planque-worker-check, for main's CI (sub ...:ref:refs/heads/main): reads only. The image builds (CodeBuild's
@@ -42,9 +42,9 @@
 #   no layer upload, and tags are immutable, so it can't add an image or move a tag). The environment's own rules hold
 #   who may approve a run and that only main deploys to it; the role trusts that environment's token alone.
 # - planque-pay-roll, for the same environment, so that one approval is for both: the reads, plus a new revision of the
-#   two pay task definitions and taking one away, the proxy service's update, one run of the pay task (its check) in the
-#   pay cluster, passing the pay parts' three roles to ECS tasks and nothing else, and a live tag as above. It can't read
-#   the pay task's key: only the task's own role can.
+#   pay parts' own task definitions, the proxy service's update, protecting and stopping a task of the pay cluster, one
+#   run of the check's own family there, passing the pay parts' three roles to ECS tasks and nothing else, and a live tag
+#   as above. It can't read the pay task's key: only the task's own role can.
 #
 # Never prints account ids or ARNs: a revision is named by its number.
 set -euo pipefail
@@ -165,16 +165,19 @@ readback() { # sha digest arn
   return 1
 }
 
-# register <arn> <image>: a new revision of that task definition, only its image changed; its ARN. Registering is the last
+# register <arn> <image> [family]: a new revision of that task definition, only its image changed; its ARN. With a family, the
+# same under that name, where nothing starts it by itself. Registering is the last
 # thing it does: when it fails, there is no new revision. Each step says so itself, since it's also called in an if.
 register() {
   aws ecs describe-task-definition --task-definition "$1" --output json > "$TMP/taskdef" || return 1
-  py taskdef "$TMP/taskdef" "$2" "$PART" > "$TMP/new.json" || return 1
-  PLANQUE_IMAGES_REGION=$REGION bash "$HERE/aws.sh" live "$2" || return 1
+  py taskdef "$TMP/taskdef" "$2" "$PART" ${3:+"$3"} > "$TMP/new.json" || return 1
   aws ecs register-task-definition --cli-input-json "file://$TMP/new.json" --query taskDefinition.taskDefinitionArn --output text > "$TMP/new" || return 1
-  log "$PART: revision $(sed 's/.*://' "$TMP/new") registered, with the image ${2##*/} and nothing else changed"
+  log "$PART: revision $(sed 's/.*://' "$TMP/new") of ${3:-its family} registered, with the image ${2##*/} and nothing else changed"
   cat "$TMP/new"
 }
+
+# next <arn> <image>: the same for an image that goes live now: tagged first, so that its repository keeps it.
+next() { PLANQUE_IMAGES_REGION=$REGION bash "$HERE/aws.sh" live "$2" && register "$1" "$2"; }
 
 onto() { # arn: the part's service onto that revision
   aws ecs update-service --cluster "$P_CLUSTER" --service "$P_SERVICE" --task-definition "$1" --query service.status --output text >/dev/null
@@ -187,7 +190,7 @@ roll() { # sha digest
   acct=$(account)
   img=$acct.dkr.ecr.$REGION.amazonaws.com/$REPO@$digest
   old=$(current) || die "no worker service to update"
-  new=$(register "$old" "$img") || exit 1
+  new=$(next "$old" "$img") || exit 1
   onto "$new"
   log "the worker rolls from revision ${old##*:} to ${new##*:}"
   if ! readback "$sha" "$digest" "$new"; then
@@ -229,32 +232,67 @@ holds() { # digest arn network: the pay task's network check, run once on that r
   py checked "$TMP/check" "$2" "$1" >/dev/null
 }
 
+# A payment goes out through one proxy from its start to its end, and that proxy closes the moment ECS stops it. So a swap
+# never leaves the stopping to ECS: guarded protects the running proxies from the deployment, the new one comes up beside
+# them, and they're stopped once no payment runs. A pay task started in the second between that look and the stop takes longer
+# to boot than they take to end and to leave the proxy's name, so it finds the new one.
+guarded() { # the pay proxies that run now, protected for an hour; refused if one of them isn't
+  local old failed
+  old=$(aws ecs list-tasks --cluster "$PAY" --service-name payproxy --desired-status RUNNING --query taskArns --output text) || return 1
+  [ -n "$old" ] && [ "$old" != None ] || return 0
+  # shellcheck disable=SC2086 # the task ARNs, one word each
+  failed=$(aws ecs update-task-protection --cluster "$PAY" --tasks $old --protection-enabled --expires-in-minutes 60 --query 'length(failures)' --output text) || return 1
+  [ "$failed" = 0 ] || return 1
+  echo "$old"
+}
+
+swap() { # digest arn the guarded proxies: the pay proxy onto that revision
+  local digest=$1 arn=$2 old=$3 i state="" t paying=""
+  onto "$arn" || return 1
+  for i in $(seq 1 40); do # 10 minutes
+    aws ecs describe-services --cluster "$PAY" --services payproxy --output json > "$TMP/service" || return 1
+    state=$(py up "$TMP/service" "$arn" pay-proxy) || return 1
+    [ "$state" = up ] && break
+    sleep 15
+  done
+  [ "$state" = up ] || { log "the pay proxy didn't come up in 10 minutes"; return 1; }
+  for i in $(seq 1 40); do # 10 minutes: a pay task ends within 5
+    paying=$(aws ecs list-tasks --cluster "$PAY" --family "$PAY" --desired-status RUNNING --query 'length(taskArns)' --output text) || return 1
+    [ "$paying" = 0 ] && break
+    log "a payment is under way: the proxy it goes out through stays"
+    sleep 15
+  done
+  [ "$paying" = 0 ] || { log "payments ran for 10 minutes on end: the proxies they may go out through stay, protected for the hour"; return 1; }
+  for t in $old; do
+    aws ecs stop-task --cluster "$PAY" --task "$t" --reason "replaced, with no payment under way" --query task.desiredStatus --output text >/dev/null || return 1
+  done
+  settled "$digest" "$arn"
+}
+
 payroll() { # sha, the pay task's digest, the pay proxy's
-  local sha=${1:-} task=${2:-} proxy=${3:-} host net old_proxy new_proxy new_task=""
+  local sha=${1:-} task=${2:-} proxy=${3:-} host net old_proxy new_proxy old candidate digest
   [[ $sha =~ ^[0-9a-f]{40}$ && $task =~ ^sha256:[0-9a-f]{64}$ && $proxy =~ ^sha256:[0-9a-f]{64}$ ]] ||
     die "usage: payroll <40-hex sha> <the task's sha256:digest> <the proxy's sha256:digest>"
   host=$(account).dkr.ecr.$REGION.amazonaws.com
   net=$(paynetwork) || exit 1
   part pay-proxy
   old_proxy=$(current) || die "no pay proxy to update"
-  new_proxy=$(register "$old_proxy" "$host/$P_REPO@$proxy") || exit 1
-  onto "$new_proxy"
-  if settled "$proxy" "$new_proxy"; then
+  new_proxy=$(next "$old_proxy" "$host/$P_REPO@$proxy") || exit 1
+  old=$(guarded) || die "the running pay proxy can't be kept for a payment under way: nothing was replaced"
+  # In ifs, so that a failure still puts the proxy back.
+  if swap "$proxy" "$new_proxy" "$old"; then
     part pay-task
-    # In an if, so that a failure here still puts the proxy back.
-    if new_task=$(register "$PAY" "$host/$P_REPO@$task") && holds "$task" "$new_task" "$net"; then
+    if candidate=$(register "$PAY" "$host/$P_REPO@$task" "$PAY-check") && holds "$task" "$candidate" "$net" &&
+      next "$PAY" "$host/$P_REPO@$task" >/dev/null; then
       log "the pay task and its proxy run ${sha:0:12}, and the pay network holds"
       return
     fi
   fi
-  if [ -n "$new_task" ]; then
-    aws ecs deregister-task-definition --task-definition "$new_task" --query taskDefinition.status --output text >/dev/null ||
-      log "THE NEW PAY TASK IS STILL LIVE: revision ${new_task##*:} wasn't taken away"
-  fi
   part pay-proxy
-  onto "$old_proxy"
-  aws ecs wait services-stable --cluster "$P_CLUSTER" --services "$P_SERVICE" || log "the pay proxy isn't stable yet: look at the service"
-  die "the pay task didn't come up on ${sha:0:12}: it and its proxy (revision ${old_proxy##*:}) are back as they were"
+  digest=$(aws ecs describe-task-definition --task-definition "$old_proxy" --query 'taskDefinition.containerDefinitions[0].image' --output text | sed 's/.*@//') || digest=""
+  old=$(guarded) || die "the pay task is as it was, and ITS PROXY STAYS ON THE NEW REVISION ${new_proxy##*:}: it can't be put back without cutting a payment"
+  swap "$digest" "$old_proxy" "$old" || die "the pay task is as it was, and ITS PROXY ISN'T BACK on revision ${old_proxy##*:}: look at the service"
+  die "the pay task didn't come up on ${sha:0:12}: it and its proxy (revision ${old_proxy##*:}) are as they were"
 }
 
 readback_now() { # sha digest
@@ -340,15 +378,18 @@ roles() {
     die "no GitHub OIDC provider yet: run deploy/planque-images/aws.sh up first"
   role "$CHECK_ROLE" "$(trust "$a" "$sub")" read-only "{\"Version\": \"2012-10-17\", \"Statement\": [$(reads "$a")]}"
   role "$ROLL_ROLE" "$(trust "$a" "$env_sub")" roll-the-worker "{\"Version\": \"2012-10-17\", \"Statement\": [$(reads "$a"),
-{\"Effect\": \"Allow\", \"Action\": \"ecs:RegisterTaskDefinition\", \"Resource\": \"*\"},
+{\"Effect\": \"Allow\", \"Action\": \"ecs:RegisterTaskDefinition\", \"Resource\": \"arn:aws:ecs:$r:$a:task-definition/$CLUSTER:*\"},
 {\"Effect\": \"Allow\", \"Action\": \"ecs:UpdateService\", \"Resource\": \"arn:aws:ecs:$r:$a:service/$CLUSTER/$SERVICE\"},
 {\"Effect\": \"Allow\", \"Action\": \"iam:PassRole\", \"Resource\": \"arn:aws:iam::$a:role/$EXEC_ROLE\",
  \"Condition\": {\"StringEquals\": {\"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"}}},
 {\"Effect\": \"Allow\", \"Action\": [\"ecr:BatchGetImage\", \"ecr:PutImage\"], \"Resource\": \"arn:aws:ecr:$r:$a:repository/$REPO\"}]}"
   role "$PAY_ROLL_ROLE" "$(trust "$a" "$env_sub")" roll-the-pay-task "{\"Version\": \"2012-10-17\", \"Statement\": [$(reads "$a"),
-{\"Effect\": \"Allow\", \"Action\": [\"ecs:RegisterTaskDefinition\", \"ecs:DeregisterTaskDefinition\", \"ec2:DescribeSubnets\", \"ec2:DescribeSecurityGroups\"], \"Resource\": \"*\"},
+{\"Effect\": \"Allow\", \"Action\": \"ecs:RegisterTaskDefinition\",
+ \"Resource\": [\"arn:aws:ecs:$r:$a:task-definition/$PAY:*\", \"arn:aws:ecs:$r:$a:task-definition/$PAY-check:*\", \"arn:aws:ecs:$r:$a:task-definition/$PAY-proxy:*\"]},
+{\"Effect\": \"Allow\", \"Action\": [\"ec2:DescribeSubnets\", \"ec2:DescribeSecurityGroups\"], \"Resource\": \"*\"},
 {\"Effect\": \"Allow\", \"Action\": \"ecs:UpdateService\", \"Resource\": \"arn:aws:ecs:$r:$a:service/$PAY/payproxy\"},
-{\"Effect\": \"Allow\", \"Action\": \"ecs:RunTask\", \"Resource\": \"arn:aws:ecs:$r:$a:task-definition/$PAY:*\",
+{\"Effect\": \"Allow\", \"Action\": [\"ecs:UpdateTaskProtection\", \"ecs:StopTask\"], \"Resource\": \"arn:aws:ecs:$r:$a:task/$PAY/*\"},
+{\"Effect\": \"Allow\", \"Action\": \"ecs:RunTask\", \"Resource\": \"arn:aws:ecs:$r:$a:task-definition/$PAY-check:*\",
  \"Condition\": {\"ArnEquals\": {\"ecs:cluster\": \"arn:aws:ecs:$r:$a:cluster/$PAY\"}}},
 {\"Effect\": \"Allow\", \"Action\": \"iam:PassRole\",
  \"Resource\": [\"arn:aws:iam::$a:role/$PAY-exec\", \"arn:aws:iam::$a:role/$PAY-task\", \"arn:aws:iam::$a:role/$PAY-proxy\"],

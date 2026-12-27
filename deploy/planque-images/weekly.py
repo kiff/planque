@@ -3,8 +3,10 @@ answered. [part] is worker (the default), pay-task or pay-proxy (PARTS).
 
   weekly.py build <batch-get-builds.json>                    "running", "succeeded", or exits with how it ended
   weekly.py scan <describe-image-scan-findings.json>         "wait", or "clean" with no critical finding, or exits
-  weekly.py taskdef <describe-task-definition.json> <image> [part]  the part's task definition with only its image changed,
-                                                             as JSON for register-task-definition, or exits
+  weekly.py taskdef <describe-task-definition.json> <image> [part] [family]  the part's task definition with only its image changed,
+                                                             as JSON for register-task-definition, or exits;
+                                                             a family names it otherwise, for a check
+  weekly.py up <describe-services.json> <taskdef> [part]     "wait", or "up" once that revision runs, beside others or not
   weekly.py service <describe-services.json> [part]          the part's service's task definition, or exits
   weekly.py rolled <describe-services.json> <taskdef> [part]  "wait", or "done" once the service runs that alone
   weekly.py tasks <describe-tasks.json> <taskdef> <digest> [part]  "ok" once every running task is that one, on that
@@ -84,7 +86,7 @@ def repository_of(image):
     return name.split("@", 1)[0].split(":", 1)[0]
 
 
-def taskdef(d, image, part="worker"):
+def taskdef(d, image, part="worker", family=None):
     p = PARTS[part]
     td = d.get("taskDefinition") or {}
     if td.get("family") != p["family"]:
@@ -108,6 +110,8 @@ def taskdef(d, image, part="worker"):
         raise Refused("the %s runs an image from elsewhere than this account's %s" % (p["what"], p["repository"]))
     out = {k: td[k] for k in REGISTER_KEYS if td.get(k) not in (None, [], {})}
     out["containerDefinitions"] = [dict(containers[0], image=image)]
+    if family:
+        out["family"] = family
     return out
 
 
@@ -119,17 +123,25 @@ def service(d, part="worker"):
     return s[0]
 
 
-def rolled(d, arn, part="worker"):
-    s = service(d, part)
-    deployments = s.get("deployments") or []
-    primary = [x for x in deployments if x.get("status") == "PRIMARY"]
+def primary_of(s, arn):
+    """The service's primary deployment, which has to be that revision, and not failed."""
+    primary = [x for x in s.get("deployments") or [] if x.get("status") == "PRIMARY"]
     if len(primary) != 1 or primary[0].get("taskDefinition") != arn:
         raise Refused("the service's primary deployment isn't the new task definition: someone else rolled it")
     if primary[0].get("rolloutState") == "FAILED":
         raise Refused("the rollout failed: %s" % primary[0].get("rolloutStateReason", "no reason given"))
-    if len(deployments) == 1 and primary[0].get("runningCount") == s.get("desiredCount") == primary[0].get("desiredCount"):
-        return "done"
-    return "wait"
+    return primary[0]
+
+
+def up(d, arn, part="worker"):
+    s = service(d, part)
+    primary = primary_of(s, arn)
+    return "up" if primary.get("runningCount") == s.get("desiredCount") == primary.get("desiredCount") else "wait"
+
+
+def rolled(d, arn, part="worker"):
+    alone = len(service(d, part).get("deployments") or []) == 1
+    return "done" if up(d, arn, part) == "up" and alone else "wait"
 
 
 def running(d):
@@ -238,9 +250,11 @@ def main(argv):
         elif cmd == "scan":
             print(scan(load(args[0])))
         elif cmd == "taskdef":
-            print(json.dumps(taskdef(load(args[0]), args[1], *args[2:3])))
+            print(json.dumps(taskdef(load(args[0]), args[1], *args[2:4])))
         elif cmd == "service":
             print(service(load(args[0]), *args[1:2]).get("taskDefinition", ""))
+        elif cmd == "up":
+            print(up(load(args[0]), args[1], *args[2:3]))
         elif cmd == "rolled":
             print(rolled(load(args[0]), args[1], *args[2:3]))
         elif cmd == "tasks":

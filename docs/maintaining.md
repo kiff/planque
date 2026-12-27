@@ -70,8 +70,9 @@ red only for one that nothing holds for anybody:
   then, or when one fails, it's a warning with its deploy.
 - **The pay task and its proxy** go to the same gate in the same run, once the repository variable `PLANQUE_PAY_GATE`
   is `on` and the role `planque-pay-roll` exists (`weekly.sh roles`, its ARN in the secret `AWS_PAY_ROLL_ROLE`): one
-  approval is for both. The proxy rolls first, then the task, and the pay network is checked on the new image; if any of
-  it fails, both go back. Until then they're deployed by hand (`deploy/pay/aws.sh`), and keep the run red until they are.
+  approval is for both. The proxy goes first: the new one comes up beside the old, which stops once no payment runs. The
+  new task checks the pay network under a family of its own, and is registered for payments only when that holds. If any
+  of it fails, the proxy goes back. Until then they're deployed by hand (`deploy/pay/aws.sh`), and keep the run red until they are.
 - **planque's configuration** is deployed by hand, and keeps the run red until it is.
 
 **Rollback in a second, behind a live alias** (`PLANQUE_ALIAS`, e.g. `live`). With it,

@@ -148,6 +148,9 @@ class Pay(unittest.TestCase):
                 want = dict(d["taskDefinition"]["containerDefinitions"][0], image=img)
                 self.assertEqual(out["containerDefinitions"], [want])
                 self.assertEqual(out["taskRoleArn"], d["taskDefinition"]["taskRoleArn"])
+        # For its check, the same under a name that nothing starts by itself.
+        check = weekly.taskdef(self.pay(), self.TASK, "pay-task", "planque-pay-check")
+        self.assertEqual(dict(check, family="planque-pay"), weekly.taskdef(self.pay(), self.TASK, "pay-task"))
 
     def test_refusals(self):
         cases = {
