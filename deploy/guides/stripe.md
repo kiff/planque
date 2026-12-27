@@ -92,11 +92,11 @@ On a sign-in, each tool below, all in one request, its `fixed_arguments` pinning
 
 **The draft made from what they say,** each its own tool, all on the first card: `GetCustomers` by `email`
 and `PostCustomers`, for a new one; `PostInvoices` (`customer`, `days_until_due`, `collection_method` fixed to
-`send_invoice`); `PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed).
+`send_invoice`, `auto_advance` to false); `PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed).
 
 **The line with its sum, finalizing and sending ask,** on a key and on a sign-in alike.
 
-**Fix `auto_advance` to false** on the draft and on finalizing, or Stripe goes on by itself.
+**Fix `auto_advance` to false** on finalizing too, or Stripe goes on by itself.
 
 **Finalizing is for good:** say before the yes that after it, an invoice can only be voided.
 
