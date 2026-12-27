@@ -212,6 +212,39 @@ func sayWhoReached(g *Grant, raw, approved json.RawMessage, tools []ToolRequest)
 	return json.Marshal(p)
 }
 
+// reachesOnly are the addresses that raw, a grant's profile, says each message of its tool name goes to: nil where it says none.
+func reachesOnly(raw json.RawMessage, name string) []string {
+	op, ok := profileOperation(raw, name)
+	if !ok || op.Resource == nil {
+		return nil
+	}
+	return op.Resource.Only
+}
+
+// notWhoWasSigned is why a message about to leave isn't one to the people whom the approval in raw names, or "". Who it goes to is
+// read from sent, the arguments the app gets: KIFF decides by the names that were signed, and never sees what planque fills in.
+func notWhoWasSigned(raw json.RawMessage, t GrantedTool, sent json.RawMessage) string {
+	signed := reachesOnly(raw, t.Name)
+	if len(signed) == 0 {
+		return ""
+	}
+	var args map[string]json.RawMessage
+	if t.Connector != nil && json.Unmarshal(sent, &args) == nil {
+		fixed, sets := map[string]json.RawMessage{}, []string{}
+		for name, v := range args {
+			if _, ours := t.Fixed[name]; ours {
+				fixed[name] = v
+			} else {
+				sets = append(sets, name)
+			}
+		}
+		if slices.Equal(contract.MailReaches(t.Connector.Slug, fixed, sets), signed) {
+			return ""
+		}
+	}
+	return "this message wouldn't go to the people its owner's approval names, and to nobody else"
+}
+
 func bindProfileTransport(raw json.RawMessage, api *APIRequest, server, header string) error {
 	if len(raw) == 0 {
 		return nil

@@ -378,7 +378,7 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 				body = f.toolBody
 			}
 		}
-	case path == "/tools/execute/DESK_DEMO_REPLY":
+	case path == "/tools/execute/DESK_DEMO_REPLY" || f.mails && path == "/tools/execute/OUTLOOK_SEND_EMAIL":
 		if r.Method != "POST" {
 			f.t.Fatal("unexpected execute method")
 		}
