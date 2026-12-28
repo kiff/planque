@@ -69,6 +69,16 @@ type Page struct {
 	// read it from what the page loaded and answered: never from the page's
 	// own script. Empty when it didn't.
 	Refused string `json:"refused,omitempty"`
+	// Waiting says that the page still waited for something it had asked for
+	// when it was read, as the worker's own record of its requests has it: it
+	// may not be whole. planque says so beside the page, in words (Mask drops
+	// it).
+	Waiting bool `json:"waiting,omitempty"`
+	// Short says that the page's script asked its own site for something by
+	// itself, and the worker held it, since something had been done on that
+	// site before: it may lack what it asked for. Said and dropped as Waiting
+	// is.
+	Short bool `json:"short,omitempty"`
 }
 
 // Field is a form field, with a stable ref the agent names it by.
@@ -549,6 +559,11 @@ type Start struct {
 	// worker of GPCContract, and only with the account's yes, read from
 	// tafs cloud (planque's gpc.go).
 	GPC bool
+	// NoSignIn says that State holds nobody's sign-in: cookies that sites set
+	// on pages anybody may read. Left out, each site State has a cookie of
+	// counts as signed in to, so a page of its is held as one that acts as its
+	// person (browserworker/ownpost.go). Only of a worker of NoSignInContract.
+	NoSignIn bool
 	// Plain asks for a session that runs no browser (ProductDataContract):
 	// its Open reads the page by one plain GET, signed as the agent, and
 	// answers the URL it reached and its product's structured data, nothing
@@ -937,6 +952,7 @@ func Mask(p Page, maxText int) Page {
 	// What the page said of the order goes to the taf only as the hand-over's own field, with its line, never inside
 	// the page as sent.
 	out.PageSays = ""
+	out.Waiting, out.Short = false, false
 	out.Truncated = nil
 	// The product's raw read is browse_product's to type and answer, never a
 	// page's.

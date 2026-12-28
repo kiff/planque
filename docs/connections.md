@@ -267,6 +267,29 @@ site among the image hosts is dropped. It's best effort: when KIFF
 doesn't take it, the read answers all the same and shows no picture.
 The answer never carries the hosts.
 
+**A page is read once it's still.** Many pages draw their figures with a
+script, after their document has loaded. So an open, a read, a find, a view act
+and a step each wait until the page has had nothing on its way for 0.4 seconds:
+no document, script or data that it asked for. A page that never goes still is
+read after 3 seconds. Where it still waited for an answer then, the answer says
+so (`loading`): what isn't on the page may be what's still to come. A send that's
+kept for the person isn't waited for. No site has a wait of its own.
+
+**A page's own POST goes until something is done on its site.** Some pages ask
+their own site for what they show by a POST. Its script may, over the page's
+own scheme and to its own site, until the first act there in the session: a
+field filled, a click, a press of a view act, or the person's own input in the
+live view. A site is a registrable domain, so its other hosts count with it.
+Where the session begins with a sign-in that was kept, that sign-in's sites are
+held from its start, since a page there asks as the person.
+From that act on every POST there is held as any send is, on each of its pages
+until the session ends: a page may keep what was typed, or a send that was
+refused, and try it again by itself. A page that an act led to counts as acted
+on, on any site. A form's submit, a frame's or a worker's request, a beacon, and
+a POST to another site or a payment host are held from the start. Where a page's
+own request was held as it opened, the read says so in `not_asked`: the page may
+lack what it asked for.
+
 `browse_product_data` (the same switch, the hosted side only, and only when
 `tools` names it) reads the same facts without a browser: the hosted worker
 sends one https GET for the page alone, as the agent, and parses its HTML

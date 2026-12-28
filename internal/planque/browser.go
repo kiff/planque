@@ -1282,6 +1282,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			read = ""
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 		}
+		// What the state holds, and not what this call may add to it (read,
+		// below).
+		start.NoSignIn = len(stateBefore) > 0 && read == readNone && s.saysNoSignIn(ctx)
 	}
 	// An act can sign the session in (a form the taf fills and submits), and
 	// so can a sign-in link from the person's mail, opened by any hosted call
@@ -1382,7 +1385,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		} else {
 			s.dropTree(ctx, g)
 		}
-		return OpDone, browserAnswer(v)
+		return OpDone, browserAnswer(sayWaiting(v, page))
 	case browseRead:
 		if treeRead(tool.Tool, a) {
 			tp, err := s.hostedTree(ctx, sess, "read_page", browser.TreeRequest{Ref: a.Ref, From: a.From, FromPrint: a.FromPrint, MaxElements: a.MaxElements})
@@ -1397,7 +1400,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			}
 		}
 		s.keepMasked(ctx, g, page)
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text})
+		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text}, page))
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
 		if err != nil {
@@ -1469,8 +1472,8 @@ func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Sess
 func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, page browser.Page) (string, any) {
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
-			"why": "no checkout with a total and a currency could be read on this page"})
+		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
+			"why": "no checkout with a total and a currency could be read on this page"}, page))
 	}
 	currency := ""
 	if g.Request.Browser != nil {
@@ -2272,7 +2275,7 @@ func (s *Server) acted(ctx context.Context, g *Grant, p permit.Permit, sess brow
 			_ = s.saveGrant(ctx, g)
 		}
 	}
-	return browserAnswer(answer)
+	return browserAnswer(sayWaiting(answer, page))
 }
 
 // otherSite refuses a call whose page is on another origin than its url: what

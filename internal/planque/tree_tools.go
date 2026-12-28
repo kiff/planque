@@ -167,7 +167,7 @@ func sameTarget(read chromePage, target browser.Node) bool {
 // false when the address didn't change), or find's matches.
 func treeResult(site string, p chromePage) map[string]any {
 	if p.Matches != nil {
-		return map[string]any{"site": site, "read_id": p.ReadID, "matches": p.Matches}
+		return sayWaiting(map[string]any{"site": site, "read_id": p.ReadID, "matches": p.Matches}, p.Page)
 	}
 	v := map[string]any{"site": site, "read_id": p.ReadID, "url": p.URL, "title": p.Title, "tree": p.Tree}
 	if p.More {
@@ -176,6 +176,26 @@ func treeResult(site string, p chromePage) map[string]any {
 	if p.InAddress != nil {
 		v["in_address"] = *p.InAddress
 	}
+	return sayWaiting(v, p.Page)
+}
+
+// waitingWords are what an agent is told of a page that still waited for
+// something it had asked for when it was read.
+const waitingWords = "The page was still loading when it was read, so it may not be whole. Another read shows what came since."
+
+// shortWords are what an agent is told of a page whose own request to its
+// site was held.
+const shortWords = "As it opened, this page asked its site for more by itself. That wasn't sent, so what's shown may not be whole."
+
+// sayWaiting is a page's answer, which says so where the page may not be
+// whole (browser.Page.Waiting and Short).
+func sayWaiting(v map[string]any, page browser.Page) map[string]any {
+	if page.Waiting {
+		v["loading"] = waitingWords
+	}
+	if page.Short {
+		v["not_asked"] = shortWords
+	}
 	return v
 }
 
@@ -183,6 +203,8 @@ func treeResult(site string, p chromePage) map[string]any {
 func treeTail(p chromePage) map[string]any {
 	v := treeResult("", p)
 	delete(v, "site")
+	delete(v, "loading") // said once, beside both
+	delete(v, "not_asked")
 	return v
 }
 

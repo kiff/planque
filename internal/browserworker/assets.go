@@ -251,7 +251,9 @@ func (s *session) holdAssets(ctx context.Context) error {
 
 // assetPaused is the part of Fetch.requestPaused assetsOnly reads.
 type assetPaused struct {
-	RequestID    string `json:"requestId"`
+	RequestID string `json:"requestId"`
+	// NetworkID is the request as the page's network events name it.
+	NetworkID    string `json:"networkId"`
 	ResourceType string `json:"resourceType"`
 	FrameID      string `json:"frameId"`
 	Request      struct {
@@ -289,7 +291,6 @@ func (s *session) assetsOnly(m cdpMessage) {
 		s.goOn(ctx, m.SessionID, p)
 		return
 	}
-	s.fence.seen()
 	fail := func(why string) {
 		s.blocked.Add(1)
 		s.log().Info("page host refused", slog.String("host", host), slog.String("method", p.Request.Method), slog.String("type", p.ResourceType), slog.String("why", why))

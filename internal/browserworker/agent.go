@@ -113,7 +113,6 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		s.abortAtRest(sid, p.RequestID)
 		return
 	}
-	s.fence.seen()
 	// A click that says what its form sends (formhold.go): the tab's pages
 	// are held to that mark while it runs.
 	why := ""
@@ -141,12 +140,17 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		return
 	}
 	went, _ := s.form.yesWent()
+	if s.pagesOwn(p) {
+		_ = s.proceed(ctx, sid, p, turn)
+		return
+	}
 	if block, first := s.fence.check(p.Request.Method, p.Request.URL, p.Request.HasPostData, !went); block {
 		s.form.held(p, s.target)
 		if first != nil && s.hold(ctx, sid, p, first) {
 			return
 		}
 		s.blocked.Add(1)
+		s.heldBack(p)
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
 	}

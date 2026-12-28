@@ -32,6 +32,8 @@ type chrome struct {
 	events  []cdpMessage // kept for waits, bounded
 	dropped int          // events dropped from events' front: a wait's position counts them, so it holds across a drop
 	eventCh chan struct{}
+	asks    asks // what the pages have asked for (drawn.go)
+	acts    acts // where something was done (ownpost.go)
 	done    chan struct{}
 	err     error
 	// handlers run for every event, each in a goroutine of its own, so
@@ -300,6 +302,7 @@ func (c *chrome) call(ctx context.Context, session, method string, params any, o
 // keep adds an event for waits, dropping the oldest past eventsKept, and
 // wakes a wait. c.mu is held.
 func (c *chrome) keep(m cdpMessage) {
+	c.follow(m)
 	c.events = append(c.events, m)
 	if len(c.events) > eventsKept {
 		c.dropped += len(c.events) - eventsKept

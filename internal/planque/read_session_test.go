@@ -485,3 +485,44 @@ func TestThePersonsSignInsStayTheirsUnderASealThatReadNone(t *testing.T) {
 		t.Fatalf("the read after it: %q", mark)
 	}
 }
+
+// The worker is told that what a session begins with is nobody's sign-in only
+// where that's so, and only once it takes the word: a start that says nothing
+// counts as signed in.
+func TestTheWorkerIsToldWhereNobodySignedIn(t *testing.T) {
+	for name, c := range map[string]struct {
+		record   browserStateRecord
+		contract int
+		tool     string
+		want     bool
+	}{
+		"nobody signed in":                {browserStateRecord{Read: readNone}, browser.NoSignInContract, browseOpen, true},
+		"nobody yet, and a call that may": {browserStateRecord{Read: readNone}, browser.NoSignInContract, browseAct, true},
+		"the person's":                    {browserStateRecord{Read: readPerson}, browser.NoSignInContract, browseOpen, false},
+		"kept before the mark":            {browserStateRecord{}, browser.NoSignInContract, browseOpen, false},
+		"an older worker":                 {browserStateRecord{Read: readNone}, browser.NoSignInContract - 1, browseOpen, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBrowserEnv(t)
+			e.b.Contract = c.contract
+			g := e.connect()
+			sealed, err := e.s.Sealer.Seal(context.Background(), []byte(`{"cookies":[]}`), browserStateBinding(g))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.record.Sealed = sealed
+			if err := putDoc(context.Background(), e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserState(g.ID), Ver: 1}, c.record, store.Cond{}); err != nil {
+				t.Fatal(err)
+			}
+			args := map[string]any{"url": fakes.ShopItem}
+			if c.tool == browseAct {
+				args = e.addToCart()
+			}
+			before := len(e.b.StartedNoSignIn)
+			e.call(g, c.tool, args)
+			if got := e.b.StartedNoSignIn[before:]; len(got) != 1 || got[0] != c.want {
+				t.Fatalf("the start said %v, want %v", got, c.want)
+			}
+		})
+	}
+}

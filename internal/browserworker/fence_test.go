@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -99,6 +100,16 @@ func newFenceRigWith(t *testing.T, w *Local, hold bool) *fenceRig {
 				}
 				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 				_, _ = rw.Write([]byte("<!doctype html><title>Sent</title><p>Sent</p>"))
+			case "/figure":
+				// What a page's script asks for: an answer that takes a while.
+				ms, _ := strconv.Atoi(q.URL.Query().Get("after"))
+				select {
+				case <-time.After(time.Duration(ms) * time.Millisecond):
+				case <-q.Context().Done():
+					return
+				}
+				rw.Header().Set("Content-Type", "text/plain")
+				_, _ = rw.Write([]byte("5.0921"))
 			case "/s.js":
 				rw.Header().Set("Content-Type", "text/javascript")
 				_, _ = rw.Write([]byte(r.js.Load().(string)))

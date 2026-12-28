@@ -111,6 +111,8 @@ type Browser struct {
 	// StartedGPC: whether each session was started sending Global Privacy
 	// Control (browser.Start.GPC), in order.
 	StartedGPC []bool
+	// StartedNoSignIn is each start's NoSignIn (browser.Start).
+	StartedNoSignIn []bool
 	// StartedPlain: whether each session was a plain read (browser.Start.Plain),
 	// and PlainErrors what a plain read of a URL answers instead of its page.
 	StartedPlain []bool
@@ -379,7 +381,7 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	// (Start.Plain), from its shop's catalog too (Start.Catalog), rests a
 	// session between two calls (Rest), and takes a person's yes to what a
 	// step's form sends (Step.Yes): today's worker.
-	return browser.FormYesContract, nil
+	return browser.NoSignInContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {
@@ -399,6 +401,7 @@ func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session
 	s := &browserSession{b: b, id: fmt.Sprintf("fake_%d", b.seq), grant: start.Grant, sites: start.Sites, state: start.State, downloads: start.Downloads, holding: start.HoldSends}
 	b.StartedHolding = append(b.StartedHolding, start.HoldSends)
 	b.StartedGPC = append(b.StartedGPC, start.GPC)
+	b.StartedNoSignIn = append(b.StartedNoSignIn, start.NoSignIn)
 	b.StartedPlain = append(b.StartedPlain, start.Plain)
 	b.StartedCatalog = append(b.StartedCatalog, start.Catalog)
 	if start.Plain {

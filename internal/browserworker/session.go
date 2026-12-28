@@ -274,7 +274,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	if s.wait == 0 {
 		s.wait = 20 * time.Second
 	}
-	if err := s.attach(ctx, start.State, start.Downloads); err != nil {
+	if err := s.attach(ctx, start.State, start.NoSignIn, start.Downloads); err != nil {
 		s.end()
 		return nil, err
 	}
@@ -367,7 +367,7 @@ type state struct {
 	Cookies []json.RawMessage `json:"cookies"`
 }
 
-func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) error {
+func (s *session) attach(ctx context.Context, kept []byte, noSignIn, allowDownloads bool) error {
 	if allowDownloads {
 		// Saved into the session's own profile, named by the browser's id
 		// for each, never opened; deleted with the profile.
@@ -478,6 +478,9 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 					delete(ck, k)
 				}
 				cookies = append(cookies, ck)
+				if domain, _ := ck["domain"].(string); !noSignIn {
+					s.c.signedIn(domain)
+				}
 			}
 			if err := s.c.call(ctx, s.sid, "Network.setCookies", map[string]any{"cookies": cookies}, nil); err != nil {
 				return fmt.Errorf("restore the sign-in: %w", err)
@@ -577,6 +580,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	// A new act ends a held send that waits for the person: it's failed.
 	s.dropOpenHold("a new act")
 	s.fence.arm()
+	s.c.opening()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
 		return browser.Page{}, err
@@ -587,7 +591,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}
-	if err := s.settle(ctx); err != nil {
+	if err := s.ready(ctx); err != nil {
 		return browser.Page{}, err
 	}
 	// The read keeps a new document's forms, as a held click compares them
@@ -693,7 +697,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 			break
 		}
 		// The frame moved on under the script: read it again once settled.
-		if err := s.settle(ctx); err != nil {
+		if err := s.ready(ctx); err != nil {
 			return browser.Page{}, err
 		}
 	}
@@ -734,7 +738,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	// every page it answers, which drops both (browser.Mask). Dropped here,
 	// browse_product would never see a product.
 	m := browser.Mask(p, 0)
-	m.Product, m.ImageHosts = p.Product, p.ImageHosts
+	m.Product, m.ImageHosts, m.Waiting, m.Short = p.Product, p.ImageHosts, s.c.waiting(), s.c.short()
 	keepSends(&m, []byte(ev.Result.Value))
 	for i := range m.Fields {
 		// For planque too, which holds a request's quantities to it.
@@ -742,13 +746,6 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	}
 	return m, nil
 }
-
-// stepQuiet is how long a step's page asks for nothing before the step
-// ends, at most stepQuietMost after it settled (fence.go).
-const (
-	stepQuiet     = 400 * time.Millisecond
-	stepQuietMost = 3 * time.Second
-)
 
 // Do runs one step on the open page and returns the page after.
 func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, error) {
@@ -771,6 +768,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	s.tree.sockets.Do(func() { s.c.handle(s.watchSockets) })
 	waitCtx, cut := context.WithCancel(ctx)
 	defer cut()
+	s.c.acted()
 	heldSend := s.fence.step(cut)
 	defer heldSend()
 	// A step that ends in an error after its page tried to send answers
@@ -870,12 +868,11 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		_, _, _ = s.c.waitEvent(navCtx, s.sid, "Page.frameStartedNavigating", before)
 		cancelWait()
 	}
-	if err := s.settle(waitCtx); err != nil {
+	// What the click set off once its page was complete (a read, then a post)
+	// still meets the step's watch, and is on the page that's read.
+	if err := s.ready(waitCtx); err != nil {
 		return fail(err)
 	}
-	// What the click set off once its page settled (a read, then a post)
-	// still meets the step's watch.
-	s.fence.quiet(waitCtx, stepQuiet, stepQuietMost)
 	// The step's page tried to send: nothing left the browser, and the step
 	// says what was held.
 	if held := heldSend(); held != nil {
@@ -1073,6 +1070,7 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 	// the fence armed.
 	if in.Kind != "scroll" {
 		s.fence.disarm()
+		s.c.acted()
 		s.holds.mu.Lock()
 		s.holds.byHand = true
 		s.holds.mu.Unlock()

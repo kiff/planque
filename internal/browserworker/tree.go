@@ -128,7 +128,7 @@ func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.Ra
 			if err == nil {
 				var out string
 				if json.Unmarshal(raw, &out) == nil {
-					return json.RawMessage(out), nil
+					return s.whole([]byte(out)), nil
 				}
 				return nil, errors.New("the page couldn't be read")
 			}
@@ -136,11 +136,32 @@ func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.Ra
 		}
 		// The document moved on under the call: a new world for the new one.
 		s.tree.ctx = 0
-		if err := s.settle(ctx); err != nil {
+		if err := s.ready(ctx); err != nil {
 			return nil, err
 		}
 	}
 	return nil, last
+}
+
+// whole is a structured answer that says so where the page may not be whole
+// (browser.Page.Waiting and Short).
+func (s *session) whole(read json.RawMessage) json.RawMessage {
+	var a map[string]json.RawMessage
+	waiting, short := s.c.waiting(), s.c.short()
+	if !waiting && !short || json.Unmarshal(read, &a) != nil || a["read_id"] == nil {
+		return read
+	}
+	if waiting {
+		a["waiting"] = json.RawMessage("true")
+	}
+	if short {
+		a["short"] = json.RawMessage("true")
+	}
+	b, err := json.Marshal(a)
+	if err != nil {
+		return read
+	}
+	return b
 }
 
 // ReadPage reads the open page as a tree (browser.TreeRead).
@@ -160,6 +181,9 @@ func (s *session) ReadPage(ctx context.Context, r browser.TreeRequest) (json.Raw
 	if r.MaxElements > 0 {
 		opts["max"] = r.MaxElements
 	}
+	// What's still on its way is on the page that's read. A document that
+	// never completes is read as it stands.
+	s.c.quiet(ctx, pageQuiet, pageQuietMost)
 	if r.Query != "" {
 		return s.treeCall(ctx, "find", r.Query, map[string]any{"sites": s.sites})
 	}
@@ -183,6 +207,7 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	defer s.during(ctx)()
 	s.dropOpenHold("a new act")
 	s.fence.arm()
+	s.c.acted()
 	before, err := s.address(ctx)
 	if err != nil {
 		return nil, err
@@ -242,7 +267,7 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	}
 	// The page's handlers, or the navigation, run their course.
 	time.Sleep(300 * time.Millisecond)
-	if err := s.settle(ctx); err != nil {
+	if err := s.ready(ctx); err != nil {
 		return nil, err
 	}
 	if s.tree.sent.Load() {
