@@ -285,47 +285,55 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 		typed string
 		sent  []browser.HeldField
 		goes  bool
+		says  map[string]string
 	}{
-		"as it was typed":                       {"2", []browser.HeldField{qty("2")}, true},
-		"beside what another field shows":       {"2", []browser.HeldField{qty("2"), other("stock", "20")}, true},
-		"ten times what was typed":              {"2", []browser.HeldField{qty("30")}, false},
-		"typed once and sent twice":             {"2", []browser.HeldField{qty("2"), qty("2")}, false},
-		"what another field shows and no typed": {"2", []browser.HeldField{other("stock", "20")}, false},
-		"what the page showed before":           {"2", []browser.HeldField{qty("1")}, false},
-		"as the page shows it":                  {"", []browser.HeldField{qty("1")}, true},
-		"what another field shows":              {"", []browser.HeldField{qty("20")}, false},
-		"each what the other field shows":       {"", []browser.HeldField{qty("20"), other("stock", "1")}, false},
-		"under a name that no field has":        {"", []browser.HeldField{other("count", "1")}, false},
-		"one that the view hides":               {"", []browser.HeldField{{Name: "qty", Masked: true, Length: 2}}, false},
-		"one that the view leaves out":          {"", nil, false},
-		"a thousand where one was typed":        {"1", []browser.HeldField{qty("1000")}, false},
-		"999 where one was typed":               {"1", []browser.HeldField{qty("999")}, false},
-		"a thousand, written another way":       {"", []browser.HeldField{qty("1e3")}, false},
-		"longer than any whole number":          {"", []browser.HeldField{qty("1" + strings.Repeat("0", 400))}, false},
-		"a thousand as it was typed":            {"1000", []browser.HeldField{qty("1000")}, true},
-		"999 as it was typed":                   {"999", []browser.HeldField{qty("999")}, true},
-		"ten thousand where a thousand was":     {"1000", []browser.HeldField{qty("10000")}, false},
-		"a thousand typed and not sent":         {"1000", []browser.HeldField{other("id", "70417")}, false},
-		"a thousand where the page shows one":   {"", []browser.HeldField{qty("1000")}, false},
-		"beside a product's id":                 {"2", []browser.HeldField{qty("2"), other("id", "70417")}, true},
-		"beside the code of a choice":           {"2", []browser.HeldField{qty("2"), other("colour", "44712")}, true},
-		"1,000 where the page shows one":        {"", []browser.HeldField{qty("1,000")}, false},
-		"0x14 where the page shows one":         {"", []browser.HeldField{qty("0x14")}, false},
-		"20 pcs where the page shows one":       {"", []browser.HeldField{qty("20 pcs")}, false},
-		"wide digits where the page shows one":  {"", []browser.HeldField{qty("２０")}, false},
-		"Arabic digits where it shows one":      {"", []browser.HeldField{qty("٢٠")}, false},
-		"a word where the page shows one":       {"", []browser.HeldField{qty("twenty")}, false},
-		"nothing where the page shows one":      {"", []browser.HeldField{qty("")}, false},
-		"200 pcs where 20 pcs was typed":        {"20 pcs", []browser.HeldField{qty("200 pcs")}, false},
-		"a word where 20 pcs was typed":         {"20 pcs", []browser.HeldField{qty("many")}, false},
-		"20 pcs as it was typed":                {"20 pcs", []browser.HeldField{qty("20 pcs")}, true},
-		"20 pcs where a choice shows one":       {"2", []browser.HeldField{qty("2"), other("pack", "20 pcs")}, false},
-		"a word where a number may be typed":    {"2", []browser.HeldField{qty("2"), other("more", "ten")}, false},
-		"20 pcs where a field shows words":      {"2", []browser.HeldField{qty("2"), other("note", "20 pcs")}, false},
-		"words where a field shows words":       {"2", []browser.HeldField{qty("2"), other("note", "no hurry")}, true},
-		"a word where a choice shows one":       {"2", []browser.HeldField{qty("2"), other("pack", "single")}, true},
-		"wide digits where a choice shows one":  {"2", []browser.HeldField{qty("2"), other("pack", "２０")}, false},
-		"another number than a choice shows":    {"2", []browser.HeldField{qty("2"), other("pack", "1000")}, false},
+		"as it was typed":                       {"2", []browser.HeldField{qty("2")}, true, nil},
+		"beside what another field shows":       {"2", []browser.HeldField{qty("2"), other("stock", "20")}, true, nil},
+		"ten times what was typed":              {"2", []browser.HeldField{qty("30")}, false, nil},
+		"typed once and sent twice":             {"2", []browser.HeldField{qty("2"), qty("2")}, false, nil},
+		"what another field shows and no typed": {"2", []browser.HeldField{other("stock", "20")}, false, nil},
+		"what the page showed before":           {"2", []browser.HeldField{qty("1")}, false, nil},
+		"as the page shows it":                  {"", []browser.HeldField{qty("1")}, true, nil},
+		"what another field shows":              {"", []browser.HeldField{qty("20")}, false, nil},
+		"each what the other field shows":       {"", []browser.HeldField{qty("20"), other("stock", "1")}, false, nil},
+		"under a name that no field has":        {"", []browser.HeldField{other("count", "1")}, true, map[string]string{"count": "1"}},
+		"twenty under a name that no field has": {"2", []browser.HeldField{qty("2"), other("packs", "20")}, true, map[string]string{"packs": "20"}},
+		"two under one name of no field":        {"", []browser.HeldField{other("size", "1"), other("size", "3")}, true, map[string]string{"size": "1, 3"}},
+		"a small id beside a word":              {"", []browser.HeldField{other("id", "182"), other("shape", "round")}, true, map[string]string{"id": "182"}},
+		"the code of a choice, a small number":  {"2", []browser.HeldField{qty("2"), other("colour", "3")}, true, map[string]string{"colour": "3"}},
+		"a number that begins with a nought":    {"", []browser.HeldField{other("count", "01")}, false, nil},
+		"a number below nought":                 {"", []browser.HeldField{other("count", "-1")}, true, nil},
+		"hidden, under a name of no field":      {"", []browser.HeldField{{Name: "count", Masked: true, Length: 1}}, false, nil},
+		"one that the view hides":               {"", []browser.HeldField{{Name: "qty", Masked: true, Length: 2}}, false, nil},
+		"one that the view leaves out":          {"", nil, false, nil},
+		"a thousand where one was typed":        {"1", []browser.HeldField{qty("1000")}, false, nil},
+		"999 where one was typed":               {"1", []browser.HeldField{qty("999")}, false, nil},
+		"a thousand, written another way":       {"", []browser.HeldField{qty("1e3")}, false, nil},
+		"longer than any whole number":          {"", []browser.HeldField{qty("1" + strings.Repeat("0", 400))}, false, nil},
+		"a thousand as it was typed":            {"1000", []browser.HeldField{qty("1000")}, true, nil},
+		"999 as it was typed":                   {"999", []browser.HeldField{qty("999")}, true, nil},
+		"ten thousand where a thousand was":     {"1000", []browser.HeldField{qty("10000")}, false, nil},
+		"a thousand typed and not sent":         {"1000", []browser.HeldField{other("id", "70417")}, false, nil},
+		"a thousand where the page shows one":   {"", []browser.HeldField{qty("1000")}, false, nil},
+		"beside a product's id":                 {"2", []browser.HeldField{qty("2"), other("id", "70417")}, true, nil},
+		"beside the code of a choice":           {"2", []browser.HeldField{qty("2"), other("colour", "44712")}, true, nil},
+		"1,000 where the page shows one":        {"", []browser.HeldField{qty("1,000")}, false, nil},
+		"0x14 where the page shows one":         {"", []browser.HeldField{qty("0x14")}, false, nil},
+		"20 pcs where the page shows one":       {"", []browser.HeldField{qty("20 pcs")}, false, nil},
+		"wide digits where the page shows one":  {"", []browser.HeldField{qty("２０")}, false, nil},
+		"Arabic digits where it shows one":      {"", []browser.HeldField{qty("٢٠")}, false, nil},
+		"a word where the page shows one":       {"", []browser.HeldField{qty("twenty")}, false, nil},
+		"nothing where the page shows one":      {"", []browser.HeldField{qty("")}, false, nil},
+		"200 pcs where 20 pcs was typed":        {"20 pcs", []browser.HeldField{qty("200 pcs")}, false, nil},
+		"a word where 20 pcs was typed":         {"20 pcs", []browser.HeldField{qty("many")}, false, nil},
+		"20 pcs as it was typed":                {"20 pcs", []browser.HeldField{qty("20 pcs")}, true, nil},
+		"20 pcs where a choice shows one":       {"2", []browser.HeldField{qty("2"), other("pack", "20 pcs")}, false, nil},
+		"a word where a number may be typed":    {"2", []browser.HeldField{qty("2"), other("more", "ten")}, false, nil},
+		"20 pcs where a field shows words":      {"2", []browser.HeldField{qty("2"), other("note", "20 pcs")}, false, nil},
+		"words where a field shows words":       {"2", []browser.HeldField{qty("2"), other("note", "no hurry")}, true, nil},
+		"a word where a choice shows one":       {"2", []browser.HeldField{qty("2"), other("pack", "single")}, true, nil},
+		"wide digits where a choice shows one":  {"2", []browser.HeldField{qty("2"), other("pack", "２０")}, false, nil},
+		"another number than a choice shows":    {"2", []browser.HeldField{qty("2"), other("pack", "1000")}, false, nil},
 	} {
 		names := map[string]int{}
 		for _, f := range c.sent {
@@ -361,16 +369,123 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 				if c.goes {
 					want = "waits"
 				}
+				if form, _ := sc["form"].(map[string]any); c.goes {
+					said, _ := json.Marshal(form["counts"])
+					if due, _ := json.Marshal(c.says); string(said) != string(due) {
+						t.Fatalf("the mark says %s, not %s", said, due)
+					}
+				}
 				if code(sc) != browser.CodeHeldSend || sc["state"] != want || (sc["form"] != nil) != c.goes || len(e.b.Arrived) != 0 {
 					t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
 				}
 				steps[len(steps)-1]["form"] = mark
+				if c.says != nil {
+					// Without what the request sends, nobody was shown it.
+					if out, sc = e.yes(g, start.Add(time.Second), args); len(e.b.Arrived) != 0 {
+						t.Fatalf("it went with its numbers unsaid: %s %v", out, sc)
+					}
+				}
+				if c.goes {
+					steps[len(steps)-1]["form"] = map[string]any{"method": mark.Method, "action": mark.Action, "enctype": mark.Enctype, "fields": mark.Fields}
+					if c.says != nil {
+						steps[len(steps)-1]["form"].(map[string]any)["counts"] = c.says
+					}
+				}
 				out, sc = e.yes(g, start.Add(later), args)
 				if went := len(e.b.Arrived) == 1; went != c.goes {
 					t.Fatalf("after the yes: %s %v, arrived %q", out, sc, e.b.Arrived)
 				}
+				if told := sc["sent"] != nil && strings.Contains(out, "Read what the cart holds now"); told != (c.says != nil) {
+					t.Fatalf("what its button sent by itself, told: %v, %s %v", told, out, sc)
+				}
 			})
 		}
+	}
+}
+
+// plainCart is the hand env with an "Add to cart" that shows no number and
+// whose script sends one, at a shop whose page has fields.
+func plainCart(t *testing.T, body string, fields ...browser.Field) (*browserEnv, *Grant) {
+	t.Helper()
+	e, g := ownCart(t)
+	item := e.b.PageOf(fakes.ShopItem)
+	item.Fields = fields
+	e.b.Pages = map[string]browser.Page{fakes.ShopItem: item, fakes.ShopCart: e.b.PageOf(fakes.ShopCart)}
+	held := e.b.Holds["add"]
+	held.Body, held.Fields = body, nil
+	held.Mark.Fields = map[string]int{}
+	for pair := range strings.SplitSeq(body, "&") {
+		name, value, _ := strings.Cut(pair, "=")
+		held.Fields = append(held.Fields, browser.HeldField{Name: name, Value: value})
+		held.Mark.Fields[name]++
+	}
+	return e, g
+}
+
+// Invariant: a number that no page shows goes only by the call that says that very number, under that name, soon or late
+func TestANumberNoPageShowsGoesOnlyAsItWasSaid(t *testing.T) {
+	said := func(args map[string]any) map[string]any {
+		return args["steps"].([]map[string]any)[0]["form"].(map[string]any)
+	}
+	for name, change := range map[string]func(e *browserEnv, form map[string]any){
+		"as it was said":             nil,
+		"another number":             func(_ *browserEnv, form map[string]any) { form["counts"] = map[string]any{"qty": "2"} },
+		"one more":                   func(_ *browserEnv, form map[string]any) { form["counts"] = map[string]any{"qty": "1", "id": "7"} },
+		"a name that isn't sent":     func(_ *browserEnv, form map[string]any) { form["counts"] = map[string]any{"qty": "1", "gift": "1"} },
+		"no number":                  func(_ *browserEnv, form map[string]any) { delete(form, "counts") },
+		"a request that moved on":    func(e *browserEnv, _ map[string]any) { e.b.Holds["add"].Body = "id=70417&qty=20" },
+		"a number and not a text":    func(_ *browserEnv, form map[string]any) { form["counts"] = map[string]any{"qty": 1} },
+		"numbers with nothing in it": func(_ *browserEnv, form map[string]any) { form["counts"] = map[string]any{} },
+	} {
+		for when, later := range map[string]time.Duration{"soon": time.Minute, "late": 3 * time.Hour} {
+			t.Run(name+", "+when, func(t *testing.T) {
+				if name == "a request that moved on" && when == "soon" {
+					t.Skip("what's paused is sent as it is")
+				}
+				e, g := plainCart(t, "id=70417&qty=1")
+				start := time.Now()
+				again := e.told(g, start)
+				if counts, _ := said(again)["counts"].(map[string]any); len(counts) != 1 || counts["qty"] != "1" {
+					t.Fatalf("the mark says %v", said(again))
+				}
+				if change != nil {
+					change(e, said(again))
+				}
+				out, sc := e.yes(g, start.Add(later), again)
+				if went := len(e.b.Arrived) == 1; went != (change == nil) {
+					t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
+				}
+				if change == nil && e.b.Arrived[0] != ownArrived {
+					t.Errorf("arrived %q", e.b.Arrived)
+				}
+			})
+		}
+	}
+}
+
+// Three digits may be a card's or a one-time code: under a field the page marks
+// so, or on a page that holds one, no number is said, and it's the person's to
+// send.
+func TestACodeIsNeverSaidAsANumber(t *testing.T) {
+	for name, c := range map[string]struct {
+		body   string
+		fields []browser.Field
+	}{
+		"under the code's own field":    {"id=70417&pin=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code"}}},
+		"under the card's own field":    {"id=70417&cvc=123", []browser.Field{{Ref: "f1", Label: "CVC", Name: "cvc", Kind: "card"}}},
+		"beside a code that was filled": {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code", Filled: true}}},
+		"beside a card that was filled": {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "CVC", Kind: "card", Filled: true}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, g := plainCart(t, c.body, c.fields...)
+			_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+			args := e.addToCart()
+			args["read"] = sc["read"]
+			out, sc := e.call(g, browseAct, args)
+			if sc["state"] == "waits" || sc["form"] != nil || strings.Contains(out, "123") || len(e.b.Arrived) != 0 {
+				t.Fatalf("the code was said, or sent: %s %v", out, sc)
+			}
+		})
 	}
 }
 

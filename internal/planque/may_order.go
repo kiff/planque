@@ -57,6 +57,8 @@ type orderSeen struct {
 	total   string // the page's total for it, where it shows one
 	number  string // an order's number that wasn't on the page before a press
 	unknown bool   // nobody knows how that press ended: no page of it was read
+	// counts are the numbers that a page's own request sent and its mark said.
+	counts map[string]string
 }
 
 // left notes that st ran on the page before and left the page after.
@@ -98,6 +100,13 @@ func (o *orderSeen) pressed(st browser.Step) {
 func (o *orderSeen) says(res any) any {
 	r, _ := res.(map[string]any)
 	sc, _ := r["structuredContent"].(map[string]any)
+	if sc != nil && len(o.counts) > 0 {
+		// The page's own words don't say what its button sent, so what a cart
+		// holds after it is read, and not worked out.
+		sc["sent"] = o.counts
+		r = withLine(r, "The page's button sent these numbers itself ("+saidNumbers(o.counts)+"), as they were shown for the yes. Read what the cart holds now: where it isn't what was meant, tell your person and ask before anything is paid.").(map[string]any)
+		res = r
+	}
 	switch {
 	case sc == nil:
 		return res

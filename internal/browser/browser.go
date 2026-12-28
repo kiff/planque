@@ -23,6 +23,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/egress"
 )
 
@@ -152,6 +153,12 @@ type FormMark struct {
 	// editable box. Only
 	// a mark with its fields says it.
 	Search bool `json:"search,omitempty"`
+	// Counts are the small numbers that a page's own request sends and that no
+	// field shows and no step types, by the name each goes under: "1", or
+	// "1, 3" for a name that's sent twice (contract.SmallNumbers). planque adds
+	// them to the mark of a request it keeps paused (own_send.go); a page's
+	// read never has them.
+	Counts map[string]string `json:"counts,omitempty"`
 	// Host is where the form goes, for one that says that alone: HostOnly.
 	Host string `json:"host,omitempty"`
 }
@@ -196,18 +203,25 @@ const (
 )
 
 // Same says f and g are the same mark: the same method, action, enctype
-// and host, the same names with the same counts, and a search both or
-// neither.
+// and host, the same names with the same counts, a search both or neither,
+// and the same numbers said.
 func (f FormMark) Same(g FormMark) bool {
-	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && f.Search == g.Search && maps.Equal(f.Fields, g.Fields)
+	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && f.Search == g.Search && maps.Equal(f.Fields, g.Fields) && maps.Equal(f.Counts, g.Counts)
 }
 
 // FormFields says whether f's enctype and fields are a mark's: both unset,
 // with no search said, or a get mark's urlencoded enctype, or a post's own, with 1 to MaxFormFields names, each a
-// FormName sent 1 to MaxFormCount times, MaxFormNames bytes in all.
+// FormName sent 1 to MaxFormCount times, MaxFormNames bytes in all. Numbers
+// (Counts) are a post's alone, each under one of those names, and no more of
+// them than it's sent.
 func FormFields(f FormMark) bool {
 	if f.Enctype == "" && f.Fields == nil {
-		return !f.Search
+		return !f.Search && f.Counts == nil
+	}
+	for name, numbers := range f.Counts {
+		if f.Method != "post" || !contract.SmallNumbers(numbers, f.Fields[name]) {
+			return false
+		}
 	}
 	if f.Method != "get" && f.Method != "post" || f.Enctype != FormURLEncoded && (f.Method != "post" || f.Enctype != FormMultipart) || f.Search && f.Method != "get" || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
 		return false
@@ -1602,7 +1616,7 @@ func SameForm(mark FormMark, said json.RawMessage) bool {
 // SaidForm is a step's form as a mark, when it is one: an object with a
 // string method and action and nothing else, or with also a string
 // enctype and fields of whole counts (FormFields), those four with search:
-// true or not, or with a whole https
+// true or counts of small numbers or neither, or with a whole https
 // origin as its host and nothing else. The worker holds a
 // submit to it once Matches has found it to be the read's.
 func SaidForm(said json.RawMessage) (FormMark, bool) {
@@ -1620,8 +1634,14 @@ func SaidForm(said json.RawMessage) (FormMark, bool) {
 	if json.Unmarshal(m["method"], &f.Method) != nil || json.Unmarshal(m["action"], &f.Action) != nil {
 		return FormMark{}, false
 	}
-	if f.Search = len(m) == 5; f.Search && string(m["search"]) != "true" {
-		return FormMark{}, false
+	if len(m) == 5 {
+		if raw, said := m["counts"]; said {
+			if json.Unmarshal(raw, &f.Counts) != nil || len(f.Counts) == 0 {
+				return FormMark{}, false
+			}
+		} else if f.Search = string(m["search"]) == "true"; !f.Search {
+			return FormMark{}, false
+		}
 	}
 	if len(m) >= 4 {
 		var fields map[string]json.RawMessage

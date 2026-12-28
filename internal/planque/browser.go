@@ -1027,6 +1027,8 @@ type browserArgs struct {
 	// under ownKey (own_send.go); never an argument.
 	own    *ownSend
 	ownKey string
+	// counts are the numbers that the mark of own says.
+	counts map[string]string
 }
 
 // saysSendsNothing says one of raw's steps is a select, a check or back that
@@ -1994,7 +1996,7 @@ const stepSavedWay = `{"type":"boolean","enum":[true],"description":"Beside may_
 const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
 	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"search":{"type":"boolean","enum":[true],"description":"The page's own search: a fill before it goes in that form's own field"}}},` +
-	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["post"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `","` + browser.FormMultipart + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"}}},` +
+	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["post"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `","` + browser.FormMultipart + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"counts":{"type":"object","description":"Numbers its page shows in no field, by name"}}},` +
 	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"}}}]}`
 
 // stepSendsNothing is the submits property of a kind that sends nothing (a
@@ -2227,6 +2229,9 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 				g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(held.Digest)+")")
 				_ = s.saveGrant(ctx, g)
 				next, err = went, nil
+				if own {
+					order.counts = a.counts
+				}
 			case own:
 				s.dropHeld(ctx, sess, held)
 				return ranOr(ran), ownSendGone(p, ran)
