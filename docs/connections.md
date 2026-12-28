@@ -286,7 +286,7 @@ refused, and try it again by itself. A page that an act led to counts as acted
 on, on any site. A form's submit, a frame's or a worker's request, a beacon, and
 a POST to another site or a payment host are held from the start. Where a page's
 own request was held as it opened, the read says so in `not_asked`: the page may
-lack what it asked for, and another read changes nothing.
+lack what it asked for.
 
 `browse_product_data` (the same switch, the hosted side only, and only when
 `tools` names it) reads the same facts without a browser: the hosted worker
