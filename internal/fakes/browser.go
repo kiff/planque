@@ -178,6 +178,9 @@ type HeldRequest struct {
 	Fields                     []browser.HeldField
 	After                      string
 	Unshown                    string
+	// Mark is what the worker says of a request that the page's own script
+	// sent (browser.HeldSendError.Mark).
+	Mark *browser.FormMark
 }
 
 // fakeHold is a session's open hold.
@@ -540,6 +543,7 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 		default:
 			s.b.seq++
 			s.hold = &fakeHold{id: fmt.Sprintf("hs_%d", s.b.seq), digest: HeldDigest(req.Method, req.Origin, req.Path, req.Body), req: req, at: s.b.clock()}
+			e.Mark = req.Mark
 			if !s.b.HoldUnsaid {
 				e.Hold, e.Digest = s.hold.id, s.hold.digest
 			} else {

@@ -107,12 +107,21 @@ func (s *Server) claimOwnSend(ctx context.Context, g *Grant, a browserArgs) bool
 // that the same call with its mark sends it. False where the mark isn't whole,
 // or no call can come back to this session: it's then the person's to send.
 func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, u string, said []browser.Step, held *browser.HeldSendError, page browser.Page) bool {
-	if call == nil || held.Hold == "" || held.Digest == "" || held.Mark == nil || held.Mark.HostOnly() || len(held.Mark.Fields) == 0 || !s.keepsRun(p) {
+	if call == nil || held.Hold == "" || held.Digest == "" || held.Mark == nil || !s.keepsRun(p) {
+		return false
+	}
+	// Whole as a step can say it, or nobody could name it.
+	form, err := json.Marshal(held.Mark)
+	if err != nil {
+		return false
+	}
+	mark, whole := wholeMark(browser.Step{Form: form})
+	if !whole {
 		return false
 	}
 	last := said[len(said)-1]
 	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")}}
-	it := store.Item{PK: tenantPK(g.Tenant), SK: skOwnSend(g.ID, u, said, *held.Mark), Ver: 1, TTL: s.now().Add(ownSendKept).Unix()}
+	it := store.Item{PK: tenantPK(g.Tenant), SK: skOwnSend(g.ID, u, said, mark), Ver: 1, TTL: s.now().Add(ownSendKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, own, store.Cond{}); err != nil {
 		s.log().WarnContext(ctx, "what a page's script would send wasn't kept", slog.String("grant", g.ID), slog.Any("error", err))
 		return false
