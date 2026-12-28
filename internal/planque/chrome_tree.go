@@ -130,11 +130,13 @@ func treeAnswer(raw json.RawMessage, op string) (chromePage, error) {
 		NextPrint string          `json:"next_print"`
 		Matches   json.RawMessage `json:"matches"`
 		InAddress *bool           `json:"in_address"`
+		Waiting   bool            `json:"waiting"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || a.ReadID == "" {
 		return chromePage{}, &chromeRefusal{Code: browser.CodeBrowserDown, Detail: "the Chrome's answer carried no read"}
 	}
 	p := chromePage{ReadID: a.ReadID}
+	p.Waiting = a.Waiting
 	if op == "find" {
 		matches, err := browser.DecodeTree(a.Matches)
 		if err != nil {

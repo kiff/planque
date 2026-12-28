@@ -267,6 +267,14 @@ site among the image hosts is dropped. It's best effort: when KIFF
 doesn't take it, the read answers all the same and shows no picture.
 The answer never carries the hosts.
 
+**A page is read once it's still.** Many pages draw their figures with a
+script, after their document has loaded. So an open, a read, a find, a view act
+and a step each wait until the page has had nothing on its way for 0.4 seconds:
+no document, script or data that it asked for. A page that never goes still is
+read after 3 seconds. Where it still waited for an answer then, the answer says
+so (`loading`): what isn't on the page may be what's still to come. A send that's
+kept for the person isn't waited for. No site has a wait of its own.
+
 `browse_product_data` (the same switch, the hosted side only, and only when
 `tools` names it) reads the same facts without a browser: the hosted worker
 sends one https GET for the page alone, as the agent, and parses its HTML

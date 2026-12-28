@@ -69,6 +69,11 @@ type Page struct {
 	// read it from what the page loaded and answered: never from the page's
 	// own script. Empty when it didn't.
 	Refused string `json:"refused,omitempty"`
+	// Waiting says that the page still waited for something it had asked for
+	// when it was read, as the worker's own record of its requests has it: it
+	// may not be whole. planque says so beside the page, in words (Mask drops
+	// it).
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // Field is a form field, with a stable ref the agent names it by.
@@ -937,6 +942,7 @@ func Mask(p Page, maxText int) Page {
 	// What the page said of the order goes to the taf only as the hand-over's own field, with its line, never inside
 	// the page as sent.
 	out.PageSays = ""
+	out.Waiting = false
 	out.Truncated = nil
 	// The product's raw read is browse_product's to type and answer, never a
 	// page's.

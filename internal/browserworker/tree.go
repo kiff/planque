@@ -128,7 +128,7 @@ func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.Ra
 			if err == nil {
 				var out string
 				if json.Unmarshal(raw, &out) == nil {
-					return json.RawMessage(out), nil
+					return s.whole([]byte(out)), nil
 				}
 				return nil, errors.New("the page couldn't be read")
 			}
@@ -141,6 +141,21 @@ func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.Ra
 		}
 	}
 	return nil, last
+}
+
+// whole is a structured answer that says so where the page still waited for
+// something when it was read (browser.Page.Waiting).
+func (s *session) whole(read json.RawMessage) json.RawMessage {
+	var a map[string]json.RawMessage
+	if !s.c.waiting() || json.Unmarshal(read, &a) != nil || a["read_id"] == nil {
+		return read
+	}
+	a["waiting"] = json.RawMessage("true")
+	b, err := json.Marshal(a)
+	if err != nil {
+		return read
+	}
+	return b
 }
 
 // ReadPage reads the open page as a tree (browser.TreeRead).

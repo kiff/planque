@@ -104,3 +104,34 @@ func TestAReadAndAStepWaitForAnAnswerOnItsWay(t *testing.T) {
 		}
 	})
 }
+
+// What was read while an answer was still on its way says so, a read, a find
+// and an open alike: what isn't there may be what's still to come. A page
+// that only asks again and again, and is answered, is whole.
+func TestAPageThatStillWaitsSaysSo(t *testing.T) {
+	r := newFenceRigOn(t, worker(t))
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, html string
+		waits      bool
+	}{
+		{"nothing to ask for", `<p>Rate 5.0921</p>`, false},
+		{"its figure came", late(3 * pageQuiet), false},
+		{"it asks again and again", `<p>Rate</p><script>setInterval(() => fetch('/figure?after=0'), 100)</script>`, false},
+		{"its figure hasn't come", late(20 * time.Second), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r.page.Store(tc.html)
+			p, err := r.sess.Open(ctx, "https://shop.example/p")
+			if err != nil || p.Waiting != tc.waits {
+				t.Fatalf("the open says waiting %v, want %v: %v", p.Waiting, tc.waits, err)
+			}
+			for _, q := range []browser.TreeRequest{{}, {Query: "rate"}} {
+				b, err := r.sess.ReadPage(ctx, q)
+				if err != nil || strings.Contains(string(b), `"waiting":true`) != tc.waits {
+					t.Fatalf("the read %+v, want waiting %v: %v %s", q, tc.waits, err, b)
+				}
+			}
+		})
+	}
+}

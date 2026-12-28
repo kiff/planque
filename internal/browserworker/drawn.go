@@ -40,7 +40,7 @@ func (s *session) ready(ctx context.Context) error {
 // It's kept as the events come in, in their order (keep), since the handlers
 // run in none.
 type asks struct {
-	open map[string]bool // session and request
+	open map[string]time.Time // session and request, and when it was asked
 	last time.Time
 }
 
@@ -71,7 +71,7 @@ func (c *chrome) follow(m cdpMessage) {
 		}
 		key := m.SessionID + " " + p.RequestID
 		if m.Method != "Network.requestWillBeSent" {
-			if c.asks.open[key] {
+			if _, ok := c.asks.open[key]; ok {
 				delete(c.asks.open, key)
 				c.asks.last = time.Now()
 			}
@@ -79,9 +79,9 @@ func (c *chrome) follow(m cdpMessage) {
 		}
 		if draws(p.Type) {
 			if c.asks.open == nil {
-				c.asks.open = map[string]bool{}
+				c.asks.open = map[string]time.Time{}
 			}
-			c.asks.open[key] = true
+			c.asks.open[key] = time.Now()
 			c.asks.last = time.Now()
 		}
 	case "Page.frameNavigated":
@@ -112,9 +112,23 @@ func (c *chrome) waits(session, request string, on bool) {
 		return
 	}
 	if c.asks.open == nil {
-		c.asks.open = map[string]bool{}
+		c.asks.open = map[string]time.Time{}
 	}
-	c.asks.open[session+" "+request] = true
+	c.asks.open[session+" "+request] = time.Now()
+}
+
+// waiting says whether a page still waits for an answer that has been on its
+// way for longer than a page has to be still: what's read now may not be
+// whole. One that only asks again and again, and is answered, isn't waiting.
+func (c *chrome) waiting() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, asked := range c.asks.open {
+		if time.Since(asked) >= pageQuiet {
+			return true
+		}
+	}
+	return false
 }
 
 // quiet waits until the pages have had nothing on its way for still: for at
