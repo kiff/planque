@@ -2142,7 +2142,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		ask.already.add(refused)
 		ask.already.add(sentWhereNobodySaid(g, req.Tools, req.PersonWrote))
-		if req.PersonWrote != nil { // an agent that says what its person wrote, and so knows open_to
+		if req.PersonWrote != nil || req.GaveAddress { // an agent that says what its person wrote, and so knows open_to
 			ask.already.add(unsaidWhoItReaches(g, req.Tools, req.GaveAddress, openAsServed(g.Request.Connector.Toolkit, req.OpenTo)))
 		}
 	}

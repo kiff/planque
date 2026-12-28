@@ -133,6 +133,20 @@ func TestAMailToolSaysWhoItReaches(t *testing.T) {
 	}
 }
 
+// An agent that says only that an address was given is held to the same, and one that says neither is answered as before.
+func TestAnAddressGivenAloneIsAskedOf(t *testing.T) {
+	for gave, want := range map[bool]int{true: 400, false: 200} {
+		e, f := newConnectorFixture(t)
+		f.mails = true
+		id := listConnector(t, e, f)
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []ToolRequest{mailAsk(nil, "subject", "body", "to")},
+			"profile": mailProfile(sends("send_mail")), "gave_address": gave}, nil, "k_setup")
+		if st != want || gave && out["code"] != refRecipientOpenUnsaid {
+			t.Errorf("gave_address %v: got %d %v, want %d", gave, st, out["code"], want)
+		}
+	}
+}
+
 // A refusal for the address is said with the request's other faults, so that nobody asks twice.
 func TestAnAddressNobodySaidIsRefusedWithTheRest(t *testing.T) {
 	e, f := newConnectorFixture(t)
