@@ -354,7 +354,7 @@ func TestTheSendFenceRule(t *testing.T) {
 // HeldSendError with its method and origin, and a person's yes crosses with
 // its step and sends that form.
 func TestAHeldSendCrossesTheWorkersAPI(t *testing.T) {
-	w, s := worker(t), shop(t)
+	w, s := worker(t), tlsShop(t)
 	sum := sha256.Sum256([]byte("worker-key"))
 	srv := &Server{Local: w, KeySHA256: hex.EncodeToString(sum[:])}
 	api := httptest.NewServer(srv.Handler())

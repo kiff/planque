@@ -27,6 +27,15 @@ func shop(t *testing.T) *httptest.Server {
 	return s.Server
 }
 
+// tlsShop is shop over https, as a form's yes asks: a step that says what its
+// form sends goes to no plain http address.
+func tlsShop(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := fakes.NewTLSShop()
+	t.Cleanup(s.Close)
+	return s.Server
+}
+
 func worker(t *testing.T) *Local {
 	t.Helper()
 	if _, err := chromePath(""); err != nil {
@@ -125,9 +134,9 @@ func stepClick(ref string) browser.Step       { return browser.Step{Click: ref} 
 // secrets masked at the source, the checkout's total, a screenshot, and
 // the cookies as the state.
 func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
-	w, s := worker(t), shop(t)
+	w, s := worker(t), tlsShop(t)
 	ctx := context.Background()
-	// The cart and the order are sends: reviewed rows let exactly them through.
+	// The cart is a send: it goes on its person's yes to its form.
 	sess, err := w.Start(ctx, startFor(s))
 	if err != nil {
 		t.Fatal(err)
@@ -156,9 +165,7 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The shop is served over http, so its address reaches the taf as the mask keeps one: scheme, host and path, with no
-	// query (browser.Mask), never the "?qty=2" it was opened with.
-	if p.Title != "Your cart" || !strings.Contains(p.Text, "× 2") || !strings.HasSuffix(p.URL, "/cart") || strings.Contains(p.URL, "?") {
+	if p.Title != "Your cart" || !strings.Contains(p.Text, "× 2") || p.URL != s.URL+"/cart?qty=2" {
 		t.Fatalf("after add to cart: %+v", p)
 	}
 	p, err = sess.Open(ctx, s.URL+"/checkout")
@@ -192,7 +199,7 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 		p.Controls[i].Sends = ""
 	}
 	raw, _ := json.Marshal(p)
-	carried := strings.ReplaceAll(string(raw), strings.TrimPrefix(s.URL, "http://"), "")
+	carried := strings.ReplaceAll(string(raw), strings.TrimPrefix(s.URL, "https://"), "")
 	for _, secret := range []string{"4242", "123"} {
 		if strings.Contains(carried, secret) {
 			t.Errorf("the page carries %q: %s", secret, raw)

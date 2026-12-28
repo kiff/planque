@@ -62,7 +62,8 @@ func TestAFieldMarkHoldsTheRequestToItsNames(t *testing.T) {
 	for _, bad := range []browser.FormMark{
 		{Method: "get", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 0}},
 		{Method: "get", Action: "https://shop.example/find", Enctype: "text/plain", Fields: map[string]int{"q": 1}},
-		{Method: "post", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}},
+		{Method: "post", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 0}},
+		{Method: "dialog", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}},
 	} {
 		var h formHold
 		if h.arm(bad) {
