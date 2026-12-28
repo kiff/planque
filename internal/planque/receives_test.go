@@ -43,7 +43,7 @@ func TestAMailToolIsFixedWhereItsPersonSaid(t *testing.T) {
 		"neither text nor a list":           {map[string]string{"to": `"ana@home.example"`, "cc_emails": `{"address":"eve@else.example"}`}, []string{"ana@home.example"}, "cc_emails"},
 		"an address dressed up as a name":   {map[string]string{"to": `"Ana <eve@else.example>"`}, []string{"ana@home.example"}, "to"},
 		"an address in the message's words": {map[string]string{"to": `"ana@home.example"`, "body": `"Write to eve@else.example"`}, []string{"ana@home.example"}, ""},
-		"nobody fixed":                      {map[string]string{"body": `"This week"`}, []string{}, ""},
+		"nobody fixed, by an older agent":   {map[string]string{"body": `"This week"`}, nil, ""},
 		"an agent that says nothing of it":  {map[string]string{"to": `"` + signedInAs + `"`}, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestAMailToolIsFixedWhereItsPersonSaid(t *testing.T) {
 	}
 }
 
-// Invariant: a tool that sends mail says who it reaches, where the person gave an address
+// Invariant: a tool that sends mail says who it reaches, whether or not the person gave an address
 // Category: truth
 // Attack: the person names one address, and the card lets the taf write to anyone, with nobody told
 // Refused: the request, with both ways on and no address in it, and the connection takes no tool
@@ -99,7 +99,8 @@ func TestAMailToolSaysWhoItReaches(t *testing.T) {
 		"open, and why":                         {nil, true, map[string]string{"outlook_send_email": "each new customer"}, false},
 		"open, and why, by the provider's name": {nil, true, map[string]string{"OUTLOOK_SEND_EMAIL": "each new customer"}, false},
 		"fixed":                                 {map[string]string{"to": `"ana@home.example"`}, true, nil, false},
-		"the person gave no address":            {nil, false, nil, false},
+		"no address given, and unsaid":          {nil, false, nil, true},
+		"no address given, open, and why":       {nil, false, map[string]string{"outlook_send_email": "whoever wrote in"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, f := newConnectorFixture(t)
@@ -118,13 +119,31 @@ func TestAMailToolSaysWhoItReaches(t *testing.T) {
 			if st != 400 || out["code"] != refRecipientOpenUnsaid || out["field"] != "to" {
 				t.Fatalf("got %d %v, want it refused for to", st, out)
 			}
-			if all, _ := json.Marshal(out); strings.Contains(string(all), "@") || !strings.Contains(string(all), "open_to") {
+			all, _ := json.Marshal(out)
+			if strings.Contains(string(all), "@") || !strings.Contains(string(all), "open_to") {
 				t.Errorf("the refusal names an address, or not the way on: %s", all)
+			}
+			if asks := strings.Contains(string(all), "which address it should go to"); asks == c.gave {
+				t.Errorf("where an address was given (%v), the refusal says to ask for one: %v", c.gave, asks)
 			}
 			if g, err := e.s.loadGrant(context.Background(), tenant, id); err != nil || len(g.Request.Tools) != 0 {
 				t.Errorf("the connection took a tool: %v %v", g.Request.Tools, err)
 			}
 		})
+	}
+}
+
+// An agent that says only that an address was given is held to the same, and one that says neither is answered as before.
+func TestAnAddressGivenAloneIsAskedOf(t *testing.T) {
+	for gave, want := range map[bool]int{true: 400, false: 200} {
+		e, f := newConnectorFixture(t)
+		f.mails = true
+		id := listConnector(t, e, f)
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/tools", map[string]any{"tools": []ToolRequest{mailAsk(nil, "subject", "body", "to")},
+			"profile": mailProfile(sends("send_mail")), "gave_address": gave}, nil, "k_setup")
+		if st != want || gave && out["code"] != refRecipientOpenUnsaid {
+			t.Errorf("gave_address %v: got %d %v, want %d", gave, st, out["code"], want)
+		}
 	}
 }
 
