@@ -17,7 +17,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
@@ -348,7 +347,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		v := value{f.Name, f.Value}
 		if shown[v] == 0 {
 			// A mark says the body's names alone.
-			if code || said[f.Name] || i >= len(view.Fields) || !contract.SmallNumbers(f.Value, 1) {
+			if code || said[f.Name] || i >= len(view.Fields) {
 				return nil, false
 			}
 			if unsaid == nil {

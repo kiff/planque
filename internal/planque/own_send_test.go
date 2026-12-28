@@ -491,6 +491,21 @@ func TestANumberNoPageShowsGoesOnlyAsItWasSaid(t *testing.T) {
 	}
 }
 
+// A mark names the body's fields alone, so a number in the request's address
+// can't be said: it's its person's to see and send.
+func TestANumberInTheAddressIsntSaid(t *testing.T) {
+	e, g := plainCart(t, "id=70417")
+	e.b.Holds["add"].Query = []browser.HeldField{{Name: "qty", Value: "20"}}
+	start := time.Now()
+	_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
+	args := e.addToCart()
+	args["read"] = sc["read"]
+	out, sc := e.callAt(g, "run_a", start, browseAct, args)
+	if code(sc) != browser.CodeHeldSend || sc["state"] == "waits" || sc["form"] != nil || len(e.b.Arrived) != 0 {
+		t.Fatalf("told as if its number were said: %s %v", out, sc)
+	}
+}
+
 // Three digits may be a card's or a one-time code: under a field the page marks
 // so, or on a page that holds one, no number is said, and it's the person's to
 // send.
@@ -498,18 +513,27 @@ func TestACodeIsNeverSaidAsANumber(t *testing.T) {
 	for name, c := range map[string]struct {
 		body   string
 		fields []browser.Field
+		said   bool
 	}{
-		"under the code's own field":    {"id=70417&pin=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code"}}},
-		"under the card's own field":    {"id=70417&cvc=123", []browser.Field{{Ref: "f1", Label: "CVC", Name: "cvc", Kind: "card"}}},
-		"beside a code that was filled": {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code", Filled: true}}},
-		"beside a card that was filled": {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "CVC", Kind: "card", Filled: true}}},
+		"under the code's own field":     {"id=70417&pin=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code"}}, false},
+		"under the card's own field":     {"id=70417&cvc=123", []browser.Field{{Ref: "f1", Label: "CVC", Name: "cvc", Kind: "card"}}, false},
+		"beside a code nobody has typed": {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code"}}, true},
+		"beside a code that was filled":  {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code", Filled: true}}, false},
+		"beside a card that was filled":  {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "CVC", Kind: "card", Filled: true}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, g := plainCart(t, c.body, c.fields...)
-			_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopItem})
+			start := time.Now()
+			_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
 			args := e.addToCart()
 			args["read"] = sc["read"]
-			out, sc := e.call(g, browseAct, args)
+			out, sc := e.callAt(g, "run_a", start, browseAct, args)
+			if c.said {
+				if sc["state"] != "waits" {
+					t.Fatalf("not said: %s %v", out, sc)
+				}
+				return
+			}
 			if sc["state"] == "waits" || sc["form"] != nil || strings.Contains(out, "123") || len(e.b.Arrived) != 0 {
 				t.Fatalf("the code was said, or sent: %s %v", out, sc)
 			}
