@@ -273,10 +273,38 @@ func TestAScriptThatSendsTheFormAsShownGoesOnTheOneYes(t *testing.T) {
 	}
 }
 
-// A mark says each name and no figure, so a request is told by its mark only
-// where each quantity is what the step typed into the field of that name, or
-// what the page shows in it. Any other is its person's to see and send, and the
-// same call sends nothing, however late.
+// Invariant: a yes to a form whose page says no number under one of its names doesn't send that number: it's said first, and goes on the yes to it
+func TestAScriptWhoseNumberNobodyWasToldWaits(t *testing.T) {
+	e, g := plainCart(t, "id=70417&packs=20")
+	item := e.b.PageOf(fakes.ShopItem)
+	for i := range item.Controls {
+		if c := &item.Controls[i]; c.Ref == "add" {
+			c.Submits, c.Form = true, e.b.Holds["add"].Mark
+		}
+	}
+	e.b.Pages[fakes.ShopItem] = item
+	start := time.Now()
+	_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
+	args := e.addToCart()
+	args["read"] = sc["read"]
+	step := args["steps"].([]map[string]any)[0]
+	step["submits"], step["form"] = true, formOf(sc["page"].(map[string]any), "add")
+	out, sc := e.yes(g, start, args)
+	form, _ := sc["form"].(map[string]any)
+	if counts, _ := form["counts"].(map[string]any); sc["state"] != "waits" || counts["packs"] != "20" || len(e.b.Arrived) != 0 {
+		t.Fatalf("the number wasn't said, or went: %s %v, arrived %q", out, sc, e.b.Arrived)
+	}
+	step["form"] = form
+	if out, sc = e.yes(g, start.Add(time.Minute), args); len(e.b.Arrived) != 1 {
+		t.Fatalf("it didn't go on the yes to it: %s %v", out, sc)
+	}
+}
+
+// A mark says each name and no figure but its counts, so a request is told by its mark only
+// where each quantity is what the step typed into the field of that name, what
+// the page shows in it, or one that the mark says, since no field stands under
+// its name. Any other is its person's to see and send, and the same call sends
+// nothing, however late.
 func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 	const item, cart = "https://shop.example/pen", "https://shop.example/cart"
 	qty := func(v string) browser.HeldField { return browser.HeldField{Name: "qty", Value: v} }

@@ -580,10 +580,15 @@ accounted for: a whole number of at most three digits, or a value that stood in
 the page's own markup before the step. In any other case (a text that a step
 typed, a value of the script's own, a body in JSON) it says the site alone,
 and its person sees the request and sends it with **Send it**, as before.
-So is one with a quantity that isn't, by its name, what a step typed into that
-field or what the page shows in it, or without one that a step typed: the mark
-says each name and no figure, so a yes to it would be to a figure that nobody
-read. A quantity is any whole number under 1,000. And where a field shows a
+A quantity in it is, by its name, what a step typed into that field or what the
+page shows in it, and one that a step typed is there. **A quantity that no field
+stands for** (a plain "Add to cart" whose script sends `quantity=1`) is said in
+the mark, `counts: {"quantity": "1"}`, so whoever is asked reads it, and the
+request goes only by the call that says those very numbers. No number is said
+where a field of that name shows something else, where the request's view hides
+it, in the address, or on a page that holds a filled card or one-time code
+field: that request is its person's to see and send. The answer after it has the
+numbers under `sent`, and tells the taf to read the cart. A quantity is any whole number under 1,000. And where a field shows a
 number, nothing goes under its name but what it shows, however it's written
 ("1,000", "20 pcs", another script's digits). With a whole mark the step answers
 `held_send` with `state: "waits"` and the `form`, both the form and the next step
