@@ -246,6 +246,12 @@ func TestAFiringIsHeldOnlyOnceItsPersonIsTold(t *testing.T) {
 		if got := e.says(g, "POST"); got != "signed_out true" || len(e.kiff.SignedOutSeen()) != 2 {
 			t.Fatalf("%s, its next end: %s, %v", name, got, e.kiff.SignedOutSeen())
 		}
+		// Of several sites, the one that ended it is named.
+		two := *g
+		two.ID, two.Request.Browser = "grt_two", &BrowserRequest{Sites: []string{"shop.example", "bank.example"}}
+		if !e.s.heldIsTold(context.Background(), &two, "bank.example", at) || e.kiff.SignedOutSeen()[2].Vendor != "bank.example" {
+			t.Fatalf("%s, one site of two: %v", name, e.kiff.SignedOutSeen())
+		}
 	}
 }
 
