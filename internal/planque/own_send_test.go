@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -471,6 +472,8 @@ func TestANumberNoPageShowsGoesOnlyAsItWasSaid(t *testing.T) {
 					t.Skip("what's paused is sent as it is")
 				}
 				e, g := plainCart(t, "id=70417&qty=1")
+				var logs logLines
+				e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 				start := time.Now()
 				again := e.told(g, start)
 				if counts, _ := said(again)["counts"].(map[string]any); len(counts) != 1 || counts["qty"] != "1" {
@@ -485,6 +488,9 @@ func TestANumberNoPageShowsGoesOnlyAsItWasSaid(t *testing.T) {
 				}
 				if change == nil && e.b.Arrived[0] != ownArrived {
 					t.Errorf("arrived %q", e.b.Arrived)
+				}
+				if l := logs.String(); !strings.Contains(l, "browser session timing") || strings.Contains(l, "qty") || strings.Contains(l, "counts") {
+					t.Errorf("the log says what the page sent, or nothing: %s", l)
 				}
 			})
 		}
