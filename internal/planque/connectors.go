@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/logerr"
@@ -1344,6 +1345,7 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		// The person reads plain words; the vendor's own body stays in the log.
 		s.log().WarnContext(ctx, "vendor refused the sign-in", slog.String("grant", g.ID), slog.String("vendor_said", end.out.words(result.Reason)))
 		s.signInRefused(ctx, g, vendorName(g)+" no longer accepts this sign-in")
+		end.refused = saidNo(result)
 		return OpDone, toolResult(signInExpiredWords(vendorName(g)), true)
 	}
 	if result.Refused && result.Status == http.StatusForbidden && insufficientScopes(result.Reason) {
@@ -1355,20 +1357,33 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		return OpUnknown, answerLost("The connector did not return a confirmed result" + providerSaid(result) + ". This operation will not be sent again.")
 	}
 	if result.Refused {
-		return OpDone, toolResult(refusedWords(vendorName(g), result)+" No claim is made about whether an effect occurred.", true)
+		words := refusedWords(vendorName(g), result) + " No claim is made about whether an effect occurred."
+		if !result.ByVendor {
+			end.none = CodeServiceRefused
+			return OpDone, toolResult(words, true)
+		}
+		end.refused = saidNo(result)
+		return OpDone, toolResult(words, true)
 	}
 	if result.Withheld {
 		s.log().WarnContext(ctx, "answer withheld: its file's link couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
+		end.none = CodeAnswerWithheld
 		return OpDone, unreadAnswer(vendorName(g))
 	}
 	// What an answer holds that lets its reader in leaves it on its way out (way_out.go), so one that can't be read isn't passed on.
 	end.out.was.args = args
 	if !end.out.reads(result.Data) {
-		end.withheld = true
 		s.log().WarnContext(ctx, "answer withheld: its links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
+		end.none = CodeAnswerWithheld
 		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. Nothing was changed; try the read again.", true)
 	}
 	return OpDone, withFile(toolResult(string(result.Data), false), result.File)
+}
+
+// saidNo is a managed app's refusal, for refusedByApp. Whether the service read the app's answer whole isn't known, so it
+// never proves that nothing happened (contract.AppRefused.NothingHappened).
+func saidNo(r connector.Result) *appsNo {
+	return &appsNo{contract.AppRefused{Status: r.SaidStatus}, r.Code}
 }
 
 // refusedWords says who refused a connector call and why, so the taf can

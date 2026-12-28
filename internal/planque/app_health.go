@@ -33,18 +33,18 @@ const anotherApp = "another app"
 
 // ending is what one call leaves of how it ended, noted as it goes.
 type ending struct {
-	look, known bool                 // whether it only looked, once its permit is read
-	ended       bool                 // it ended here: not an answer repeated from the record
-	repeated    bool                 // the record answered: no call was made
-	state       string               // as finish recorded it
-	status      int                  // the app's own HTTP status, when it gave one
-	signedOut   bool                 // the app refused the sign-in itself
-	withheld    bool                 // the app answered and planque couldn't pass it on
-	refused     *contract.AppRefused // what planque saw of the app's own refusal, for KIFF
-	busy        string               // why it was answered browser_busy, never said in the answer
-	check       string               // which check refused its arguments, never said in the answer
-	argument    string               // the one it's about, by its name alone
-	out         wayOut               // whose words the answer holds, once the tool is known
+	look, known bool    // whether it only looked, once its permit is read
+	ended       bool    // it ended here: not an answer repeated from the record
+	repeated    bool    // the record answered: no call was made
+	state       string  // as finish recorded it
+	status      int     // the app's own HTTP status, when it gave one
+	signedOut   bool    // the app refused the sign-in itself
+	none        string  // planque's code for a call that was sent and has no answer of the app's to pass on (saysNone)
+	refused     *appsNo // what planque saw of the app's own refusal
+	busy        string  // why it was answered browser_busy, never said in the answer
+	check       string  // which check refused its arguments, never said in the answer
+	argument    string  // the one it's about, by its name alone
+	out         wayOut  // whose words the answer holds, once the tool is known
 }
 
 type endingKey struct{}
@@ -94,8 +94,8 @@ func (e *ending) how(res any) (end, code string) {
 		return endNoAnswer, code
 	case code == contract.CodeWaitsAtApp:
 		return endByApp, code
-	case e.withheld:
-		return endByUs, "answer_withheld"
+	case code == CodeServiceRefused:
+		return endByApp, code
 	case !e.ended || e.state == OpNotSent || code != "" && code != contract.CodeAnswerLost:
 		return endByUs, code
 	case e.status >= 300:

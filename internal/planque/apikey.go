@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/kiff/cloud/contract"
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
@@ -1149,7 +1150,8 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		// A status alone never says nothing happened (a batch can answer 400
 		// after part of it ran): KIFF is told what planque saw, and decides
 		// whether the call stays counted (contract.AppRefused).
-		endingOf(ctx).refused = &contract.AppRefused{Status: ans.Status, Whole: !ans.Cut && json.Valid(ans.Body), One: oneThing(args)}
+		_, code := connector.SaysNo(ans.Body, key)
+		endingOf(ctx).refused = &appsNo{contract.AppRefused{Status: ans.Status, Whole: !ans.Cut && json.Valid(ans.Body), One: oneThing(args)}, code}
 		return OpDone, toolResult(fmt.Sprintf("%s refused it (%d): %s", host, ans.Status, text), true)
 	}
 	endingOf(ctx).out.was.args, _ = json.Marshal(args)

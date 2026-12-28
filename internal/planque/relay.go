@@ -95,6 +95,21 @@ func notKnown(code, text string) map[string]any {
 	return r
 }
 
+// Two more ends of a call that was sent, with no answer of the app's to pass on. planque's own codes: they're told, and no
+// proof of what the call did.
+const (
+	CodeAnswerWithheld = "answer_withheld" // the app answered, and planque couldn't read the answer to pass it on
+	CodeServiceRefused = "service_refused" // the service that reaches the app said no itself, so the app may never have heard of it
+)
+
+// noAnswer is what's answered to a call that was sent and has no answer of the app's to pass on, with why.
+func noAnswer(code, text string) map[string]any { return saysNone(toolResult(text, true), code) }
+
+func saysNone(r map[string]any, code string) map[string]any {
+	r["structuredContent"] = map[string]any{"refused_by": contract.RefusedByConnection, "code": code, "sent": true}
+	return r
+}
+
 // answerLost is notKnown where no answer came, or one that says nothing of the call: a server's own fault, or a redirect.
 func answerLost(text string) map[string]any { return notKnown(contract.CodeAnswerLost, text) }
 
@@ -548,7 +563,11 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		return s.completed(ctx, g, name, claim, op, OpDone, res)
 	case errors.As(err, &rpc):
 		end.status = rpc.HTTPStatus
-		return s.finish(ctx, claim, op, OpDone, toolResult(serverOf(g)+" returned an error: "+rpc.Message, true))
+		no := appsNo{}
+		if rpc.HTTPStatus >= 400 {
+			no.Status = rpc.HTTPStatus
+		}
+		return s.finish(ctx, claim, op, OpDone, refusedByApp(toolResult(serverOf(g)+" returned an error: "+rpc.Message, true), no))
 	case errors.Is(err, mcp.ErrUnauthorized), errors.As(err, &ce) && !ce.Sent:
 		code := CodeVendorUnreachable
 		if errors.Is(err, mcp.ErrUnauthorized) {

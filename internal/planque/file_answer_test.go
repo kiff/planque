@@ -67,7 +67,8 @@ func TestACallsRecordHoldsNoneOfItsFile(t *testing.T) {
 	}
 	// An answer whose link couldn't be taken out isn't passed on, nor its file.
 	e.s.Connectors["composio"] = givesAFile{Provider: real, withheld: true}
-	if held := call("op_held"); strings.Contains(held, blob) || strings.Contains(held, "reply_demo") || !strings.Contains(held, "isn't passed on") {
+	if held := call("op_held"); strings.Contains(held, blob) || strings.Contains(held, "reply_demo") || !strings.Contains(held, "isn't passed on") ||
+		!strings.Contains(held, `"refused_by":"connection"`) || !strings.Contains(held, CodeAnswerWithheld) {
 		t.Fatalf("withheld: %s", held)
 	}
 	// A saved mail is text: a link in it that lets its holder in is left out, as in any answer. An ordinary one stays.

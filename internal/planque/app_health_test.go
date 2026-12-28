@@ -214,8 +214,12 @@ func TestEveryWayToAnAppSaysItsStatus(t *testing.T) {
 
 // An answer planque couldn't pass on isn't right: the person got none.
 func TestAnAnswerWithheldIsNotRight(t *testing.T) {
-	e := &ending{ended: true, state: OpDone, withheld: true}
-	if end, code := e.how(toolResult("not passed on", true)); end != endByUs || code != "answer_withheld" {
+	e := &ending{ended: true, state: OpDone}
+	if end, code := e.how(unreadAnswer("Helpdesk")); end != endByUs || code != CodeAnswerWithheld {
+		t.Errorf("%s %s", end, code)
+	}
+	// The service that reaches the app said no itself: that's no refusal of planque's.
+	if end, code := e.how(noAnswer(CodeServiceRefused, "refused")); end != endByApp || code != CodeServiceRefused {
 		t.Errorf("%s %s", end, code)
 	}
 }

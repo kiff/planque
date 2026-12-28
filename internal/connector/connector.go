@@ -341,6 +341,10 @@ type Result struct {
 	Reason   string
 	ByVendor bool
 	Status   int
+	// SaidStatus and Code are the vendor's own status and error code, where its refusal gives them (SaysNo): they're told, and
+	// nothing is decided by them.
+	SaidStatus int
+	Code       string
 	// AccountName is the account's name as the provider read it before the
 	// call (Account.Name).
 	AccountName string
@@ -388,6 +392,75 @@ func Reason(raw []byte, secrets ...string) string {
 		text = string(r[:maxReason-1]) + "…"
 	}
 	return text
+}
+
+// errorCode is the shape of an app's own error code ("FAILED_PRECONDITION", "ErrorAccessDenied", "resource_missing"): one
+// word, never a sentence, which could quote what the call was about.
+var errorCode = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{1,63}$`)
+
+// SaysNo is the HTTP status and the error code that an app's refusal gives of itself, in JSON, or 0 and "" where it gives
+// none that reads as one: {"error":{"code":"ErrorAccessDenied"}}, {"error":{"code":400,"status":"FAILED_PRECONDITION"}},
+// {"error":"channel_not_found"}, {"status_code":403}. What stands in no such place is never guessed from the words, and a
+// code that holds one of secrets, or has a secret's shape, is none.
+func SaysNo(raw []byte, secrets ...string) (status int, code string) {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, ""
+	}
+	status, code = saysNo(v, 0)
+	if secretShapes.MatchString(code) || slices.ContainsFunc(secrets, func(s string) bool {
+		s = strings.TrimSpace(s)
+		return s != "" && strings.Contains(code, s)
+	}) {
+		code = ""
+	}
+	return status, code
+}
+
+// saysNo reads v, an error or what holds one, the inner one first: an app's code stands in it, and what a service that
+// passes it on adds of its own stands around it.
+func saysNo(v any, depth int) (status int, code string) {
+	if depth > 4 {
+		return 0, ""
+	}
+	switch x := v.(type) {
+	case string:
+		var in map[string]any
+		if json.Unmarshal([]byte(x), &in) == nil {
+			return saysNo(in, depth+1) // an error passed on as text
+		}
+		if errorCode.MatchString(x) {
+			return 0, x
+		}
+	case []any:
+		if len(x) > 0 {
+			return saysNo(x[0], depth+1)
+		}
+	case map[string]any:
+		for _, k := range []string{"error", "errors"} {
+			if in, ok := x[k]; ok {
+				status, code = saysNo(in, depth+1)
+				break
+			}
+		}
+		// A record's status or type is no error's, so only an error's own are read: in an object that isn't the answer itself.
+		for _, k := range []string{"code", "status", "status_code", "type"} {
+			if depth == 0 && (k == "status" || k == "type") {
+				continue
+			}
+			switch y := x[k].(type) {
+			case float64:
+				if n := int(y); status == 0 && y == float64(n) && n >= 400 && n <= 599 {
+					status = n
+				}
+			case string:
+				if code == "" && errorCode.MatchString(y) {
+					code = y
+				}
+			}
+		}
+	}
+	return status, code
 }
 
 func messageOf(v any) string {
