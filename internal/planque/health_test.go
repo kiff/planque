@@ -282,6 +282,32 @@ func TestWhatSendsATafToASignIn(t *testing.T) {
 	}
 }
 
+// A page asked for on one of a connection's sites, and answered by another
+// one's sign-in, says nothing of either: the first may use the second's, and
+// the person may still be signed in to both. Only the site that was asked and
+// answered with its own sign-in is noted.
+func TestAnotherSitesSignInSaysNothingOfEither(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connectSites("shop.example", "school.example")
+	signIn := browser.Page{URL: "https://id.school.example/start", Fields: []browser.Field{{Kind: "password"}}}
+	for _, c := range []struct {
+		asked string
+		want  int
+	}{
+		{"https://shop.example/orders", 0},
+		{"https://school.example/timetable", 1},
+	} {
+		e.s.noteSentToSignIn(context.Background(), g, c.asked, signIn)
+		items, err := e.s.KV.Query(context.Background(), tenantPK(tenant), "HEALTH#"+g.ID+"#")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != c.want {
+			t.Fatalf("asked for %s, sent to %s: %d noted, want %d", c.asked, signIn.URL, len(items), c.want)
+		}
+	}
+}
+
 // A sign-in has ended once each cookie the site keeps has passed its end, or
 // once a session ends with none of them left. One session cookie among them
 // has no end anybody can say.
