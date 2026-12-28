@@ -1,0 +1,1 @@
+- **A "$" at a shop is the dollar that the shop says.** Every "$" stood as US dollars on an approval, at a Canadian or an Australian shop too, and "R$" as well. It's read from what's written beside it, or from what the page says of its prices. Where the page doesn't say which, the total stands with no currency, and a taf can't pay there.
