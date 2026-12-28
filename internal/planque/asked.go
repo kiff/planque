@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/openapi"
+	"github.com/kiff/planque/internal/profile"
 )
 
 // maxTools is the most tools one connection takes.
@@ -155,8 +156,37 @@ func (q *askedTools) unlisted() *toolRefusal {
 		Msg: serverOf(q.on) + " has no tool named " + strings.Join(said, ", ") + " now; it lists: " + lists + ". Read grant " + q.on.ID + "'s catalog and take a name from it"}
 }
 
-// profileMisfit is a request's profile that can't be taken with its tools, as one of the request's faults.
-func profileMisfit(err error) *toolRefusal { return &toolRefusal{Field: "profile", Msg: err.Error()} }
+// profileMisfit is why sent, a request's profile, can't be taken with its tools, as one of the request's faults: each of why.
+// Where none was sent, or it can't be read, it's said once what a profile holds, for these tools and what's known of it, and
+// what was found wrong: nobody is told the form anywhere else, and one who learns it a refusal at a time gives up first.
+func profileMisfit(sent json.RawMessage, known profile.Profile, tools []ToolRequest, why ...error) *toolRefusal {
+	shape := func() string {
+		names := make([]string, len(tools))
+		for i, t := range tools {
+			names[i] = cmpName(t)
+		}
+		return ". It's this, with what each field holds between < and >: " + profile.Shape(known, names)
+	}
+	if len(sent) == 0 {
+		return &toolRefusal{Field: "profile", Msg: "these tools go with a profile, which says what each does and is approved with them, and none was sent" + shape()}
+	}
+	wrong := profile.Faults(sent)
+	if len(wrong) > 0 {
+		return &toolRefusal{Field: "profile", Msg: "the profile can't be read: " + eachOnce(wrong) + shape()}
+	}
+	return &toolRefusal{Field: "profile", Msg: eachOnce(why)}
+}
+
+// eachOnce is each of errs, and one that two checks found is said once.
+func eachOnce(errs []error) string {
+	var said []string
+	for _, err := range errs {
+		if err != nil && !slices.Contains(said, err.Error()) {
+			said = append(said, err.Error())
+		}
+	}
+	return strings.Join(said, "; ")
+}
 
 // operationOf is where snap has the operation, or -1.
 func operationOf(snap *openapi.Snapshot, name string) int {

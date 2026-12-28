@@ -288,6 +288,22 @@ func bindProfileTransport(raw json.RawMessage, api *APIRequest, server, header s
 	return nil
 }
 
+// draftedFor is what a drafted profile holds on this connection whatever its tools: what bindProfileTransport and
+// connectorProfileVendor hold it to, and what approved, the one its owner signed, has already.
+func draftedFor(api *APIRequest, vendor string, approved json.RawMessage) profile.Profile {
+	if p, err := profile.Parse(approved); err == nil {
+		return profile.Profile{Vendor: p.Vendor, Transport: p.Transport, Pin: p.Pin}
+	}
+	known := profile.Profile{Vendor: vendor, Transport: "mcp", Pin: profile.Pin{Kind: "none"}}
+	if api != nil {
+		known.Transport = "rest"
+		if api.VersionPin != nil {
+			known.Pin = profile.Pin{Kind: "header", Value: api.VersionPin.Value}
+		}
+	}
+	return known
+}
+
 func profileLookup(read profile.Read, resource string) (*kiff.UnitLookup, error) {
 	if resource == "" || len(read.Args) != 1 {
 		return nil, errors.New("a measurement read must take the call's resource in one argument")

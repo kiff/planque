@@ -30,10 +30,10 @@ const MaxOperations = 200
 type Profile struct {
 	V string `json:"v"`
 	// Vendor is the name people read ("Stripe", "Holded").
-	Vendor string `json:"vendor"`
+	Vendor string `json:"vendor" says:"the app's name, 1 to 80 characters"`
 	// Transport is how the vendor is reached: "mcp" (its MCP server) or
 	// "rest" (its HTTP API, by key or OAuth).
-	Transport string `json:"transport"`
+	Transport string `json:"transport" says:"rest where the connection is to an HTTP API, mcp where it's to an MCP server"`
 	// Pin is the vendor version the profile was read from. An MCP server
 	// can't be pinned: its pin is {"kind": "none"}.
 	Pin Pin `json:"pin"`
@@ -65,27 +65,27 @@ type Pin struct {
 // Operation is one tool or endpoint the connection offers.
 type Operation struct {
 	// Tool is the operation's name at the gateway, as the agent calls it.
-	Tool string `json:"tool"`
+	Tool string `json:"tool" says:"the tool's name, as it stands in this request's tools"`
 	// Title says what it does, in a few words ("Refund a payment").
-	Title string `json:"title"`
+	Title string `json:"title" says:"what it does, in a few words, 1 to 80 characters"`
 	// Kind is "read" or "write".
-	Kind string `json:"kind"`
+	Kind string `json:"kind" says:"read, or write"`
 	// Effect is what a write does; empty for a read.
-	Effect string `json:"effect,omitempty"`
+	Effect string `json:"effect,omitempty" says:"a write's alone, and left out of a read: sends (a message or an email leaves), writes (it changes a record), none_until_approved (a draft), records_money or moves_money"`
 	// Shape is "single" or "batch": descriptive, never evidence.
-	Shape    string    `json:"shape,omitempty"`
-	Resource *Resource `json:"resource,omitempty"`
-	Amount   *Amount   `json:"amount,omitempty"`
+	Shape    string    `json:"shape,omitempty" says:"single, or batch"`
+	Resource *Resource `json:"resource,omitempty" when:"what it acts on, and for a send, or a draft that's for somebody, who gets it"`
+	Amount   *Amount   `json:"amount,omitempty" when:"with records_money or moves_money, and with nothing else, its amount"`
 	// VerifyRead is the echo: a read after a 2xx write that gives the
 	// amount the vendor used, or shows the write took effect.
-	VerifyRead *VerifyRead `json:"verify_read,omitempty"`
+	VerifyRead *VerifyRead `json:"verify_read,omitempty" when:"a read that shows the write took effect"`
 	// Marker is the vendor field planque writes the operation id into.
-	Marker *Marker `json:"marker,omitempty"`
+	Marker *Marker `json:"marker,omitempty" when:"the vendor's free field that keeps the operation's id"`
 	// StatusRead finds this operation without sending it again.
-	StatusRead *StatusRead `json:"status_read,omitempty"`
+	StatusRead *StatusRead `json:"status_read,omitempty" when:"a read that finds the operation without sending it again"`
 	NoEffect   *NoEffect   `json:"no_effect,omitempty"`
 	// RequiredArguments are arguments planque requires before sending.
-	RequiredArguments []string `json:"required_arguments,omitempty"`
+	RequiredArguments []string `json:"required_arguments,omitempty" when:"arguments that a call always needs" says:"an argument's name"`
 	// RecordURL is where the owner looks at the vendor's record of this
 	// operation's resource ("https://dashboard.stripe.com/payments/{resource}"):
 	// an https address at the vendor, with the resource's id path-escaped
@@ -96,27 +96,27 @@ type Operation struct {
 	// LabelRead is a read of the same profile that gives the resource's own
 	// name (a customer's name, an invoice's number), for the words KIFF
 	// asks with; it needs a resource.
-	LabelRead *Read `json:"label_read,omitempty"`
+	LabelRead *Read `json:"label_read,omitempty" when:"a read that gives the resource's own name"`
 	// Claim marks a write as a kind of action (dispute_answer, reminder)
 	// that one agent at a time makes on one object, its resource: KIFF's
 	// gateway refuses a second agent's call of that kind on that object
 	// while the first's is being decided, held or sent. It needs a resource.
-	Claim string `json:"claim,omitempty"`
+	Claim string `json:"claim,omitempty" when:"a write that one agent at a time makes on one resource" says:"its kind of action, lowercase letters and _"`
 	// AskEachCall holds every call of a write for the Card's owner, however
 	// much room the Card has (KIFF's gateway asks the owner on each), and a
 	// permit minted from that approval names it. For a website's checkout.
-	AskEachCall bool `json:"ask_each_call,omitempty"`
+	AskEachCall bool `json:"ask_each_call,omitempty" when:"a write that its owner is asked about at every call" says:"true"`
 	// CardMayBuy says of a browser's pay held so that a Card its owner signed may still let one by, up to its figure: the
 	// line they approve says it (KIFF writes it), and nothing else changes.
 	CardMayBuy bool `json:"card_may_buy,omitempty"`
 	// ClaimRelated names a related charge the agent is shown the refunds
 	// already made on: {kind: "refund", path}, its path in the read the
 	// operation's amount lookup makes (a dispute's charge). It never blocks.
-	ClaimRelated *ClaimRelated `json:"claim_related,omitempty"`
+	ClaimRelated *ClaimRelated `json:"claim_related,omitempty" when:"a write on something whose charge may have refunds"`
 	// Completes says the write's outcome comes later, as one of the app's
 	// events: the run that made the call waits for it (kiff/planque#86's
 	// slow tools). Only a write.
-	Completes *Completes `json:"completes,omitempty"`
+	Completes *Completes `json:"completes,omitempty" when:"a write whose outcome comes later, as one of the app's events"`
 	// Case makes a refund go through KIFF's governed path: the reads that
 	// give its facts, where the call names its charge, and the app event
 	// that brings a refund's later state. KIFF decides on it; planque
@@ -190,11 +190,11 @@ const CaseKindRefund = "refund"
 // carries the same handle (EventKey), how long a run waits (TimeoutS, 60
 // seconds to 3 days), and the words the owner reads for the wait.
 type Completes struct {
-	Event    string `json:"event"`
-	Key      string `json:"key"`
-	EventKey string `json:"event_key"`
-	TimeoutS int    `json:"timeout_s"`
-	Words    string `json:"words"`
+	Event    string `json:"event" says:"the event's slug"`
+	Key      string `json:"key" says:"where the call's answer has the id to match"`
+	EventKey string `json:"event_key" says:"where the event has the same id"`
+	TimeoutS int    `json:"timeout_s" says:"how long to wait, 60 to 259200 seconds"`
+	Words    string `json:"words" says:"what's waited for, in the owner's words, one line"`
 }
 
 // Timeout bounds a wait: at least a minute, at most three days (a bank
@@ -207,10 +207,10 @@ const (
 // Resource is what a call acts on, bound by the vendor's id.
 type Resource struct {
 	// Arg or Path is where the call carries the vendor's id.
-	Arg  string `json:"arg,omitempty"`
-	Path string `json:"path,omitempty"`
+	Arg  string `json:"arg,omitempty" says:"the argument that carries its id or address; or give path"`
+	Path string `json:"path,omitempty" says:"its dotted path in the arguments; or give arg"`
 	// Noun is what it is, singular ("channel", "payment", "page").
-	Noun string `json:"noun"`
+	Noun string `json:"noun" says:"what it is, one word: thread, invoice"`
 	// Outside: for a sends operation, the recipient may be outside the
 	// account's domain, a class of its own in the words. For a draft
 	// (none_until_approved), what it drafts reaches people outside once the
@@ -218,7 +218,7 @@ type Resource struct {
 	// A pointer, so false is kept as said: a draft that stays inside says
 	// outside: false and opts out of the disclosure, which a draft carries by
 	// default; not said (nil) is not the same as false.
-	Outside *bool `json:"outside,omitempty"`
+	Outside *bool `json:"outside,omitempty" says:"on a send or a draft alone: true where it can reach people outside the owner's company, else false"`
 	// Only are the addresses that every message goes to, where the request
 	// fixes them and leaves the agent nothing that names somebody. planque
 	// alone fills it, from the request, whatever was sent (sayWhoReached),
@@ -230,65 +230,65 @@ type Resource struct {
 type Amount struct {
 	// From is "argument", "path", "read" or "checkout_block" (a reviewed
 	// browser's pay: the connection server's signed checkout block).
-	From string `json:"from"`
-	Arg  string `json:"arg,omitempty"`
-	Path string `json:"path,omitempty"`
+	From string `json:"from" says:"argument, path or read"`
+	Arg  string `json:"arg,omitempty" says:"with argument: the argument's name"`
+	Path string `json:"path,omitempty" says:"with path: its dotted path in the arguments"`
 	// Read is the read that says the amount, for From "read".
-	Read *Read `json:"read,omitempty"`
+	Read *Read `json:"read,omitempty" says:"with read"`
 	// Format is "integer_minor" (8000 is 80.00 at scale 2) or
 	// "decimal_string" ("80.00"), which KIFF converts exactly and refuses
 	// with more decimals than Scale.
-	Format string `json:"format"`
-	Scale  int    `json:"scale"`
+	Format string `json:"format" says:"integer_minor (8000 is 80.00) or decimal_string (80.00)"`
+	Scale  int    `json:"scale" says:"the currency's decimals: 2 for EUR, 0 for JPY"`
 	// Unit is the ISO 4217 currency, or UnitRead says where to read it.
-	Unit     string `json:"unit,omitempty"`
+	Unit     string `json:"unit,omitempty" says:"its ISO 4217 code: EUR"`
 	UnitRead *Read  `json:"unit_read,omitempty"`
 }
 
 // Read is one read operation of the same profile and the result path it
 // takes a value from.
 type Read struct {
-	Tool string `json:"tool"`
+	Tool string `json:"tool" says:"a read of this profile"`
 	// Args maps the read's arguments to the call's: "$args.<name>" or
 	// "$result.<path>"; anything else is sent as written.
-	Args map[string]string `json:"args,omitempty"`
-	Path string            `json:"path"`
+	Args map[string]string `json:"args,omitempty" says:"that read's argument: $args. and an argument of the call"`
+	Path string            `json:"path" says:"the value's dotted path in the answer"`
 }
 
 // VerifyRead is the echo after a 2xx write.
 type VerifyRead struct {
-	Tool       string            `json:"tool"`
-	Args       map[string]string `json:"args,omitempty"`
-	AmountPath string            `json:"amount_path,omitempty"`
-	DoneWhen   *Equals           `json:"done_when,omitempty"`
+	Tool       string            `json:"tool" says:"a read of this profile"`
+	Args       map[string]string `json:"args,omitempty" says:"that read's argument: $args. and an argument of the call"`
+	AmountPath string            `json:"amount_path,omitempty" says:"where the answer has the amount; or give done_when"`
+	DoneWhen   *Equals           `json:"done_when,omitempty" says:"or"`
 }
 
 // Equals is a result path and the value that shows the write took effect.
 type Equals struct {
-	Path   string `json:"path"`
-	Equals string `json:"equals"`
+	Path   string `json:"path" says:"a dotted path in the answer"`
+	Equals string `json:"equals" says:"what stands there once it's done"`
 }
 
 // Marker is the vendor's free field that keeps the operation id.
 type Marker struct {
-	Field string `json:"field"`
+	Field string `json:"field" says:"its dotted path in the arguments"`
 }
 
 // StatusRead finds the operation by its marker, a list filter or a
 // reference the vendor returns; or None, quoting the vendor's docs that
 // say there is no way to check.
 type StatusRead struct {
-	Tool string            `json:"tool,omitempty"`
-	Args map[string]string `json:"args,omitempty"`
+	Tool string            `json:"tool,omitempty" says:"a read of this profile"`
+	Args map[string]string `json:"args,omitempty" says:"that read's argument: $args. and an argument of the call"`
 	// Match is the result path compared with the operation id.
-	Match string `json:"match,omitempty"`
-	None  string `json:"none,omitempty"`
+	Match string `json:"match,omitempty" says:"where the answer has the operation's id"`
+	None  string `json:"none,omitempty" says:"in place of the three: the vendor's own words that there's no way to check"`
 }
 
 // ClaimRelated is an operation's claim_related.
 type ClaimRelated struct {
-	Kind string `json:"kind"`
-	Path string `json:"path"`
+	Kind string `json:"kind" says:"refund"`
+	Path string `json:"path" says:"the charge's dotted path in what the amount's read answers"`
 }
 
 // NoEffect lists the vendor statuses that mean nothing happened, with the
@@ -361,63 +361,78 @@ const MaxVendor = 80
 // Validate checks the profile's shape and the floor rules a profile
 // itself can break. Every message names the operation and field.
 func (p Profile) Validate() error {
+	if all := p.faults(); len(all) > 0 {
+		return all[0].err
+	}
+	return nil
+}
+
+// faults is everything wrong with what p holds: of an operation, its first fault.
+func (p Profile) faults() []fault {
+	var all []fault
+	wrong := func(at string, err error) { all = append(all, fault{at: at, err: err}) }
 	if p.V != Version {
-		return fmt.Errorf("profile: v must be %q", Version)
+		wrong("v", fmt.Errorf("profile: v must be %q", Version))
 	}
 	if strings.TrimSpace(p.Vendor) == "" || len(p.Vendor) > MaxVendor {
-		return errors.New("profile: vendor is the vendor's name, 1 to 80 characters")
+		wrong("vendor", errors.New("profile: vendor is the vendor's name, 1 to 80 characters"))
 	}
 	switch p.Transport {
 	case "mcp", "rest":
 	default:
-		return errors.New(`profile: transport is "mcp" or "rest"`)
+		wrong("transport", errors.New(`profile: transport is "mcp" or "rest"`))
 	}
 	switch p.Pin.Kind {
 	case "none":
 		if p.Pin.Value != "" {
-			return errors.New("profile: pin none takes no value")
+			wrong("pin", errors.New("profile: pin none takes no value"))
 		}
 	case "header", "base_path":
 		if p.Transport == "mcp" {
-			return errors.New("profile: an MCP server can't be pinned to a version; its pin is none")
-		}
-		if strings.TrimSpace(p.Pin.Value) == "" {
-			return errors.New("profile: pin " + p.Pin.Kind + " needs its value")
+			wrong("pin", errors.New("profile: an MCP server can't be pinned to a version; its pin is none"))
+		} else if strings.TrimSpace(p.Pin.Value) == "" {
+			wrong("pin", errors.New("profile: pin "+p.Pin.Kind+" needs its value"))
 		}
 	default:
-		return errors.New(`profile: pin.kind is "header", "base_path" or "none"`)
+		wrong("pin", errors.New(`profile: pin.kind is "header", "base_path" or "none"`))
 	}
 	switch p.Source {
 	case "catalog":
 		if p.CatalogEntry == "" {
-			return errors.New("profile: a catalog profile names its catalog_entry")
+			wrong("source", errors.New("profile: a catalog profile names its catalog_entry"))
 		}
 	case "drafted":
 		if p.CatalogEntry != "" {
-			return errors.New("profile: a drafted profile has no catalog_entry")
+			wrong("source", errors.New("profile: a drafted profile has no catalog_entry"))
 		}
 	default:
-		return errors.New(`profile: source is "catalog" or "drafted"`)
+		wrong("source", errors.New(`profile: source is "catalog" or "drafted"`))
 	}
 	if len(p.Operations) == 0 || len(p.Operations) > MaxOperations {
-		return fmt.Errorf("profile: 1 to %d operations", MaxOperations)
+		wrong("operations", fmt.Errorf("profile: 1 to %d operations", MaxOperations))
+		return all
 	}
-	byTool := map[string]Operation{}
-	for _, o := range p.Operations {
+	byTool, named := map[string]Operation{}, true
+	for i, o := range p.Operations {
+		at := listed("operations", i, o.Tool)
 		if !toolName.MatchString(o.Tool) {
-			return fmt.Errorf("profile: operation tool %q: letters, digits, _ . - only", o.Tool)
-		}
-		if _, dup := byTool[o.Tool]; dup {
-			return fmt.Errorf("profile: operation %s is named twice", o.Tool)
+			named = false
+			wrong(at, fmt.Errorf("profile: operation tool %q: letters, digits, _ . - only", o.Tool))
+		} else if _, dup := byTool[o.Tool]; dup {
+			named = false
+			wrong(at, fmt.Errorf("profile: operation %s is named twice", o.Tool))
 		}
 		byTool[o.Tool] = o
 	}
-	for _, o := range p.Operations {
+	if !named {
+		return all // an operation's own fault is said by its name
+	}
+	for i, o := range p.Operations {
 		if err := p.validateOp(o, byTool); err != nil {
-			return fmt.Errorf("profile: operation %s: %w", o.Tool, err)
+			wrong(listed("operations", i, o.Tool), fmt.Errorf("profile: operation %s: %w", o.Tool, err))
 		}
 	}
-	return nil
+	return all
 }
 
 func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
