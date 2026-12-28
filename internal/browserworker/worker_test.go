@@ -339,7 +339,7 @@ func TestWorkerReadsTheWholeFigure(t *testing.T) {
 	for written, want := range map[string]string{
 		"€1299": "1299.00 EUR", "1299 €": "1299.00 EUR", "1299,00 €": "1299.00 EUR", "1499 EUR": "1499.00 EUR",
 		"JPY 15000": "15000 JPY", "€1,299.00": "1299.00 EUR", "1.299,00 €": "1299.00 EUR", "1 299,00 €": "1299.00 EUR",
-		"CHF 1'299.00": "1299.00 CHF", "€84.20": "84.20 EUR", "$1999.99": "1999.99 USD", "1,299.5 €": "",
+		"CHF 1'299.00": "1299.00 CHF", "€84.20": "84.20 EUR", "$1999.99": "1999.99 ", "1,299.5 €": "",
 		"€1.299": "1299.00 EUR", "€ 1299.-": "1299.00 EUR", "2 × €1299": "1299.00 EUR", "€12999.00": "12999.00 EUR",
 		// A space groups thousands only with a comma decimal or none, never
 		// after a quantity: a quantity and a price give no figure, never

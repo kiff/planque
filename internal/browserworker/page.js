@@ -579,7 +579,7 @@
 
   // The checkout's total: one amount next to a "total" word, in one
   // currency. Two different candidates, or none, is no total read.
-  const codes = 'EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|CZK|HUF|JPY|CAD|AUD|BRL|MXN';
+  const codes = 'EUR|USD|GBP|CHF|SEK|NOK|DKK|PLN|CZK|HUF|JPY|CAD|AUD|NZD|HKD|SGD|BRL|MXN';
   // A figure is a whole number: grouped by threes ("1,299.00", "1.299,00",
   // "1 299,00", "1'299.00") or not grouped at all ("1299", "1299,00"),
   // never a part of one. It starts after no digit or separator and ends
@@ -593,8 +593,33 @@
   // a space and three digits ("EUR 2 149.00"): such a line gives no figure
   // rather than a wrong one.
   const figure = "(?<![\\d.,'’]|\\d\\s)(\\d{1,3}(?:[.,'’]\\d{3})+(?:[.,]\\d{2})?|(?<!(?:(?:^|[^A-Za-z])[xX×]|\\b(?:[Qq]ty|QTY|[Qq]té|[Mm]enge|[Aa]nzahl|[Qq]uantity|[Qq]uantité|[Qq]uantità|[Cc]antidad|[Cc]ant|[Aa]a?ntall?|[Qq]uantidade|[Qq]td|[Ii]lość|[Ss]tk|[Ss]tück)\\.?:?)\\s?)\\d{1,3}(?:\\s\\d{3})+(?:,\\d{2})?|\\d+(?:[.,]\\d{2})?)(?![.,'’]?\\d|\\s\\d{3}(?!\\d))";
-  const money = new RegExp('(?:(' + codes + ')|([€$£]))\\s?' + figure + '|' + figure + '\\s?(?:(' + codes + ')|([€$£]))', 'g');
-  const symbol = {'€': 'EUR', '$': 'USD', '£': 'GBP'};
+  // A "$" is a dollar, and which one is what's written beside it: "CA$12",
+  // "CAD $12", "$12 CAD", "12,00 $ CA". "R$" is no dollar at all.
+  const money = new RegExp('(?:(' + codes + ')\\s?[$€£]?|(?:(?<![A-Z])([A-Z]{1,3})(?=\\$))?([€$£]))\\s?' + figure + '(?:\\s?(' + codes + ')(?![A-Za-z]|\\s?\\d))?|' +
+    figure + '\\s?(?:(' + codes + ')|([€$£])(?:\\s?(' + codes + '|US|CA|AU|NZ)(?![A-Za-z]))?)', 'g');
+  const beside = {US: 'USD', C: 'CAD', CA: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', S: 'SGD', SG: 'SGD', MX: 'MXN', R: 'BRL'};
+  // One that stands alone is the one dollar that the page names: in what it
+  // tells machines of its prices, else by its code in its text, else by the
+  // country of its language. None, or two, and the amount has no currency:
+  // it's said as the page shows it, and never as US dollars.
+  const dollars = {US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', SG: 'SGD', MX: 'MXN'};
+  const dollar = (() => {
+    const one = list => {
+      const said = [...new Set(list)];
+      return said.length === 1 && Object.values(dollars).includes(said[0]) ? said[0] : '';
+    };
+    const told = [...document.querySelectorAll('meta[property$="price:currency"], [itemprop="priceCurrency"]')]
+      .map(el => clean(el.getAttribute('content') || el.textContent).toUpperCase());
+    for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
+      for (const m of el.textContent.matchAll(/"priceCurrency"\s*:\s*"([A-Za-z]{3})"/g)) told.push(m[1].toUpperCase());
+    }
+    if (told.length) return one(told);
+    const text = document.body ? document.body.innerText : '';
+    const named = [...text.matchAll(new RegExp('\\b(' + Object.values(dollars).join('|') + ')\\b', 'g'))].map(m => m[1]);
+    if (named.length) return one(named);
+    return dollars[(document.documentElement.lang.split('-')[1] || '').toUpperCase()] || '';
+  })();
+  const currencyOf = (sign, near) => sign === '€' ? 'EUR' : sign === '£' ? 'GBP' : near ? beside[near] || (codes.split('|').includes(near) ? near : '') : dollar;
   // Each amount is written at its currency's ISO 4217 exponent, as planque
   // and KIFF count it: two decimals for every code above but JPY, which has
   // none ("JPY 1,200" is "1200"; HUF keeps two, as ISO has it). A yen amount
@@ -614,9 +639,11 @@
   const amounts = text => {
     const out = [];
     for (const m of text.matchAll(money)) {
-      const cur = m[1] || symbol[m[2]] || m[5] || symbol[m[6]];
-      const amt = m[3] || m[4];
-      if (cur && amt) out.push({amount: normalize(amt, cur), currency: cur});
+      const amt = m[4] || m[6];
+      if (amt) {
+        const cur = m[1] || m[7] || (m[3] ? currencyOf(m[3], m[2] || m[5]) : currencyOf(m[8], m[9]));
+        out.push({amount: normalize(amt, cur), currency: cur});
+      }
     }
     return out;
   };
