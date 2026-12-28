@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # test-shard.sh [--list] <shard> runs one of CI's test shards, with -race (but for the timed tests of rest, below):
 #
-#   planque/<i>/<n>  internal/planque's tests whose place in `go test -list` is i, counting modulo n
-#   browserworker    internal/browserworker
-#   rest             every other package
+#   planque/<i>/<n>        internal/planque's tests whose place in `go test -list` is i, counting modulo n
+#   browserworker/<i>/<n>  internal/browserworker's, the same way
+#   rest                   every other package
 #
-# Together the shards run every test once: internal/planque, the slowest package by far, is split
-# by place, and both lists come from `go list` at this commit, so a new test or package lands in a
+# Together the shards run every test once: the two slowest packages by far are split by place, and
+# both lists come from `go list` at this commit, so a new test or package lands in a
 # shard the day it's added. --list prints what a shard runs (test names, or packages) and runs
-# nothing; CI's checks compare the planque shards' lists with the whole one.
+# nothing; CI's checks compare the split packages' lists with the whole ones.
 set -euo pipefail
 
 list=""
@@ -19,19 +19,15 @@ planque="$mod/internal/planque"
 worker="$mod/internal/browserworker"
 
 case "$shard" in
-  planque/*/*)
-    IFS=/ read -r _ i n <<<"$shard"
+  planque/*/*|browserworker/*/*)
+    IFS=/ read -r pkg i n <<<"$shard"
     if [[ ! "$i" =~ ^[0-9]+$ || ! "$n" =~ ^[1-9][0-9]*$ ]] || (( i >= n )); then
-      echo "not a shard: $shard (planque/<i>/<n>, with i below n)" >&2; exit 2
+      echo "not a shard: $shard ($pkg/<i>/<n>, with i below n)" >&2; exit 2
     fi
-    names=$(go test -list . "$planque" | grep -E '^(Test|Example|Fuzz)' | awk -v i="$i" -v n="$n" '(NR - 1) % n == i')
+    names=$(go test -list . "$mod/internal/$pkg" | grep -E '^(Test|Example|Fuzz)' | awk -v i="$i" -v n="$n" '(NR - 1) % n == i')
     if [[ -z "$names" ]]; then echo "shard $shard has no tests" >&2; exit 1; fi
     if [[ -n "$list" ]]; then printf '%s\n' "$names"; exit 0; fi
-    go test -race -run "^($(paste -sd'|' <<<"$names"))\$" "$planque"
-    ;;
-  browserworker)
-    if [[ -n "$list" ]]; then echo "$worker"; exit 0; fi
-    go test -race "$worker"
+    go test -race -run "^($(paste -sd'|' <<<"$names"))\$" "$mod/internal/$pkg"
     ;;
   rest)
     pkgs=$(go list ./... | grep -vxF -e "$planque" -e "$worker")
@@ -49,5 +45,5 @@ case "$shard" in
     if [[ -n "$timed" ]]; then go test -run "$linear" $timed; fi
     ;;
   *)
-    echo "usage: tools/test-shard.sh [--list] planque/<i>/<n>|browserworker|rest" >&2; exit 2 ;;
+    echo "usage: tools/test-shard.sh [--list] planque/<i>/<n>|browserworker/<i>/<n>|rest" >&2; exit 2 ;;
 esac
