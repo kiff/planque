@@ -15,7 +15,7 @@ import (
 )
 
 // How each call ended, by app, so planque's operator learns that an app broke before a person does. One line a call says
-// the app, whether it looked or changed something, how it ended and how long it took, and nothing of anyone: no account,
+// the app, whether it looked or changed something, how it ended, how long it took and how long its answer is, and nothing of anyone: no account,
 // taf, connection, argument, answer or address. One row an app keeps the last hour it worked. It's all written after the
 // call, and decides nothing.
 
@@ -114,6 +114,28 @@ func broken(end, code string, status int) bool {
 	return end == endNoAnswer || end == endByApp && status >= 500 || end == endByUs && code == CodeDefinitionUnread
 }
 
+// answerBytes is how long the text of an answer is, which says whether whoever reads it had it whole: the reader's own
+// limit is on that text.
+func answerBytes(res any) int {
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return 0
+	}
+	var a struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return 0
+	}
+	n := 0
+	for _, c := range a.Content {
+		n += len(c.Text)
+	}
+	return n
+}
+
 // noteCall writes the call's line, and its app's row when the row changes. It runs once the answer is written, and
 // nothing it meets reaches the call.
 func (s *Server) noteCall(ctx context.Context, g *Grant, e *ending, res any, took time.Duration) {
@@ -132,7 +154,7 @@ func (s *Server) noteCall(ctx context.Context, g *Grant, e *ending, res any, too
 		does = "change"
 	}
 	line := []any{slog.String("app", app), slog.String("does", does), slog.String("end", end),
-		slog.Int64("ms", took.Milliseconds()), slog.Bool("sent", e.ended && e.state != OpNotSent)}
+		slog.Int64("ms", took.Milliseconds()), slog.Int("answer_bytes", answerBytes(res)), slog.Bool("sent", e.ended && e.state != OpNotSent)}
 	if code != "" {
 		line = append(line, slog.String("code", code))
 	}
