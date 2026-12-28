@@ -50,8 +50,8 @@ description. The grant stays pending.
 
 **An account that holds its person's own money isn't connected,** at a bank or
 a service like one, on any account and by any way in (`money_accounts.go` names
-them: Airwallex, Alpaca, Brex, Coinbase, Mastercard Open Finance, Mercury, Plaid,
-Qonto, Ramp and Wise). What it reads is their bank's data, and its key can move
+them: Airwallex, Alpaca, Brex, Coinbase, Dwolla, Mastercard Open Finance, Mercury,
+Plaid, Qonto, Ramp, Synapse and Wise). What it reads is their bank's data, and its key can move
 what's in it, whatever tools are offered over it. Asked for on its domain (its
 MCP server, its API by a key, a registered app or a published entry there), by
 an entry of its name, or through the managed connector, it's refused with 403
@@ -59,6 +59,10 @@ an entry of its name, or through the managed connector, it's refused with 403
 is kept. The catalog offers it nowhere. A connection from before is approved for
 nothing and has no call sent, read or write; it can be disconnected. Taking
 payments isn't this: Stripe is connected.
+
+**A system that holds patients' health information isn't connected either**
+(athenahealth and Oracle Health, in the same file): by the same ways, with the
+same code, and with a reason of its own.
 
 And whatever server lists them, the tools that approve or decline a request at a
 bank (`approve_request`, `decline_request`) are never listed, granted or called:

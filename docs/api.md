@@ -112,8 +112,9 @@ word the tool writes, so the line that says an AI agent wrote it has no field:
 leave the text open, in `arguments`. Only where that line is due: any write by a
 key, and on an app signed in to, one its profile says sends or drafts to people
 outside. A tool that declares its amount may fix its description);
-`app_closed` (403), an account of somebody's own money asked for or approved,
-which nobody can connect ([why](connections.md#mcp-client-identity));
+`app_closed` (403), an account of somebody's own money, or a system of
+patients' health information, asked for or approved, which nobody can connect
+([why](connections.md#mcp-client-identity));
 `tool_not_served`, a broad tool that isn't fixed to one operation, a call
 through one whose operation isn't one string, or a bank's own approval (`docs/managed-connectors.md`). A code is never renamed or reused.
 

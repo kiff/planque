@@ -13,25 +13,39 @@ import (
 // connector. What it reads is their bank's data, and its key can move what's in it, whatever tools are offered over it. A
 // grant from before is approved for nothing and has no call sent; it can only be disconnected. Taking payments isn't this: a
 // shop's checkout and Stripe are connected.
+//
+// A clinic's system that holds patients' health information is closed by the same ways, for a reason of its own: whether tafs
+// takes such information at all isn't decided, and the privacy page says nothing of it.
 
 // moneyAccounts are those services: each by its name, any other name the managed connector has for it, and the domains it
-// answers on. One added here is added to managed_apps.json's "except" too, which is what the subprocessors page says.
+// answers on. Holds is what it holds, where that isn't its person's own money. One added here is added to managed_apps.json's "except" too, which is what the subprocessors page says.
 var moneyAccounts = []struct {
 	Name  string
 	Apps  []string
 	Hosts []string
+	Holds string
 }{
-	{"Airwallex", nil, []string{"airwallex.com"}},
-	{"Alpaca", nil, []string{"alpaca.markets"}},
-	{"Brex", nil, []string{"brex.com", "brexapis.com"}},
-	{"Coinbase", []string{"coinbase_agents_mcp", "coinbase_wallet_mcp"}, []string{"coinbase.com"}},
-	{"Mastercard Open Finance", nil, []string{"finicity.com"}},
-	{"Mercury", []string{"mercury_mcp"}, []string{"mercury.com"}},
-	{"Plaid", []string{"plaid_mcp"}, []string{"plaid.com"}},
-	{"Qonto", nil, []string{"qonto.com"}},
-	{"Ramp", []string{"ramp_mcp"}, []string{"ramp.com"}},
-	{"Wise", nil, []string{"wise.com", "transferwise.com"}},
+	{"Airwallex", nil, []string{"airwallex.com"}, ""},
+	{"Alpaca", nil, []string{"alpaca.markets"}, ""},
+	{"Brex", nil, []string{"brex.com", "brexapis.com"}, ""},
+	{"Coinbase", []string{"coinbase_agents_mcp", "coinbase_wallet_mcp"}, []string{"coinbase.com"}, ""},
+	{"Dwolla", nil, []string{"dwolla.com"}, ""},
+	{"Mastercard Open Finance", nil, []string{"finicity.com"}, ""},
+	{"Mercury", []string{"mercury_mcp"}, []string{"mercury.com"}, ""},
+	{"Plaid", []string{"plaid_mcp"}, []string{"plaid.com"}, ""},
+	{"Qonto", nil, []string{"qonto.com"}, ""},
+	{"Ramp", []string{"ramp_mcp"}, []string{"ramp.com"}, ""},
+	// The name of a firm that kept people's deposits, and of others: it stands here until it's read which of them the managed
+	// connector lists.
+	{"Synapse", nil, []string{"synapsefi.com"}, ""},
+	{"Wise", nil, []string{"wise.com", "transferwise.com"}, ""},
+
+	{"athenahealth", nil, []string{"athenahealth.com"}, healthInformation},
+	{"Oracle Health", []string{"cerner"}, []string{"cerner.com"}, healthInformation},
 }
+
+// healthInformation is what a clinic's system holds, as its refusal says it.
+const healthInformation = "a system that holds patients' health information"
 
 // moneyAccountAt is the service a URL is on, by its domain or one under it, or "".
 func moneyAccountAt(raw string) string {
@@ -105,7 +119,13 @@ func refusedMoneyAccount(w http.ResponseWriter, name string) bool {
 
 // moneyAccountRefusal is why the service named isn't connected, as a request and a search both say it.
 func moneyAccountRefusal(name string) string {
-	return name + " can't be connected through tafs: it's an account that holds its person's own money"
+	holds := "an account that holds its person's own money"
+	for _, m := range moneyAccounts {
+		if m.Name == name && m.Holds != "" {
+			holds = m.Holds
+		}
+	}
+	return name + " can't be connected through tafs: it's " + holds
 }
 
 // errMoneyAccount answers whoever would use the sign-in of a grant from before (accessToken, checkConnector): nothing is asked of

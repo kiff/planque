@@ -24,9 +24,37 @@ import (
 	"github.com/kiff/planque/internal/store"
 )
 
-// refusedAsMoneyAccount: planque refused to connect it, and said why.
+// refusedAsMoneyAccount: planque refused to connect it, and said why, with the reason of the one it names.
 func refusedAsMoneyAccount(st int, out map[string]any) bool {
-	return st == http.StatusForbidden && out["code"] == CodeAppClosed && strings.Contains(out["error"].(string), "own money")
+	why, _ := out["error"].(string)
+	name, _, _ := strings.Cut(why, " can't")
+	return st == http.StatusForbidden && out["code"] == CodeAppClosed && saysWhatItHolds(name, why)
+}
+
+// saysWhatItHolds: why says what the service of that name holds, and nothing that it doesn't.
+func saysWhatItHolds(name, why string) bool {
+	health := name == "athenahealth" || name == "Oracle Health"
+	return strings.HasPrefix(why, name+" can't be connected through tafs: ") &&
+		strings.Contains(why, "patients' health information") == health && strings.Contains(why, "its person's own money") != health
+}
+
+// Invariant: each closed service is refused with what it holds, a clinic's system never as somebody's bank
+func TestEachClosedServiceSaysWhatItHolds(t *testing.T) {
+	health := 0
+	for _, m := range moneyAccounts {
+		if m.Holds != "" {
+			health++
+		}
+		if why := moneyAccountRefusal(m.Name); !saysWhatItHolds(m.Name, why) {
+			t.Errorf("%s: %s", m.Name, why)
+		}
+		if found := closedApps("connect "+m.Name, nil); len(found) != 1 || found[0].App != m.Name || !saysWhatItHolds(m.Name, found[0].Why) {
+			t.Errorf("a search for %s says %v", m.Name, found)
+		}
+	}
+	if health != 2 {
+		t.Errorf("%d systems of health information, want 2", health)
+	}
 }
 
 // fromBefore keeps g as a planque from before the refusal did: saveGrant takes a money account no nearer to being connected.
