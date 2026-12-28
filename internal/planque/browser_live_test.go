@@ -44,10 +44,10 @@ const (
 	liveOther    = "https://other.example/"
 )
 
-// Look up an item, put it in the cart, read the checkout, pay once with
-// the permit; a replay answers as the first did; a changed total after
-// the read sends nothing; a card number never reaches the agent.
-func TestBrowserLiveLookUpApproveAndPayOnce(t *testing.T) {
+// Look up an item, put it in the cart on one yes, read the checkout; a
+// changed total after the read sends nothing, and neither does a pay in this
+// browser; a card number never reaches the agent.
+func TestBrowserLiveLookUpAndCart(t *testing.T) {
 	e, shop := newLiveBrowserEnv(t)
 	g := e.connect()
 
@@ -100,24 +100,18 @@ func TestBrowserLiveLookUpApproveAndPayOnce(t *testing.T) {
 	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": liveCheckout}); sc["total"] != "3.00" {
 		t.Fatalf("second read: %v", sc)
 	}
-	// Paid once with the permit KIFF issued; the replay sends nothing.
 	op := "op_live_pay"
 	args := mustJSON(map[string]any{"url": liveCheckout, "ref": place, IdempotencyArg: op})
 	permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
+	// This browser sends no order, whoever said yes: its form names none of
+	// what it sends, so the fence holds it, and nothing is paid. A purchase is
+	// paid by the pay task, in a browser of its own.
 	first, fsc := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
-	if code(fsc) != "" || len(shop.Orders) != 1 || !strings.Contains(first, `"total": "3.00"`) || !strings.Contains(first, "Order 1001 placed") {
+	if code(fsc) != browser.CodeHeldSend || len(shop.Orders) != 0 {
 		t.Fatalf("pay: %s (orders %v)", first, shop.Orders)
 	}
-	if again, _ := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit)); again != first || len(shop.Orders) != 1 {
+	if again, _ := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit)); again != first || len(shop.Orders) != 0 {
 		t.Fatalf("replay: %s (orders %v)", again, shop.Orders)
-	}
-	if refs := e.ev.Refs(tenant, g.ID); len(refs) != 2 {
-		t.Errorf("screenshots kept: %v", refs)
-	}
-	for _, ref := range e.ev.Refs(tenant, g.ID) {
-		if png := e.ev.Kept[ref]; !strings.HasPrefix(string(png), "\x89PNG") {
-			t.Errorf("%s isn't a PNG", ref)
-		}
 	}
 }
 

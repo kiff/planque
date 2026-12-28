@@ -106,7 +106,9 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			if c.sends == "" {
-				if code(sc) != browser.CodePageChanged || len(got) != 0 {
+				// The page that writes into its form reads as it did: the form's
+				// own hold stops that one as it's sent.
+				if code(sc) != browser.CodePageChanged && !strings.Contains(out, browser.CodeFormMismatch) || len(got) != 0 {
 					t.Fatalf("sent %q, answered %s", got, out)
 				}
 				return
