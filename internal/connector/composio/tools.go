@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/connector"
-	"github.com/kiff/planque/internal/jcs"
 )
 
 var pinnedVersion = regexp.MustCompile(`^[0-9]{8}_[0-9]{2,6}$`)
@@ -53,7 +52,8 @@ func (w wireTool) tool() (connector.Tool, error) {
 	// classing reads beside the tool's name, words and schemas. planque marks
 	// the tool read-only only where KIFF classes it a read (planque's
 	// markReads), never on the tag alone.
-	t.ReadOnly = slices.Contains(w.Tags, "readOnlyHint")
+	t.Tagged = slices.Contains(w.Tags, "readOnlyHint")
+	t.ReadOnly = t.Tagged
 	if !pinnedVersion.MatchString(w.Version) || w.Deprecated || len(w.Description) > 20000 {
 		return connector.Tool{}, connector.ErrDefinition
 	}
@@ -162,21 +162,6 @@ func (c *Client) Tool(ctx context.Context, slug, version string) (connector.Tool
 	return t, nil
 }
 
-func toolDigest(t connector.Tool) (string, error) {
-	scopes := append([]string(nil), t.Scopes...)
-	sort.Strings(scopes)
-	b, err := json.Marshal(struct {
-		Slug, Toolkit, Version string
-		Schema                 json.RawMessage
-		ReadOnly               bool
-		Scopes                 []string
-	}{t.Slug, t.Toolkit, t.Version, t.InputSchema, t.ReadOnly, scopes})
-	if err != nil {
-		return "", err
-	}
-	return jcs.SHA256(b)
-}
-
 // Execute is called only after planque verifies the permit and claims its
 // once-only operation. It independently checks ownership and the exact
 // pinned tool schema before making the single execution request.
@@ -199,13 +184,8 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 	if err != nil {
 		return connector.Result{}, err
 	}
-	want, e1 := toolDigest(approved)
-	got, e2 := toolDigest(current)
-	if e1 != nil || e2 != nil {
-		return connector.Result{}, connector.ErrDefinition
-	}
-	if want != got {
-		return connector.Result{}, connector.ErrChanged
+	if err := connector.Changed(approved, current); err != nil {
+		return connector.Result{}, err
 	}
 	if live == nil || !live() {
 		return connector.Result{}, connector.ErrPermit

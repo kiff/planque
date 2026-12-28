@@ -1,0 +1,1 @@
+- **An app's tool that nobody changed is no longer refused as changed.** Where the app called a tool read-only and KIFF didn't, or the other way round, its first call was refused, and the whole connection asked to be connected again. Such a connection now goes on by itself.

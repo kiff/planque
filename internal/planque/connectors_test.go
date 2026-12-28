@@ -41,6 +41,8 @@ type connectorFixture struct {
 	endless       bool // its list goes on for ever
 	// mails lists OUTLOOK_SEND_EMAIL, a mail tool the contract knows field by field, with a field beside them that it doesn't.
 	mails bool
+	// replyTags are the provider's own tags on DESK_DEMO_REPLY, as JSON; none when empty.
+	replyTags string
 	// taggedWrite lists DESK_DEMO_UPDATE_TICKET, a write the provider tags read-only.
 	taggedWrite                   bool
 	mu                            sync.Mutex
@@ -315,7 +317,7 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			schema = `{"type":"object","properties":{"other":{"type":"number"}}}`
 		}
 		replyScopes, _ := json.Marshal(f.replyScopes)
-		tool := `{"slug":"DESK_DEMO_REPLY","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Reply to a ticket","scopes":` + string(replyScopes) + `,"input_parameters":` + schema +
+		tool := `{"slug":"DESK_DEMO_REPLY","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Reply to a ticket","tags":` + cmp.Or(f.replyTags, "[]") + `,"scopes":` + string(replyScopes) + `,"input_parameters":` + schema +
 			`,"output_parameters":{"type":"object","properties":{"data":{"type":"object","properties":{"ticket_id":{"type":"string"},"url":{"type":"string"},"status":{"type":"string"}}},"error":{"type":"string"},"successful":{"type":"boolean"}}}}`
 		items := tool
 		if f.search {

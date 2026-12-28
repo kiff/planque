@@ -242,7 +242,7 @@ type wireTool struct {
 }
 
 func (w wireTool) tool() (connector.Tool, error) {
-	t := connector.Tool{Slug: w.Slug, Toolkit: w.Toolkit, Version: w.Version, Name: w.Name, Description: w.Description, InputSchema: w.InputSchema, ReadOnly: w.ReadOnly}
+	t := connector.Tool{Slug: w.Slug, Toolkit: w.Toolkit, Version: w.Version, Name: w.Name, Description: w.Description, InputSchema: w.InputSchema, ReadOnly: w.ReadOnly, Tagged: w.ReadOnly}
 	if t.Validate() != nil || t.Toolkit != Toolkit || t.Version != Version {
 		return connector.Tool{}, connector.ErrDefinition
 	}
@@ -340,8 +340,8 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 	if err != nil {
 		return connector.Result{}, err
 	}
-	if !sameTool(current, approved) {
-		return connector.Result{}, connector.ErrChanged
+	if err := connector.Changed(approved, current); err != nil {
+		return connector.Result{}, err
 	}
 	if live == nil || !live() {
 		return connector.Result{}, connector.ErrPermit
@@ -379,10 +379,6 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 		return connector.Result{Data: result.Data, Refused: true, Reason: reason, ByVendor: true, Status: status, AccountName: a.Name}, nil
 	}
 	return connector.Result{Data: result.Data, AccountName: a.Name}, nil
-}
-
-func sameTool(a, b connector.Tool) bool {
-	return a.Slug == b.Slug && a.Toolkit == b.Toolkit && a.Version == b.Version && a.Name == b.Name && a.ReadOnly == b.ReadOnly && bytes.Equal(compact(a.InputSchema), compact(b.InputSchema))
 }
 
 func compact(raw json.RawMessage) []byte {

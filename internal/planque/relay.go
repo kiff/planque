@@ -348,6 +348,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	end.out = s.wayOutOf(g, tool, asked{look: p.Looks(), handsOver: p.HandsOver(), args: raw})
 	// A tool the owner approved changed at the vendor: the grant is paused,
 	// and nothing is sent until the owner approves it again (kiff/planque#71).
+	s.endFalsePause(ctx, g)
 	if code, why := pausedRefusal(g); why != "" {
 		return refused(code, why)
 	}
