@@ -1452,6 +1452,17 @@ A grant request, or the request that chooses its tools, may include a
 KIFF's `kiff.words.v1` words using its own session, checks the profile and
 words digests, and displays the ordered lines verbatim.
 
+Where tools go with a profile and none was sent, or it can't be read, the
+request is refused once (`field: "profile"`), and the refusal says both what's
+wrong and what's wanted: each fault of what was sent, and the shape a profile
+takes, with every field, what it holds, what planque knows of this connection
+already (its `transport`, its `pin`, the app's name) and one operation for each
+tool asked for. The shape is made from planque's own type
+(`internal/profile/shape.go`), so it can't say another one than planque reads:
+a field's `says` tag is what it holds, and its `when` tag which operations
+carry it. A profile that is read, and doesn't fit the request's tools, is
+refused with its reasons alone.
+
 The signed `/approve` body includes both digests:
 
 ```json

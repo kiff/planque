@@ -1,0 +1,1 @@
+- **A connection's tools that are refused for their profile say what a profile looks like.** An agent that had to guess was refused for one field at a time, and gave up with nothing set up. Now the first refusal has every field a profile takes, what each holds, and every fault in what was sent. ([docs/connections.md](../docs/connections.md))

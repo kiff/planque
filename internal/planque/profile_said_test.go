@@ -18,10 +18,10 @@ func shapeAsShown(t *testing.T, said string) json.RawMessage {
 		t.Fatalf("no shape with this request's tools: %s", said)
 	}
 	for says, is := range map[string]string{
-		"the tool's name, as it stands in this request's tools":     "reply_ticket",
-		"what it does, in a few words, 1 to 80 characters":          "Reply to a ticket",
-		"read, or write":                                            "write",
-		"single, or batch":                                          "single",
+		"the tool's name, as it stands in this request's tools": "reply_ticket",
+		"what it does, in a few words, 1 to 80 characters":      "Reply to a ticket",
+		"read, or write":   "write",
+		"single, or batch": "single",
 		"the argument that carries its id or address; or give path": "ticket",
 		"what it is, one word: thread, invoice":                     "ticket",
 	} {

@@ -323,6 +323,9 @@ The account-authenticated catalog endpoints include upstream discovery:
    before selecting actions; discovery snapshots expire after 24 hours.
 5. `/tools` selects the concrete aliases and supplies a drafted profile
    (`source: "drafted"`, `transport: "rest"`, `pin: {"kind":"none"}`).
+   A request with none, or with one that can't be read, is refused once with
+   the shape it takes and each fault found
+   ([connections.md](connections.md#connection-profiles-and-device-approval)).
    The grant digest covers the exact connected account, upstream tool
    versions and schemas as well as the profile. Upstream catalog membership
    never establishes reviewed profile status or test evidence. At most 20
