@@ -9,9 +9,10 @@
 // picked and the rest of its group unpicked, a select's option chosen as
 // step.js chooses it. ("arm", {control, forms}) The form of that control,
 // read again: every field must be as the snapshot has it; then the request
-// it would send, built by hand (the HTML entry list,
-// application/x-www-form-urlencoded, UTF-8), as {body}, or {why} for a form
-// the hold can't hold.
+// it would send, built by hand (the HTML entry list, UTF-8), as {body}, its
+// urlencoded bytes, or as {parts}, a multipart form's names and values in
+// their order, or {why} for a form the hold can't hold. With it, the whole address it goes to (as the
+// snapshot has it, its query too), its fields' refs and the page's address.
 (mode, arg) => {
   if (mode === 'touch') {
     const step = arg.step;
@@ -44,6 +45,15 @@
   const lower = x => (x || '').toLowerCase();
   const submits = el => (el.tagName === 'BUTTON' && lower(el.getAttribute('type') || 'submit') === 'submit') ||
     (el.tagName === 'INPUT' && ['submit', 'image'].includes(lower(el.type)));
+  // The whole address the form goes to when control sends it, by the
+  // elements' own getters: a field named action never stands in for it.
+  const got = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+  const goesTo = (form, control) => {
+    const own = control.hasAttribute('formaction');
+    const to = new URL(got(own ? (control.tagName === 'BUTTON' ? HTMLButtonElement : HTMLInputElement).prototype : HTMLFormElement.prototype, own ? 'formAction' : 'action').call(own ? control : form));
+    to.hash = '';
+    return to.href;
+  };
   const fieldsOf = form => [...form.elements].map(el => {
     const f = {tag: el.tagName, type: lower(el.type), name: el.name || '', ref: el.dataset ? el.dataset.planqueRef || '' : '',
       disabled: el.matches(':disabled'), datalist: !!el.closest('datalist')};
@@ -59,6 +69,7 @@
   if (mode === 'snap') {
     return JSON.stringify([...document.forms].map(form => ({
       controls: [...form.elements].filter(submits).map(el => el.dataset.planqueRef || '').filter(Boolean),
+      goes: [...form.elements].filter(submits).map(el => goesTo(form, el)),
       fields: fieldsOf(form),
     })));
   }
@@ -71,7 +82,8 @@
   const charsets = lower(form.acceptCharset).split(/[\s,]+/).filter(Boolean);
   if (charsets.some(c => c !== 'utf-8')) return JSON.stringify({why: 'the form asks for another charset'});
   const enctype = control.hasAttribute('formenctype') ? lower(control.formEnctype) : lower(form.enctype);
-  if (enctype !== 'application/x-www-form-urlencoded') return JSON.stringify({why: 'the form is not urlencoded'});
+  const multipart = arg.method === 'post' && enctype === 'multipart/form-data';
+  if (!multipart && enctype !== 'application/x-www-form-urlencoded') return JSON.stringify({why: 'the form goes out in another way than the hold reads'});
   if (lower(control.type) === 'image') return JSON.stringify({why: 'an image button sends where it was clicked'});
   const now = fieldsOf(form), was = kept.fields;
   if (!Array.isArray(was) || now.length !== was.length) return JSON.stringify({why: 'the form has other fields than the read'});
@@ -84,6 +96,8 @@
       return JSON.stringify({why: 'a field changed since the read'});
     }
   }
+  const to = goesTo(form, control);
+  if (to !== (kept.goes || [])[[...form.elements].filter(submits).indexOf(control)]) return JSON.stringify({why: 'the form goes elsewhere than the read found'});
   // The entry list, as a urlencoded form builds it.
   const entries = [];
   const els = [...form.elements];
@@ -104,7 +118,6 @@
     entries.push([f.name, f.value || '']);
   }
   const crlf = s => String(s).replace(/\r\n|\r|\n/g, '\r\n');
-  const q = new URLSearchParams();
-  for (const [n, v] of entries) q.append(crlf(n), crlf(v));
-  return JSON.stringify({body: q.toString()});
+  const sent = entries.map(([n, v]) => [crlf(n), crlf(v)]);
+  return JSON.stringify({...(multipart ? {parts: sent} : {body: new URLSearchParams(sent).toString()}), to, refs: now.map(f => f.ref).filter(Boolean), from: location.href});
 }

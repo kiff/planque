@@ -50,21 +50,21 @@ func (r *fenceRig) total() int {
 	return n
 }
 
-func newFenceRig(t *testing.T, rows ...browser.SubmitRow) *fenceRig {
+func newFenceRig(t *testing.T) *fenceRig {
 	t.Helper()
 	w, _ := agentWorker(t)
-	return newFenceRigOn(t, w, rows...)
+	return newFenceRigOn(t, w)
 }
 
 // newFenceRigOn is the rig on the worker w: one with no agent, too.
-func newFenceRigOn(t *testing.T, w *Local, rows ...browser.SubmitRow) *fenceRig {
+func newFenceRigOn(t *testing.T, w *Local) *fenceRig {
 	t.Helper()
-	return newFenceRigWith(t, w, false, rows...)
+	return newFenceRigWith(t, w, false)
 }
 
 // newFenceRigWith is the rig whose session holds sends for the person when
 // hold is set (hold.go).
-func newFenceRigWith(t *testing.T, w *Local, hold bool, rows ...browser.SubmitRow) *fenceRig {
+func newFenceRigWith(t *testing.T, w *Local, hold bool) *fenceRig {
 	t.Helper()
 	r := &fenceRig{sends: map[string]int{}}
 	r.page.Store("")
@@ -121,7 +121,7 @@ func newFenceRigWith(t *testing.T, w *Local, hold bool, rows ...browser.SubmitRo
 		return []netip.Addr{netip.MustParseAddr("169.254.170.2")}, nil
 	}
 	ctx := context.Background()
-	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}, PageHosts: []string{"cdn.example"}, Submits: rows, HoldSends: hold})
+	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}, PageHosts: []string{"cdn.example"}, HoldSends: hold})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,47 +212,13 @@ func TestTheSendFenceWatchesAStepToItsEnd(t *testing.T) {
 	}
 }
 
-// The browser's preflight for a reviewed cross-origin send is let through
-// with it; the same send without a row is held at its preflight.
-func TestTheSendFenceLetsAReviewedSendsPreflightThrough(t *testing.T) {
-	const send = `<button type=button onclick="fetch('https://other.example/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})">Send</button>`
-	r := newFenceRig(t, browser.SubmitRow{Method: "POST", Origin: "https://other.example", Path: "/submit"})
-	if err := r.click(t, send, "Send"); err != nil {
-		t.Fatalf("the reviewed send: %v", err)
-	}
-	if r.preflights.Load() != 1 || r.sent("other.example /submit") != 1 {
-		t.Fatalf("the reviewed send and its preflight: %d %v", r.preflights.Load(), r.sends)
-	}
-	q := newFenceRig(t)
-	heldAs(t, q.click(t, send, "Send"), "OPTIONS", "https://other.example")
-	if q.preflights.Load() != 0 || q.total() != 0 {
-		t.Fatalf("an unreviewed send's preflight went: %d %v", q.preflights.Load(), q.sends)
-	}
-}
-
-// A reviewed row lets through exactly its method to its origin and path: the
-// neighbour path, another method and another origin are held, and so is a
-// redirect that carries the reviewed send on to another path.
-func TestTheSendFenceLetsAReviewedRowThroughExactly(t *testing.T) {
-	r := newFenceRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/submit"})
-	if err := r.click(t, `<form method=post action=/submit><button>Send</button></form>`, "Send"); err != nil {
-		t.Fatalf("the reviewed send: %v", err)
-	}
-	if r.sent("shop.example /submit") != 1 {
-		t.Fatalf("the reviewed send didn't arrive: %v", r.sends)
-	}
-	heldAs(t, r.click(t, `<form method=post action=/submit2><button>Send</button></form>`, "Send"), "POST", "https://shop.example")
-	heldAs(t, r.click(t, `<button type=button onclick="fetch('/submit',{method:'PUT',body:'x'})">Send</button>`, "Send"), "PUT", "https://shop.example")
-	heldAs(t, r.click(t, `<form method=post action=https://other.example/submit><button>Send</button></form>`, "Send"), "POST", "https://other.example")
-	// The reviewed send goes; the 307 that carries it on is a new send,
-	// and held. The step says a reviewed send went: it isn't a step that
-	// sent nothing.
-	var held *browser.HeldSendError
-	if err := r.click(t, `<form method=post action="/submit?then=elsewhere"><button>Send</button></form>`, "Send"); !errors.As(err, &held) || held.Method != "POST" || held.Origin != "https://shop.example" || !held.Passed || held.Stopped() {
-		t.Fatalf("a reviewed send carried on by a 307: %v", err)
-	}
-	if r.sent("shop.example /submit") != 2 || r.sent("shop.example /elsewhere") != 0 || r.sent("shop.example /submit2") != 0 || r.sent("other.example /submit") != 0 {
-		t.Fatalf("sends: %v", r.sends)
+// A send to another site that the browser asks about first is held at that
+// question: neither goes.
+func TestTheSendFenceHoldsASendAtItsPreflight(t *testing.T) {
+	r := newFenceRig(t)
+	heldAs(t, r.click(t, `<button type=button onclick="fetch('https://other.example/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})">Send</button>`, "Send"), "OPTIONS", "https://other.example")
+	if r.preflights.Load() != 0 || r.total() != 0 {
+		t.Fatalf("a held send's preflight went: %d %v", r.preflights.Load(), r.sends)
 	}
 }
 
@@ -315,91 +281,80 @@ func TestTheSendFenceHoldsASessionWithNoAgent(t *testing.T) {
 }
 
 // The fence's rule on its own: a send is a method other than GET or HEAD, or
-// any request with a body; a reviewed row, made exact at the start, matches
-// method, origin and path, and lets its preflight through; disarmed, nothing
-// is held; a step answers its first send held to a host it answers for, and
-// a send elsewhere is held quietly.
+// any request with a body; the approved form's own request goes to one of the
+// session's sites, never to a payment host; disarmed, nothing is held; a step
+// answers its first send held to a host it answers for, and a send elsewhere
+// is held quietly.
 func TestTheSendFenceRule(t *testing.T) {
 	var f sendFence
-	f.init([]browser.SubmitRow{
-		{Method: "post", Origin: "HTTPS://Shop.Example:443/", Path: "/submit"},
-		{Method: "POST", Origin: "https://shop.example/cart", Path: "/x"},     // an origin with a path lets nothing through
-		{Method: "POST", Origin: "https://shop.example", Path: "x"},           // a path that isn't absolute either
-		{Method: "POST", Origin: "https://shop.example", Path: "/submit?a=1"}, // nor one with a query
-	}, []string{"shop.example"}, nil, false)
-	if len(f.rows) != 1 || f.rows[0] != (browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/submit"}) {
-		t.Fatalf("the rows made exact: %+v", f.rows)
-	}
-	pre := map[string]string{"access-control-request-method": "post"}
+	f.init([]string{"shop.example", "pay.stripe.com"}, nil, false)
 	end := f.step(nil)
 	for _, c := range []struct {
 		method, url string
 		body, held  bool
-		headers     map[string]string
 	}{
-		{"GET", "https://shop.example/a", false, false, nil},
-		{"HEAD", "https://shop.example/a", false, false, nil},
-		{"DELETE", "https://other.example/submit", false, true, nil},
-		{"GET", "https://shop.example/a", true, true, nil},
-		{"POST", "https://shop.example/submit", true, false, nil},
-		{"post", "https://SHOP.example:443/submit", true, false, nil},
-		{"OPTIONS", "https://shop.example/submit", false, false, pre},
-		{"OPTIONS", "https://shop.example/other", false, true, pre},
-		{"OPTIONS", "https://shop.example/submit", false, true, map[string]string{"Access-Control-Request-Method": "PUT"}},
-		{"OPTIONS", "https://shop.example/submit", false, true, nil},
-		{"POST", "https://shop.example/submit/", true, true, nil},
-		{"POST", "https://shop.example:8443/submit", true, true, nil},
-		{"POST", "http://shop.example/submit", true, true, nil},
-		{"PATCH", "https://shop.example/submit", true, true, nil},
-		{"POST", "data:text/plain,x", true, true, nil},
+		{"GET", "https://shop.example/a", false, false},
+		{"HEAD", "https://shop.example/a", false, false},
+		{"DELETE", "https://other.example/submit", false, true},
+		{"GET", "https://shop.example/a", true, true},
+		{"POST", "https://shop.example/submit", true, true},
+		{"OPTIONS", "https://shop.example/submit", false, true},
+		{"POST", "http://shop.example/submit", true, true},
+		{"PATCH", "https://shop.example/submit", true, true},
+		{"POST", "data:text/plain,x", true, true},
 	} {
-		if got := f.blocks(c.method, c.url, c.body, c.headers); got != c.held {
+		if got := f.blocks(c.method, c.url, c.body); got != c.held {
 			t.Errorf("%s %s (body %v): held %v, want %v", c.method, c.url, c.body, got, c.held)
 		}
 	}
+	for to, goes := range map[string]bool{"https://SHOP.example:443/submit": true, "https://other.example/submit": false, "https://pay.stripe.com/submit": false, "data:text/plain,x": false} {
+		if got := f.lets("POST", to); got != goes {
+			t.Errorf("the approved form to %s: let on %v, want %v", to, got, goes)
+		}
+	}
 	// other.example isn't a host the step answers for: its send was held
-	// quietly, and the step answers the first one to shop.example. A reviewed
-	// send went too, so the step may have sent something.
+	// quietly, and the step answers the first one to shop.example. An approved
+	// form went too, so the step sent something.
 	if h := end(); h == nil || h.Method != "GET" || h.Origin != "https://shop.example" || !h.Passed || h.Stopped() {
 		t.Fatalf("the step's first held send: %+v", h)
 	}
-	// Only sends held quietly, or only a reviewed one: nothing to answer.
+	// Only sends held quietly, or only the approved form: nothing to answer.
 	end = f.step(nil)
-	f.blocks("POST", "https://other.example/beacon", true, nil)
-	f.blocks("POST", "https://shop.example/submit", true, nil)
+	f.blocks("POST", "https://other.example/beacon", true)
+	f.lets("POST", "https://shop.example/submit")
 	if h := end(); h != nil {
-		t.Fatalf("a step with only quiet holds and a reviewed send: %+v", h)
+		t.Fatalf("a step with only quiet holds and an approved form: %+v", h)
 	}
 	// A WebSocket the step opens replaces the request it held, and isn't
 	// replaced by one held after it.
 	end = f.step(nil)
-	f.blocks("POST", "https://shop.example/a", true, nil)
+	f.blocks("POST", "https://shop.example/a", true)
 	f.socket("wss://Shop.Example:443/live")
-	f.blocks("PUT", "https://shop.example/b", true, nil)
+	f.blocks("PUT", "https://shop.example/b", true)
 	if h := end(); h == nil || h.Method != "WEBSOCKET" || h.Origin != "wss://shop.example" || h.Stopped() {
 		t.Fatalf("a step that opened a socket: %+v", h)
 	}
-	if !f.blocks("POST", "https://shop.example/x", false, nil) {
+	if !f.blocks("POST", "https://shop.example/x", false) {
 		t.Fatal("the fence stood aside after a step")
 	}
 	if f.held != nil {
 		t.Fatal("a send between steps was kept as a step's")
 	}
 	f.disarm()
-	if f.blocks("POST", "https://shop.example/x", false, nil) {
+	if f.blocks("POST", "https://shop.example/x", false) {
 		t.Fatal("the owner's act was fenced")
 	}
 	var g sendFence
-	if g.blocks("POST", "https://shop.example/x", false, nil) {
+	if g.blocks("POST", "https://shop.example/x", false) {
 		t.Fatal("a fence never armed held a send")
 	}
 }
 
 // Over the worker's API, a held send crosses to planque's client as a
-// HeldSendError with its method and origin, and a reviewed row given at the
-// start lets its send through.
+// HeldSendError with its method and origin, and a person's yes crosses with
+// its step and sends that form.
 func TestAHeldSendCrossesTheWorkersAPI(t *testing.T) {
-	w, s := worker(t), shop(t)
+	w, s := worker(t), tlsShop(t)
 	sum := sha256.Sum256([]byte("worker-key"))
 	srv := &Server{Local: w, KeySHA256: hex.EncodeToString(sum[:])}
 	api := httptest.NewServer(srv.Handler())
@@ -407,28 +362,25 @@ func TestAHeldSendCrossesTheWorkersAPI(t *testing.T) {
 	defer srv.Shutdown(context.Background())
 	ctx := context.Background()
 	c := &browser.Client{URL: api.URL, Key: "worker-key"}
-	for _, reviewed := range []bool{false, true} {
-		st := browser.Start{Grant: "grt_x"}
-		if reviewed {
-			st = posting(st, s.URL, "/login")
-		}
-		sess, err := c.Start(ctx, st)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := sess.Open(ctx, s.URL+"/login")
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err = sess.Do(ctx, stepClick(find(p.Controls, "Sign in").Ref))
-		if reviewed {
-			if err != nil || !strings.Contains(p.Text, "Signed in as") {
-				t.Fatalf("the reviewed sign-in: %v %+v", err, p)
-			}
-		} else {
-			heldAs(t, err, "POST", s.URL)
-		}
-		_, _ = sess.Close(ctx)
+	sess, err := c.Start(ctx, browser.Start{Grant: "grt_x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close(ctx)
+	p, err := sess.Open(ctx, s.URL+"/item/pen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := yesTo(t, p, "Add to cart")
+	asked := step
+	asked.Yes = nil
+	_, err = sess.Do(ctx, asked)
+	heldAs(t, err, "POST", s.URL)
+	if p, err = sess.Open(ctx, s.URL+"/item/pen"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = sess.Do(ctx, yesTo(t, p, "Add to cart")); err != nil || p.Title != "Your cart" {
+		t.Fatalf("the approved cart: %v %+v", err, p)
 	}
 }
 

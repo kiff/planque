@@ -500,9 +500,15 @@ gone, the step answers `form_mismatch` and isn't said as unsent.
 What a page's script puts in an address it fetches from another site of the
 same connection isn't seen as the form's, with this mark or without it. A
 `dialog` mark sends nothing, so any page request fails
-the step. A `post` mark's request still meets the send fence after the
-hold: with no reviewed row it's held there (`held_send`), as any form post
-is. The hosted browser holds `form` on a click; a press with `form` is the
+the step. A `post` mark that names its fields (`enctype` and `fields`, as a form or
+in parts) is sent on the one yes its person gave the call: the request that
+this form makes, to its address, with the names and values that the browser
+read at the click, once. The call has to name the form itself, and each field
+of it that was filled is one that this call filled. Any other `post` is held
+by the send fence (`held_send`): a call nobody approved, a mark with no
+fields, a form with a file, a password or a card's field, one to another
+site, a value or a name the page changes after the read, and what a script
+sends by itself. No list of sites or paths lets one through. The hosted browser holds `form` on a click; a press with `form` is the
 owner's Chrome's.
 
 An account's hosted browser runs a set number of sessions at a time (one, two

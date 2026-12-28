@@ -1249,7 +1249,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// its next call may be one. A kept session is resumed only with the same
 	// fence (a site the owner took off since stops at once).
 	acts := tool.Tool == browseAct || s.keepsRun(p)
-	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
+	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g),
 		HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)}
 	fence := runFence(start)
 	run, left, err := s.resumeRun(ctx, g, p, fence)
@@ -1956,6 +1956,7 @@ var browseActStep = `{"type":"object","oneOf":[` +
 const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
 	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"search":{"type":"boolean","enum":[true],"description":"The page's own search: a fill before it goes in that form's own field"}}},` +
+	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["post"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `","` + browser.FormMultipart + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"}}},` +
 	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"}}}]}`
 
 // stepSendsNothing is the submits property of a kind that sends nothing (a
@@ -2040,6 +2041,11 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				if _, chrome := sess.(*chromeSession); !chrome {
 					st.Form, _ = json.Marshal(mark)
 				}
+			}
+		}
+		if code == "" && p.Approval != "" {
+			if _, chrome := sess.(*chromeSession); !chrome {
+				st.Yes = s.formYes(ctx, a.Steps[:i], a.Steps[i])
 			}
 		}
 		// On a full-scope grant, a write-class step runs only on a site the
@@ -2325,7 +2331,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 		return nil, OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	free := func() { s.dropBrowserLease(context.WithoutCancel(ctx), lease) }
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {
 		free()
 		return nil, OpNotSent, s.startRefused(ctx, g, browsePay, err)

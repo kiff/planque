@@ -141,7 +141,8 @@
   };
   // What a submit sends (row 5, `form`; the owner's Chrome's formMark, case
   // for case in vectors/browser-acts.json `forms`): {method, action}, and
-  // for a GET with a name to send also {enctype, fields} (formNames), with
+  // for a GET, or a POST in that enctype, with a name to send also
+  // {enctype, fields} (formNames), a GET with
   // search: true where the page says it's one (searchForm), from
   // the submitter's own formmethod and formaction when it has them, else the
   // form's, read with the prototypes' own getters so a field the page names
@@ -167,10 +168,10 @@
   // outside it that names it by form= included.
   const defaultButton = form => [...document.querySelectorAll('button, input[type=submit], input[type=image]')].find(x => x.form === form && formSubmits(x)) || null;
   const getterOf = (proto, key) => Object.getOwnPropertyDescriptor(proto, key).get;
-  const FORM_GETS = {method: getterOf(HTMLFormElement.prototype, 'method'), action: getterOf(HTMLFormElement.prototype, 'action')};
+  const FORM_GETS = {method: getterOf(HTMLFormElement.prototype, 'method'), action: getterOf(HTMLFormElement.prototype, 'action'), enctype: getterOf(HTMLFormElement.prototype, 'enctype')};
   const SUBMITTER_GETS = {
-    BUTTON: {method: getterOf(HTMLButtonElement.prototype, 'formMethod'), action: getterOf(HTMLButtonElement.prototype, 'formAction')},
-    INPUT: {method: getterOf(HTMLInputElement.prototype, 'formMethod'), action: getterOf(HTMLInputElement.prototype, 'formAction')},
+    BUTTON: {method: getterOf(HTMLButtonElement.prototype, 'formMethod'), action: getterOf(HTMLButtonElement.prototype, 'formAction'), enctype: getterOf(HTMLButtonElement.prototype, 'formEnctype')},
+    INPUT: {method: getterOf(HTMLInputElement.prototype, 'formMethod'), action: getterOf(HTMLInputElement.prototype, 'formAction'), enctype: getterOf(HTMLInputElement.prototype, 'formEnctype')},
   };
   const FORM_UNHELD = ['hidden', 'submit', 'button', 'image', 'reset'];
   // A field the person can see and type in or choose from (the owner's
@@ -346,6 +347,14 @@
     const typed = fields.filter(x => x.tagName === 'INPUT' && !FORM_UNTYPED.includes(x.type));
     return typed.length > 0 && typed.every(x => x.type === 'search');
   };
+  // How a form goes out: a GET as a query, and a POST as the submitter's own
+  // formenctype says, else the form's.
+  const URLENCODED = 'application/x-www-form-urlencoded';
+  const enctypeOf = (method, submitter, form) => {
+    if (method !== 'post') return URLENCODED;
+    const own = submitter && submitter.hasAttribute('formenctype') ? SUBMITTER_GETS[submitter.tagName] : null;
+    return own ? own.enctype.call(submitter) : FORM_GETS.enctype.call(form);
+  };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
@@ -363,12 +372,13 @@
     if (method !== 'dialog' && !host.host || held || method === 'get' && !fields.some(shownField)) return host;
     to.search = '';
     to.hash = '';
-    if (method !== 'get') return {method, action: to.href};
+    const enctype = enctypeOf(method, submitter, form);
+    if (method === 'dialog' || enctype !== URLENCODED && enctype !== 'multipart/form-data') return {method, action: to.href};
     const names = formNames(submitter, fields, form);
-    if (names === null) return host;
+    if (names === null) return method === 'get' ? host : {method, action: to.href};
     if (Object.keys(names).length === 0) return {method, action: to.href};
-    const mark = {method, action: to.href, enctype: 'application/x-www-form-urlencoded', fields: names};
-    if (searchForm(fields, form)) mark.search = true;
+    const mark = {method, action: to.href, enctype, fields: names};
+    if (method === 'get' && searchForm(fields, form)) mark.search = true;
     return mark;
   };
   const formMarks = new Map();

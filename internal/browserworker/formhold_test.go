@@ -62,7 +62,8 @@ func TestAFieldMarkHoldsTheRequestToItsNames(t *testing.T) {
 	for _, bad := range []browser.FormMark{
 		{Method: "get", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 0}},
 		{Method: "get", Action: "https://shop.example/find", Enctype: "text/plain", Fields: map[string]int{"q": 1}},
-		{Method: "post", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}},
+		{Method: "post", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 0}},
+		{Method: "dialog", Action: "https://shop.example/find", Enctype: browser.FormURLEncoded, Fields: map[string]int{"q": 1}},
 	} {
 		var h formHold
 		if h.arm(bad) {
@@ -80,29 +81,6 @@ func TestAFramesLoadWithNoReasonIsHeldWithItsForm(t *testing.T) {
 		h.arm(browser.FormMark{Host: "https://shop.example"})
 		if got := h.blocks(load, "main", why); got != held {
 			t.Errorf("%q: held %v, want %v", why, got, held)
-		}
-	}
-}
-
-// A script's send counts under a mark that says its host alone, to that host,
-// and only a send does: under a whole one the request it names is the form's.
-func TestAScriptsSendCountsForItsHostAlone(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		mark browser.FormMark
-		p    requestPaused
-		went bool
-	}{
-		{"to the host", browser.FormMark{Host: "https://shop.example"}, paused("POST", "https://shop.example/order"), true},
-		{"to another host", browser.FormMark{Host: "https://shop.example"}, paused("POST", "https://other.example/order"), false},
-		{"a look", browser.FormMark{Host: "https://shop.example"}, paused("GET", "https://shop.example/zones"), false},
-		{"under a whole mark", browser.FormMark{Method: "post", Action: "https://shop.example/order"}, paused("POST", "https://shop.example/count"), false},
-	} {
-		var h formHold
-		h.arm(c.mark)
-		h.sent(c.p)
-		if went, _, _ := h.end(); went != c.went {
-			t.Errorf("%s: went %v, want %v", c.name, went, c.went)
 		}
 	}
 }
@@ -147,5 +125,33 @@ func TestAFormIsHeldUntilItsTabHasGone(t *testing.T) {
 		if held != c.held {
 			t.Errorf("%s: held %v, want %v", c.name, held, c.held)
 		}
+	}
+}
+
+// One yes is one request's: it isn't given twice, and the same send made again
+// by the page or by the server's answer has none.
+func TestAYesIsForOneRequest(t *testing.T) {
+	send := func(id string) requestPaused {
+		p := paused("POST", "https://shop.example/cart")
+		p.RequestID, p.Request.PostData, p.Request.HasPostData = id, "id=7", true
+		return p
+	}
+	var h formHold
+	if !h.arm(browser.FormMark{Method: "post", Action: "https://shop.example/cart", Enctype: browser.FormURLEncoded, Fields: map[string]int{"id": 1}}) {
+		t.Fatal("not armed")
+	}
+	h.expect(armedForm{Body: "id=7", To: "https://shop.example/cart"}, true)
+	first, again := send("r1"), send("r2")
+	if h.blocks(first, "main", "") {
+		t.Fatal("the approved send was blocked")
+	}
+	if h.owns(again) || !h.owns(first) {
+		t.Fatal("the yes isn't the first request's")
+	}
+	if h.owns(first) {
+		t.Error("a yes was given twice")
+	}
+	if h.blocks(again, "main", ""); h.owns(again) {
+		t.Error("the same send again has a yes")
 	}
 }

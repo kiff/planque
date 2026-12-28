@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/netip"
 	"strings"
 	"testing"
@@ -28,11 +29,6 @@ func newLiveBrowserEnv(t *testing.T) (*browserEnv, *fakes.Shop) {
 	e := newBrowserEnv(t)
 	e.s.BrowserPay = true // this test pays
 	e.s.BrowserPaySites = []string{"shop.example"}
-	// The test shop's cart and order are sends: reviewed rows let exactly
-	// them through the worker's send fence.
-	e.s.BrowserSubmits = func(context.Context, *Grant) []browser.SubmitRow {
-		return []browser.SubmitRow{{Method: "POST", Origin: "https://shop.example", Path: "/cart"}, {Method: "POST", Origin: "https://shop.example", Path: "/place"}}
-	}
 	e.s.Browser = &browserworker.Local{Options: browserworker.Options{AllowLocal: true, NavigateWait: 20 * time.Second,
 		Map: map[string]string{"shop.example:443": strings.TrimPrefix(shop.URL, "https://")},
 		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
@@ -48,10 +44,10 @@ const (
 	liveOther    = "https://other.example/"
 )
 
-// Look up an item, put it in the cart, read the checkout, pay once with
-// the permit; a replay answers as the first did; a changed total after
-// the read sends nothing; a card number never reaches the agent.
-func TestBrowserLiveLookUpApproveAndPayOnce(t *testing.T) {
+// Look up an item, put it in the cart on one yes, read the checkout; a
+// changed total after the read sends nothing, and neither does a pay in this
+// browser; a card number never reaches the agent.
+func TestBrowserLiveLookUpAndCart(t *testing.T) {
 	e, shop := newLiveBrowserEnv(t)
 	g := e.connect()
 
@@ -61,7 +57,16 @@ func TestBrowserLiveLookUpApproveAndPayOnce(t *testing.T) {
 	}
 	page := sc["page"].(map[string]any)
 	qty, add := refByLabel(page, "fields", "Quantity"), refByLabel(page, "controls", "Add to cart")
-	out, sc = e.call(g, "browse_act", map[string]any{"url": liveItem, "read": sc["read"], "steps": []map[string]any{{"fill": qty, "value": "2", "label": "Quantity"}, {"click": add, "label": "Add to cart", "submits": submitsOf(page, add)}}})
+	cart := map[string]any{"url": liveItem, "read": sc["read"], "steps": []map[string]any{{"fill": qty, "value": "2", "label": "Quantity"},
+		{"click": add, "label": "Add to cart", "submits": submitsOf(page, add), "form": formOf(page, add)}}}
+	// Both locks hold the cart until its person says yes to it, and it goes on
+	// that one yes, with nothing more asked.
+	if out, sc := e.call(g, "browse_act", maps.Clone(cart)); code(sc) != browser.CodeHeldSend {
+		t.Fatalf("the cart with nobody's yes: %s", out)
+	}
+	out, sc = e.call(g, "browse_open", map[string]any{"url": liveItem})
+	cart["read"] = sc["read"]
+	out, sc = e.callOn(g, "", "exc_cart", time.Now(), "browse_act", cart)
 	if code(sc) != "" || sc["steps_run"] != float64(2) || !strings.Contains(out, "Your cart") {
 		t.Fatalf("add to cart: %s", out)
 	}
@@ -95,24 +100,18 @@ func TestBrowserLiveLookUpApproveAndPayOnce(t *testing.T) {
 	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": liveCheckout}); sc["total"] != "3.00" {
 		t.Fatalf("second read: %v", sc)
 	}
-	// Paid once with the permit KIFF issued; the replay sends nothing.
 	op := "op_live_pay"
 	args := mustJSON(map[string]any{"url": liveCheckout, "ref": place, IdempotencyArg: op})
 	permit := e.payPermit(g, fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "browse_pay", Sub: g.Request.Agent, Op: op, Args: args, Approval: "exc_" + op})
+	// This browser sends no order, whoever said yes: its form names none of
+	// what it sends, so the fence holds it, and nothing is paid. A purchase is
+	// paid by the pay task, in a browser of its own.
 	first, fsc := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit))
-	if code(fsc) != "" || len(shop.Orders) != 1 || !strings.Contains(first, `"total": "3.00"`) || !strings.Contains(first, "Order 1001 placed") {
+	if code(fsc) != browser.CodeHeldSend || len(shop.Orders) != 0 {
 		t.Fatalf("pay: %s (orders %v)", first, shop.Orders)
 	}
-	if again, _ := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit)); again != first || len(shop.Orders) != 1 {
+	if again, _ := textOf(e.s.call(context.Background(), g, "browse_pay", args, permit)); again != first || len(shop.Orders) != 0 {
 		t.Fatalf("replay: %s (orders %v)", again, shop.Orders)
-	}
-	if refs := e.ev.Refs(tenant, g.ID); len(refs) != 2 {
-		t.Errorf("screenshots kept: %v", refs)
-	}
-	for _, ref := range e.ev.Refs(tenant, g.ID) {
-		if png := e.ev.Kept[ref]; !strings.HasPrefix(string(png), "\x89PNG") {
-			t.Errorf("%s isn't a PNG", ref)
-		}
 	}
 }
 
@@ -194,4 +193,14 @@ func TestBrowserLiveSignInViewSignsTheShopIn(t *testing.T) {
 	if code(sc) != "" || !strings.Contains(out2, "Signed in as ana") {
 		t.Fatalf("the taf after the owner's sign-in: %s", out2)
 	}
+}
+
+// formOf is the form the read gives a control, as a step names it.
+func formOf(page map[string]any, ref string) any {
+	for _, c := range page["controls"].([]any) {
+		if c := c.(map[string]any); c["ref"] == ref {
+			return c["form"]
+		}
+	}
+	return nil
 }

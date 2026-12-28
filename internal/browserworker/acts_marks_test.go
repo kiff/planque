@@ -247,6 +247,13 @@ func TestEachFormMarkThroughTheRead(t *testing.T) {
 				if got == nil || want == nil {
 					return got == nil && want == nil
 				}
+				if want.Method == "post" && want.Fields == nil {
+					// The shared pages say where a post goes; what the hosted
+					// browser says beside that, the names it sends, is held by
+					// the cases of its own.
+					where := browser.FormMark{Method: got.Method, Action: got.Action}
+					return where.Same(*want)
+				}
 				return got.Same(*want)
 			}
 			for _, m := range f.Marks {

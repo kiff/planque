@@ -370,9 +370,10 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	// The fake takes pictures and trees, holds a step's sends as the fence
 	// does (HoldSends), keeps one paused for the person (Holds), and takes
 	// Global Privacy Control (GPC), and reads a page without a browser
-	// (Start.Plain), from its shop's catalog too (Start.Catalog), and rests
-	// a session between two calls (Rest): today's worker.
-	return browser.RestContract, nil
+	// (Start.Plain), from its shop's catalog too (Start.Catalog), rests a
+	// session between two calls (Rest), and takes a person's yes to what a
+	// step's form sends (Step.Yes): today's worker.
+	return browser.FormYesContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {

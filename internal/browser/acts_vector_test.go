@@ -429,7 +429,9 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 		total[string(rune('a'+i))+long[1:]] = 1
 	}
 	for name, f := range map[string]FormMark{
-		"a post naming fields":  {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
+		"a get in parts":        {Method: "get", Action: "https://shop.example/s", Enctype: FormMultipart, Fields: map[string]int{"q": 1}},
+		"a post, a search":      {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Search: true},
+		"a post as plain text":  {Method: "post", Action: "https://shop.example/s", Enctype: "text/plain", Fields: map[string]int{"q": 1}},
 		"fields, no enctype":    {Method: "get", Action: "https://shop.example/s", Fields: map[string]int{"q": 1}},
 		"an enctype, no fields": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded},
 		"another enctype":       {Method: "get", Action: "https://shop.example/s", Enctype: "text/plain", Fields: map[string]int{"q": 1}},
@@ -457,6 +459,8 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 	for name, f := range map[string]FormMark{
 		"two keys":               {Method: "get", Action: "https://shop.example/s"},
 		"one name":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
+		"a post naming fields":   {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}},
+		"a post in parts":        {Method: "post", Action: "https://shop.example/s", Enctype: FormMultipart, Fields: map[string]int{"q": 1}},
 		"a search":               {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Search: true},
 		"names at every bound":   {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{long: 64, "検索": 1}},
 		"names in other scripts": {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"recherche[catégorie]": 2}},

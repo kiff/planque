@@ -360,19 +360,19 @@ func TestAHeldSendWhosePageMovedOnSendsNothing(t *testing.T) {
 // before.
 func TestASendToAPaymentHostIsNeverKept(t *testing.T) {
 	var f sendFence
-	f.init(nil, []string{"shop.example", "pay.stripe.com"}, nil, true)
+	f.init([]string{"shop.example", "pay.stripe.com"}, nil, true)
 	f.step(nil)
-	block, first := f.check("POST", "https://pay.stripe.com/v1/x", true, nil, true)
+	block, first := f.check("POST", "https://pay.stripe.com/v1/x", true, true)
 	if !block || first != nil {
 		t.Fatalf("a send to a payment host: blocked %v, kept for the person %v", block, first != nil)
 	}
 	f.step(nil)
-	if block, first := f.check("POST", "https://shop.example/x", true, nil, true); !block || first == nil {
+	if block, first := f.check("POST", "https://shop.example/x", true, true); !block || first == nil {
 		t.Fatalf("a send to a site: blocked %v, kept for the person %v", block, first != nil)
 	}
 	f.decided(&browser.HeldSendError{}, "", "", "")
 	f.step(nil)
-	if block, first := f.check("OPTIONS", "https://shop.example/x", false, map[string]string{"Access-Control-Request-Method": "POST"}, true); !block || first != nil {
+	if block, first := f.check("OPTIONS", "https://shop.example/x", false, true); !block || first != nil {
 		t.Fatalf("a preflight: blocked %v, kept for the person %v", block, first != nil)
 	}
 }

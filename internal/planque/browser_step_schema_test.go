@@ -98,6 +98,9 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 	st := reflect.TypeOf(browser.Step{})
 	for i := 0; i < st.NumField(); i++ {
 		name := strings.Split(st.Field(i).Tag.Get("json"), ",")[0]
+		if name == "-" {
+			continue // planque's own word to the hosted browser, never a call's
+		}
 		if !listed[name] {
 			t.Errorf("browser.Step's %q is in no step kind", name)
 		}
@@ -230,6 +233,8 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"check":"f2","label":"I agree"}`,
 		`{"press":"f1","key":"Enter","label":"Search","submits":true}`,
 		`{"click":"c1","label":"Submit order","submits":true,"form":{"method":"post","action":"https://shop.example/order"}}`,
+		`{"click":"c1","label":"Add to cart","submits":true,"form":{"method":"post","action":"https://shop.example/cart","enctype":"application/x-www-form-urlencoded","fields":{"id":1}}}`,
+		`{"click":"c1","label":"Add to cart","submits":true,"form":{"method":"post","action":"https://shop.example/cart","enctype":"multipart/form-data","fields":{"id":1}}}`,
 		`{"press":"f1","key":"Enter","label":"Search","submits":true,"form":{"method":"get","action":"https://shop.example/search"}}`,
 		`{"scroll":"down"}`,
 		`{"back":true}`,
@@ -277,8 +282,12 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"select":"s1","option":"Large","label":"Size","form":{"method":"post","action":"https://shop.example/"}}`,
 		// a method a form never has
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"put","action":"https://shop.example/"}}`,
-		// a whole mark of a form that isn't a GET, half of one, and a host beside a method
-		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1}}}`,
+		// a person's yes, which no call says of itself
+		`{"click":"c1","label":"Go","submits":true,"yes":{"named":["f1"]}}`,
+		// a whole mark of a form that posts as a search, sent in a way no mark names, half of one, and a host beside a method
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1},"search":true}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"post","action":"https://shop.example/","enctype":"text/plain","fields":{"q":1}}}`,
+		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","enctype":"multipart/form-data","fields":{"q":1}}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"method":"get","action":"https://shop.example/","fields":{"q":1}}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"host":"https://pay.example","method":"get"}}`,
 		`{"click":"c1","label":"Go","submits":true,"form":{"host":"https://pay.example","method":"get","action":"https://shop.example/","enctype":"application/x-www-form-urlencoded","fields":{"q":1}}}`,

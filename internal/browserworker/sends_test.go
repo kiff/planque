@@ -165,8 +165,13 @@ func TestAPressSaysAllItSends(t *testing.T) {
 	if b := find(p.Controls, "Send"); len(p.Fields) != 2 || p.Fields[0].Sends != b.Sends || p.Fields[1].Sends == b.Sends || p.Fields[1].Sends == "" {
 		t.Errorf("the fields: %s", raw)
 	}
-	if strings.Contains(string(raw), "somebody-in-particular") || strings.Contains(string(raw), "recipient") {
-		t.Errorf("a hidden field left the worker: %s", raw)
+	if strings.Contains(string(raw), "somebody-in-particular") {
+		t.Errorf("a hidden field's value left the worker: %s", raw)
+	}
+	// Its name is in the mark, as a get form's is: who says yes to the form
+	// is told every name that it sends.
+	if b := find(p.Controls, "Send"); b.Form == nil || b.Form.Fields["recipient"] != 1 {
+		t.Errorf("the form's mark leaves out a hidden name: %s", raw)
 	}
 	// And no taf is given the digest.
 	if raw, _ := json.Marshal(browser.Mask(p, 0)); strings.Contains(string(raw), "sends") {

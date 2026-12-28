@@ -50,17 +50,16 @@ import (
 // method and path: the tab's first page request must go there, or it's
 // failed before it leaves. No page request at all is no fault there: such a
 // form is often sent by its page's script, whose own request the send fence
-// sees and holds, with the host it goes to. A script's send to the named host
-// that the fence let on is the form's own: the page may go on from there to
-// where the shop takes payment, and what went is never said as unsent. Until
-// the tab itself has gone to that host, any form is held to it, sent in the tab
-// or into a frame, before a script's send or after it: which load is a form's
+// sees and holds, with the host it goes to. Until the tab itself has gone to
+// that host, any form is held to it, sent in the tab or into a frame, before a
+// script's try to send or after it: which load is a form's
 // is what the browser says of it (chrome.frameAsked), so a frame the page opens
 // for itself beside the form, a card's fields above all, loads. One the browser
 // gave no reason for is a form's.
 //
-// A post mark's request still meets the send fence after the hold: with no
-// reviewed row it's held there (held_send), as any form post is.
+// A post mark's request still meets the send fence after the hold, and is
+// held there (held_send), as any form post is, unless its person approved
+// it: then the hold says which request it is (yes, own), and that one goes.
 type formHold struct {
 	mu sync.Mutex
 	// st is the hold's state, replaced whole by arm and end (never the
@@ -78,30 +77,78 @@ type formState struct {
 	// the hold let it on; off: a page request the hold doesn't allow was
 	// failed; frameOff: a page load in a frame (not the tab's own) was
 	// failed before the mark's request went. A mark that says its host alone
-	// has went for a script's send to that host too, and for a form sent there
-	// in a frame; loaded: the tab went there, so the form's page is gone.
+	// has went for a form sent there in a frame too; loaded: the tab went there, so the form's page is gone.
 	seen, went, loaded, off, frameOff bool
 	// body is the exact query (get) or body (post) the read's form sends
 	// with the act's own words (formfields.go); set, the mark's request must
 	// carry exactly it.
+	// A multipart body is held to parts, its names and values (multipart.go).
 	body    string
+	parts   [][2]string
 	bodySet bool
+	// to is the whole address a post goes to, as the read's form has it.
+	to string
+	// yes: its person approved what the form sends (formyes.go). own is then
+	// the id of the mark's request, for the fence to let on once; let: it did;
+	// onward: a page load the tab's answer set off was held after it.
+	yes, let, onward bool
+	own              string
 }
 
-// expect holds the armed act's request to body as well.
-func (h *formHold) expect(body string) {
+// expect holds the armed act's request to what form sends as well, and to
+// its whole address where it posts. yes: its person approved that send.
+func (h *formHold) expect(form armedForm, yes bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.st.body, h.st.bodySet = body, true
+	h.st.body, h.st.parts, h.st.bodySet, h.st.to, h.st.yes = form.Body, form.Parts, true, form.To, yes
 }
 
-// sends is the request's own query (get) or urlencoded body (post).
+// owns says p is the approved form's own request, once: the one that blocks
+// matched, and not one its answer sends on.
+func (h *formHold) owns(p requestPaused) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.own == "" || h.st.own != p.RequestID {
+		return false
+	}
+	h.st.own = ""
+	return true
+}
+
+// letGo says the fence let the approved form's request on.
+func (h *formHold) letGo() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.st.let = true
+}
+
+// held tells the hold of a request the fence kept: after an approved form
+// went, a page load of the tab's among them leaves the act without its answer.
+func (h *formHold) held(p requestPaused, mainFrame string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.let && p.ResourceType == "Document" && p.FrameID == mainFrame {
+		h.st.onward = true
+	}
+}
+
+// yesWent says the armed act's form went on its person's yes. answered: and
+// the tab wasn't kept from its answer.
+func (h *formHold) yesWent() (went, answered bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.st.let, h.st.let && !h.st.onward
+}
+
+// sends is the request's own query (get) or body (post).
 func sends(p requestPaused, u *url.URL) (string, bool) {
 	if p.Request.Method == "GET" {
 		return u.RawQuery, true
 	}
-	if p.Request.PostData != "" || !p.Request.HasPostData {
-		return p.Request.PostData, true
+	// The body's own bytes first: as text, a multipart one's words in
+	// another script needn't come whole.
+	if len(p.Request.PostDataEntries) == 0 {
+		return p.Request.PostData, p.Request.PostData != "" || !p.Request.HasPostData
 	}
 	var b []byte
 	for _, e := range p.Request.PostDataEntries {
@@ -186,19 +233,28 @@ func (h *formHold) blocks(p requestPaused, mainFrame, why string) bool {
 	if !st.seen {
 		st.seen = true
 		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
-			if st.mark.Fields != nil && !withinFields(u.RawQuery, st.mark.Fields) {
+			got, ok := sends(p, u)
+			body, bound := st.body, ""
+			if st.mark.Enctype == browser.FormMultipart || st.parts != nil {
+				bound = boundary(p)
+				body, ok = multipartBody(st.parts, bound), ok && bound != ""
+			}
+			if st.mark.Fields != nil && !withinFields(got, bound, st.mark.Fields) {
 				// A name the mark doesn't name, or one sent more often than
 				// its count, never leaves.
 				st.off = true
 				return true
 			}
-			if got, ok := sends(p, u); st.bodySet && (!ok || got != st.body) {
+			if st.bodySet && (!ok || got != body || st.method == "POST" && p.Request.URL != st.to) {
 				// What the page's script added, dropped or rewrote since the
 				// read never leaves.
 				st.off = true
 				return true
 			}
 			st.went = true
+			if st.yes {
+				st.own = p.RequestID
+			}
 			return false
 		}
 		st.off = true
@@ -235,20 +291,6 @@ func (st *formState) astray(p requestPaused, tab bool, why string) bool {
 	return false
 }
 
-// sent tells the hold of a send the fence let on: under a mark that says its
-// host alone, one to that host is the form's own, sent by its page's script.
-func (h *formHold) sent(p requestPaused) {
-	switch p.Request.Method {
-	case "GET", "HEAD", "OPTIONS":
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if u, err := url.Parse(p.Request.URL); err == nil && h.st.on && h.st.mark.HostOnly() && formOrigin(u) == h.st.origin {
-		h.st.went = true
-	}
-}
-
 // formOrigin is u's scheme, host and port, in lower case, the port always
 // given.
 func formOrigin(u *url.URL) string {
@@ -277,16 +319,28 @@ func formPath(u *url.URL) string {
 	return "/"
 }
 
-// withinFields says a get request's query sends only names fields names,
+// withinFields says a request's query (a get's) or body (a post's) sends only names fields names,
 // each no more often than its count. A query that doesn't parse as a form's
-// (a semicolon, a bad escape) isn't one.
-func withinFields(query string, fields map[string]int) bool {
-	got, err := url.ParseQuery(query)
-	if err != nil {
-		return false
+// (a semicolon, a bad escape) isn't one. bound is a multipart body's
+// boundary.
+func withinFields(sent, bound string, fields map[string]int) bool {
+	names := map[string]int{}
+	if bound != "" {
+		var ok bool
+		if names, ok = multipartNames(sent, bound); !ok {
+			return false
+		}
+	} else {
+		got, err := url.ParseQuery(sent)
+		if err != nil {
+			return false
+		}
+		for name, values := range got {
+			names[name] = len(values)
+		}
 	}
-	for name, values := range got {
-		if n, ok := fields[name]; !ok || len(values) > n {
+	for name, sent := range names {
+		if n, ok := fields[name]; !ok || sent > n {
 			return false
 		}
 	}

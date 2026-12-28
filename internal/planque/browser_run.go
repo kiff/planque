@@ -109,7 +109,7 @@ func (k *runKeep) readSession() string {
 }
 
 // runFence is the digest of what the worker fences a session with from its
-// start: its sites, page hosts, reviewed sends, downloads, held sends and
+// start: its sites, page hosts, downloads, held sends and
 // Global Privacy Control. A kept session is resumed only by a call that
 // would start one with exactly these, so a site the owner took off, or any
 // other change to the fence, ends the kept session and the call starts one
@@ -117,9 +117,8 @@ func (k *runKeep) readSession() string {
 func runFence(st browser.Start) string {
 	b, _ := json.Marshal(struct {
 		Sites, PageHosts          []string
-		Submits                   []browser.SubmitRow
 		Downloads, HoldSends, GPC bool
-	}{st.Sites, st.PageHosts, st.Submits, st.Downloads, st.HoldSends, st.GPC})
+	}{st.Sites, st.PageHosts, st.Downloads, st.HoldSends, st.GPC})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

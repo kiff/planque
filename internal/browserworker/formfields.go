@@ -26,8 +26,8 @@ import (
 //     writes exactly what the step did into the kept forms (a radio's whole
 //     group with it). A step that failed changes nothing.
 //   - At the marked click: formread.js "arm" reads the form again. Every
-//     field must be the kept one, and the urlencoded request it would send is
-//     built by hand. Anything else refuses the click before anything goes.
+//     field must be the kept one, and the request it would send is built by
+//     hand, urlencoded or in parts (multipart). Anything else refuses the click before anything goes.
 //   - At the request: a GET's query, or a POST's body, must be those bytes
 //     exactly (formhold.go blocks), or it's failed before it leaves.
 
@@ -39,6 +39,20 @@ var formReadJS string
 type formFields struct {
 	loader string
 	forms  json.RawMessage
+	// touched are the refs that steps filled or chose in since the read.
+	touched map[string]bool
+}
+
+// armedForm is what a control's form would send, read by the worker: its
+// query (get) or body (post), or a multipart body's names and values in their
+// order (multipart.go), the whole address a post goes to, the refs of
+// the form's fields, and the address its page is on.
+type armedForm struct {
+	Body  string      `json:"body"`
+	Parts [][2]string `json:"parts"`
+	To    string      `json:"to"`
+	Refs  []string    `json:"refs"`
+	From  string      `json:"from"`
 }
 
 // readForms is formread.js "snap" on the current document.
@@ -120,33 +134,37 @@ func (s *session) stepTouched(ctx context.Context, step browser.Step) {
 		return
 	}
 	s.fields.forms = json.RawMessage(text)
+	if s.fields.touched == nil {
+		s.fields.touched = map[string]bool{}
+	}
+	s.fields.touched[step.Ref()] = true
 }
 
-// armForm is the request control's form would send now, or why the hold
+// armForm is what control's form would send now by method, or why the hold
 // can't hold it.
-func (s *session) armForm(ctx context.Context, control string) (string, error) {
+func (s *session) armForm(ctx context.Context, control, method string) (armedForm, error) {
 	id, err := s.treeContext(ctx)
 	if err != nil {
-		return "", err
+		return armedForm{}, err
 	}
 	if s.fields.forms == nil || s.tree.loader != s.fields.loader {
-		return "", errors.New("the read kept no forms on this page")
+		return armedForm{}, errors.New("the read kept no forms on this page")
 	}
-	arg, _ := json.Marshal(map[string]any{"control": control, "forms": s.fields.forms})
+	arg, _ := json.Marshal(map[string]any{"control": control, "method": method, "forms": s.fields.forms})
 	raw, err := s.treeEval(ctx, id, "("+formReadJS+")('arm', "+string(arg)+")")
 	if err != nil {
-		return "", err
+		return armedForm{}, err
 	}
 	var text string
 	var out struct {
-		Body *string `json:"body"`
-		Why  string  `json:"why"`
+		armedForm
+		Why string `json:"why"`
 	}
 	if json.Unmarshal(raw, &text) != nil || json.Unmarshal([]byte(text), &out) != nil {
-		return "", errors.New("the form couldn't be read")
+		return armedForm{}, errors.New("the form couldn't be read")
 	}
-	if out.Body == nil {
-		return "", errors.New(out.Why)
+	if out.Why != "" || out.To == "" {
+		return armedForm{}, errors.New("the form can't be held: " + out.Why)
 	}
-	return *out.Body, nil
+	return out.armedForm, nil
 }

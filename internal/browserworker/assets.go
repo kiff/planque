@@ -296,7 +296,7 @@ func (s *session) assetsOnly(m cdpMessage) {
 		_ = s.c.call(ctx, m.SessionID, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 	}
 	// A send to a page host is the send fence's, and a step's answer.
-	if s.fence.blocks(p.Request.Method, p.Request.URL, p.Request.HasPostData, p.Request.Headers) {
+	if s.fence.blocks(p.Request.Method, p.Request.URL, p.Request.HasPostData) {
 		fail("a send")
 		return
 	}

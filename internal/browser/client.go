@@ -319,10 +319,8 @@ const PictureContract = 5
 const PaceContract = 6
 
 // FenceContract is the worker contract that holds every act's sends (a
-// request that isn't a GET or HEAD, or one with a body) unless a reviewed
-// row in Start.Submits lets it through, answers a step that tried with
-// held_send, and takes submits at /sessions. planque sends submits only to
-// a worker that reports it.
+// request that isn't a GET or HEAD, or one with a body) and answers a step
+// that tried with held_send.
 const FenceContract = 7
 
 // GPCContract is the worker contract that takes Start.GPC: Global Privacy
@@ -398,10 +396,6 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	// planque gives them only to one (Server.pageHostsFor).
 	if len(start.PageHosts) > 0 {
 		in["page_hosts"] = start.PageHosts
-	}
-	// Reviewed sends likewise: only a worker of FenceContract takes them.
-	if len(start.Submits) > 0 {
-		in["submits"] = start.Submits
 	}
 	// A held send kept for the person likewise: only a worker of
 	// HoldContract takes it, and planque asks for it only of one.
@@ -643,7 +637,11 @@ func (r *remote) Do(ctx context.Context, step Step) (Page, error) {
 		Page Page `json:"page"`
 	}
 	t, before := time.Now(), r.sent.last()
-	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", map[string]any{"step": step}, &out)
+	in := map[string]any{"step": step}
+	if step.Yes != nil {
+		in["yes"] = step.Yes
+	}
+	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", in, &out)
 	if err == nil && PaceKey(out.Page.URL) != before {
 		// The step took the page to another host: a page load the worker
 		// spaced after t. A step that stays on the host (a click, a form, a

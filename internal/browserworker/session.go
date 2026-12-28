@@ -264,7 +264,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	}
 	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
 		agent: l.Agent, ua: ua, gpc: start.GPC && !health}
-	s.fence.init(start.Submits, start.Sites, assets, start.HoldSends)
+	s.fence.init(start.Sites, assets, start.HoldSends)
 	if len(assets) > 0 && !health {
 		if err := s.startAssetFetch(l); err != nil {
 			s.end()
@@ -795,15 +795,20 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		// typed words and choices: anything else is refused here, before the
 		// click (formfields.go). One that says its host alone is held to that:
 		// what's in it isn't read here either.
-		body, err := "", error(nil)
+		var form armedForm
+		var err error
 		if !mark.HostOnly() {
-			body, err = s.armForm(ctx, step.Click)
+			form, err = s.armForm(ctx, step.Click, mark.Method)
 		}
 		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
 		if !mark.HostOnly() {
-			s.form.expect(body)
+			yes := yesOpens(step.Yes, mark, form, s.fields.touched)
+			s.form.expect(form, yes)
+			if yes {
+				s.fence.uncut()
+			}
 		}
 		defer s.form.end()
 		var armed struct {
@@ -869,16 +874,21 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	// The step's page tried to send: nothing left the browser, and the step
 	// says what was held.
 	if held := heldSend(); held != nil {
-		s.clearAgentRefusal()
-		return browser.Page{}, held
+		// Beside a form that went on its person's yes, what else the page
+		// tried to send was failed, and the step's answer is the form's. A
+		// WebSocket isn't held, so it's said as ever.
+		if _, answered := s.form.yesWent(); !answered || held.Method == "WEBSOCKET" {
+			s.clearAgentRefusal()
+			return browser.Page{}, held
+		}
+		s.dropOpenHold("its step's form went")
 	}
 	// A click held to its form's mark. Unsent only where the hold itself
 	// stopped the form's page loads: a dialog mark's, a first page request
 	// of the tab's that wasn't the mark's, or a frame's page load before the
 	// mark's request went (every frame's is failed until then, so nothing
 	// went into a frame either). A click that made no page load at all may
-	// still have sent its form by a script's fetch the send fence let
-	// through, and a request that went and whose page then tried another host
+	// still have a script's look on its way, and a request that went and whose page then tried another host
 	// than the form's was sent, and not as said: neither outcome is one
 	// planque can vouch for, and neither is said as unsent.
 	if len(step.Form) > 0 {
