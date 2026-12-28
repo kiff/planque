@@ -161,12 +161,16 @@ func TestARestingSessionTakesNoSlotOfTheSitesSpacing(t *testing.T) {
 	if err != nil || pace["shop.example"] == 0 {
 		t.Fatalf("the rest's pace: %v %v", pace, err)
 	}
+	// What had left before the rest may still be on its way to a handler; and
+	// a page that never goes quiet may have loaded itself again while it opened.
+	time.Sleep(200 * time.Millisecond)
+	loaded := r.at("/restless")
 	time.Sleep(2500 * time.Millisecond) // the page's own reload is due
 	if now := r.w.PaceNow(); now["shop.example"] != pace["shop.example"] {
 		t.Fatalf("the resting page moved the site's spacing by %d ms", now["shop.example"]-pace["shop.example"])
 	}
-	if n := r.at("/restless"); n != 1 {
-		t.Fatalf("the page was loaded %d times", n)
+	if n := r.at("/restless"); n != loaded {
+		t.Fatalf("the resting page was loaded %d times more", n-loaded)
 	}
 	// Nor does a page that was let through before the rest, and got to the
 	// site's spacing after it.
