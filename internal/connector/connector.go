@@ -152,8 +152,12 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema"`
-	ReadOnly    bool            `json:"read_only"`
-	Scopes      []string        `json:"scopes,omitempty"`
+	// ReadOnly is KIFF's class in every definition kept or shown (planque's markReads), and the provider's tag before that.
+	ReadOnly bool `json:"read_only"`
+	// Tagged is the provider's own read-only tag as it sent it, whatever KIFF classes the tool. Absent from a definition kept
+	// before it stood by itself.
+	Tagged bool     `json:"tagged_read_only,omitempty"`
+	Scopes []string `json:"scopes,omitempty"`
 	// Output is what a call returns, as the provider describes it, read
 	// for the catalog only: never kept with a grant's signed definitions.
 	Output json.RawMessage `json:"-"`

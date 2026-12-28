@@ -1307,12 +1307,12 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		s.log().InfoContext(ctx, "vendor refused the access: one more try", slog.String("grant", g.ID), slog.String("vendor_said", end.out.words(result.Reason)))
 		result, err = p.Execute(ctx, s.connectorIdentity(g), g.Request.Connector.Account, *t.Connector, args, live)
 	}
-	if errors.Is(err, connector.ErrChanged) {
+	if changed := new(connector.ChangedError); errors.As(err, &changed) {
 		// The provider's definition of an approved tool was read and changed:
 		// the grant is paused until the owner approves it again
 		// (kiff/planque#71). A definition that couldn't be read or checked
 		// (ErrDefinition alone) pauses nothing: it's "Not sent" below.
-		_, why := s.pauseGrant(ctx, g, t.Name, pauseChanged, vendorName(g)+" changed "+t.Name+" since you approved it")
+		_, why := s.pauseGrant(ctx, g, t.Name, pauseChanged, changed.Field, vendorName(g)+" changed "+t.Name+" since you approved it")
 		return OpNotSent, refusal(CodeOperationChanged, "Not sent: "+why+".")
 	}
 	if errors.Is(err, connector.ErrAccount) {

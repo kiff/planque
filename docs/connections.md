@@ -1541,6 +1541,10 @@ owner didn't approve:
   and differs from the approved one pauses the grant. One that can't be
   read or checked (an unparseable answer, another tool or version) pauses
   nothing: the call isn't sent and says so, and the next call reads again.
+  The provider's read-only tag is kept as the provider sent it
+  (`tagged_read_only`), beside KIFF's class of the tool (`read_only`): the
+  two often differ for a tool nobody changed, so the tag is compared with the
+  tag alone, and only one that's gone is a change.
 - **REST grants** send only from the approved operation snapshot, so a
   vendor change can't alter what is sent.
 
@@ -1549,7 +1553,13 @@ vendor, with the code `operation_changed`; the grant's `status_words` say
 "Paused · <what changed> · connect again to approve it", and its events
 record the pause. A pause is never lifted on the same grant, not by a new
 sign-in nor by adding tools: the owner connects again, approving the
-tools' current definitions on a new grant.
+tools' current definitions on a new grant. The pause keeps which part of the
+definition differed (`field`), and the log says it.
+
+One pause does end by itself. Until the tag had a field of its own, a managed
+tool was held to be changed wherever KIFF's class wasn't the provider's tag. A
+pause from then names no part: at the next call the paused tool is read once
+more, and where those two are all that differs, the connection goes on.
 
 **When planque changes one of its own tools** (the browser's `browse_act`, say), nothing pauses, and an
 existing grant keeps the schema it was approved with. KIFF's gateway registers each of a connection's
