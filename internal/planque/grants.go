@@ -466,9 +466,9 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	// What's wrong with the tools is found by each way in, and answered once, for all of it (refused).
 	ask := askedTools{tenant: tenant, agent: req.Agent, server: strings.TrimSpace(req.Server), field: "tools", tools: *req.Tools, reviewed: entry != nil}
 	ask.byProfile = len(req.Profile) > 0
-	if req.Profile, err = deriveProfileFields(req.Profile, *req.Tools, entry != nil || req.Kind == KindBrowser); err != nil {
-		ask.misfit = profileMisfit(err)
-	}
+	sentProfile := req.Profile
+	var misfit, bound error
+	req.Profile, misfit = deriveProfileFields(sentProfile, *req.Tools, entry != nil || req.Kind == KindBrowser)
 	if req.Kind != "" && req.Kind != KindAPIKey && req.Kind != KindBrowser && req.Kind != appconfig.MCP && req.Kind != appconfig.REST {
 		writeErr(w, http.StatusBadRequest, `unsupported connection kind`)
 		return
@@ -636,10 +636,11 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	if reused != nil && api != nil && api.VersionPin != nil {
 		header = api.VersionPin.Name
 	}
-	if ask.misfit == nil && ask.unread == nil {
-		if err := bindProfileTransport(req.Profile, api, server, header); err != nil {
-			ask.misfit = profileMisfit(err)
-		}
+	if ask.unread == nil {
+		bound = bindProfileTransport(sentProfile, api, server, header)
+	}
+	if misfit != nil || bound != nil {
+		ask.misfit = profileMisfit(sentProfile, draftedFor(api, "", nil), *req.Tools, misfit, bound)
 	}
 	if asked == "" {
 		asked = askedByAccountKey
@@ -2185,21 +2186,19 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		req.Profile = withApprovedOperations(activeProfile(g), req.Profile, req.Tools)
 	}
 	ask.byProfile = len(req.Profile) > 0
-	misfit := error(nil)
-	if c := g.Request.Connector; c != nil {
-		if misfit = connectorProfileVendor(req.Profile, c.Title); len(req.Profile) == 0 {
-			misfit = errors.New("a connector connection requires an owner-approved profile")
-		}
+	sentProfile := req.Profile
+	var approved json.RawMessage
+	if adding {
+		approved = activeProfile(g)
 	}
+	var otherApp, misfit error
+	vendor := ""
+	if c := g.Request.Connector; c != nil {
+		vendor, otherApp = c.Title, connectorProfileVendor(sentProfile, c.Title)
+	}
+	req.Profile, misfit = deriveProfileFields(sentProfile, all, reviewed)
 	if misfit == nil {
-		req.Profile, misfit = deriveProfileFields(req.Profile, all, reviewed)
-		if misfit == nil {
-			var approved json.RawMessage
-			if adding {
-				approved = activeProfile(g)
-			}
-			req.Profile, misfit = sayWhoReached(g, req.Profile, approved, all)
-		}
+		req.Profile, misfit = sayWhoReached(g, req.Profile, approved, all)
 	}
 	header := ""
 	if g.Request.API != nil && g.Request.API.VersionPin != nil {
@@ -2208,11 +2207,9 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	if g.Request.Application != nil {
 		header = g.Request.Application.Definition.VersionHeader
 	}
-	if misfit == nil {
-		misfit = bindProfileTransport(req.Profile, g.Request.API, g.Request.Server, header)
-	}
-	if misfit != nil {
-		ask.misfit = profileMisfit(misfit)
+	bound := bindProfileTransport(sentProfile, g.Request.API, g.Request.Server, header)
+	if misfit != nil || otherApp != nil || bound != nil || g.Request.Connector != nil && len(sentProfile) == 0 {
+		ask.misfit = profileMisfit(sentProfile, draftedFor(g.Request.API, vendor, approved), req.Tools, otherApp, misfit, bound)
 	} else {
 		for i := range has {
 			if !sameToolSettings(has[i], all[i]) {
