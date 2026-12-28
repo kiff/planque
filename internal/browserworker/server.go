@@ -196,7 +196,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to a session's rest.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.RestContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.FormYesContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /health", s.keyed(s.health))
@@ -274,8 +274,6 @@ type startBody struct {
 	PageHosts []string `json:"page_hosts,omitempty"`
 	// Pace is the spacing the session starts with (browser.Start.Pace).
 	Pace browser.Pace `json:"pace,omitempty"`
-	// Submits are the sends reviewed rows let through (browser.Start.Submits).
-	Submits []browser.SubmitRow `json:"submits,omitempty"`
 	// HoldSends keeps a step's first held send for the person (hold.go).
 	HoldSends bool `json:"hold_sends,omitempty"`
 	// GPC sends Global Privacy Control in the session's tabs (gpc.go).
@@ -300,7 +298,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.claimed()
-	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, Submits: in.Submits, HoldSends: in.HoldSends, GPC: in.GPC, Plain: in.Plain, Catalog: in.Catalog})
+	sess, err := s.Local.Start(r.Context(), browser.Start{Grant: in.Grant, State: in.State, Sites: in.Sites, Downloads: in.Downloads, PageHosts: in.PageHosts, Pace: in.Pace, HoldSends: in.HoldSends, GPC: in.GPC, Plain: in.Plain, Catalog: in.Catalog})
 	if errors.Is(err, ErrBusy) {
 		s.unclaim()
 		s.log().Warn("session not started: busy")
@@ -428,7 +426,8 @@ func (s *Server) open(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Step browser.Step `json:"step"`
+		Step browser.Step     `json:"step"`
+		Yes  *browser.FormYes `json:"yes"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad body")
@@ -439,6 +438,7 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.release(h)
+	in.Step.Yes = in.Yes
 	p, err := h.sess.Do(r.Context(), in.Step)
 	if held := (*browser.HeldSendError)(nil); errors.As(err, &held) {
 		// What was held, by what it is: never the page's words.

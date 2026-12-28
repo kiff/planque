@@ -1249,7 +1249,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// its next call may be one. A kept session is resumed only with the same
 	// fence (a site the owner took off since stops at once).
 	acts := tool.Tool == browseAct || s.keepsRun(p)
-	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g), Submits: s.submitsFor(ctx, g),
+	start := browser.Start{Grant: g.ID, Sites: sites, Downloads: acts && s.downloadsOn(g.Tenant), PageHosts: s.pageHostsFor(ctx, g),
 		HoldSends: acts && s.holdsSends(ctx), GPC: s.sendsGPC(ctx, g.Tenant)}
 	fence := runFence(start)
 	run, left, err := s.resumeRun(ctx, g, p, fence)
@@ -2325,7 +2325,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 		return nil, OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	free := func() { s.dropBrowserLease(context.WithoutCancel(ctx), lease) }
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, Submits: s.submitsFor(ctx, g), GPC: s.sendsGPC(ctx, g.Tenant)})
+	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, State: stateBefore, Sites: sites, GPC: s.sendsGPC(ctx, g.Tenant)})
 	if err != nil {
 		free()
 		return nil, OpNotSent, s.startRefused(ctx, g, browsePay, err)

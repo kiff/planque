@@ -55,6 +55,9 @@ func newFormRig(t *testing.T, rows ...browser.SubmitRow) *formRig {
 			case q.URL.Path == "/away":
 				// The form's answer sends its page to another host.
 				http.Redirect(rw, q, "https://other.example/landed", http.StatusFound)
+			case q.URL.Path == "/on":
+				// The form's answer sends it on, its method and body kept.
+				http.Redirect(rw, q, "/further", http.StatusTemporaryRedirect)
 			default:
 				_, _ = rw.Write([]byte("<!doctype html><title>Answer</title><p>Answer at " + q.URL.Path + "</p>"))
 			}

@@ -19,9 +19,10 @@ import (
 // redirect that keeps the method, a frame's or a worker's request) passes the
 // same pause, so a route the fence doesn't know is held too.
 //
-//   - A reviewed row (browser.Start.Submits) lets through exactly its method
-//     to its origin and path, and the browser's preflight for it; a neighbour
-//     path, another method or another origin is held.
+//   - One send goes: the request of a form whose step its person approved,
+//     which the form's hold has matched byte for byte (formhold.go yes), to one
+//     of the session's sites and never a payment host's. Once: whatever the
+//     page sends beside it, before it or after it, is held.
 //   - The fence is armed from the session's start and stays armed between
 //     acts, so a send a page puts off (a timer, a retry) is held too. The
 //     owner's own act in the live view (Input) opens it for ownerSends, from
@@ -33,7 +34,7 @@ import (
 //     to send to the session's sites, page hosts or a payment host:
 //     held_send, with its method and origin. A send anywhere else is failed
 //     quietly: the browser's proxy reaches no other host, so it couldn't
-//     have left. A WebSocket opened during a step, and a reviewed send let
+//     have left. A WebSocket opened during a step, and an approved send let
 //     through alongside a held one, mean the step may have sent something,
 //     so its answer says so (HeldSendError.Stopped is false).
 //   - The limit: a WebSocket isn't held. No pause sees its handshake, so it
@@ -51,8 +52,7 @@ type sendFence struct {
 	last   atomic.Int64
 	mu     sync.Mutex
 	held   *browser.HeldSendError
-	passed bool // a reviewed send went during the step
-	rows   []browser.SubmitRow
+	passed bool     // the step's approved form went
 	hosts  []string // the sites and page hosts a held send fails a step for
 	// anyHost is a session with no sites: its proxy reaches any public
 	// host, so a send to any host fails a step.
@@ -70,36 +70,14 @@ type sendFence struct {
 	cut func()
 }
 
-// init arms a session's fence, with its reviewed rows made exact
-// (normalRow) and the hosts a held send fails a step for: its sites (all
-// hosts when it has none, as its proxy allows), its page hosts and the
-// payment hosts.
-func (f *sendFence) init(rows []browser.SubmitRow, sites, pageHosts []string, holding bool) {
+// init arms a session's fence, with the hosts a held send fails a step for:
+// its sites (all hosts when it has none, as its proxy allows), its page hosts
+// and the payment hosts.
+func (f *sendFence) init(sites, pageHosts []string, holding bool) {
 	f.holding, f.sites = holding, sites
-	for _, r := range rows {
-		if n, ok := normalRow(r); ok {
-			f.rows = append(f.rows, n)
-		}
-	}
 	f.anyHost = len(sites) == 0
 	f.hosts = append(append(f.hosts, sites...), pageHosts...)
 	f.arm()
-}
-
-// normalRow is a row as a request is compared with it: the method upper
-// case, the origin as sendOrigin gives a URL's, the path escaped. One whose
-// origin isn't a scheme and host only, or whose path isn't absolute, lets
-// nothing through.
-func normalRow(r browser.SubmitRow) (browser.SubmitRow, bool) {
-	u, err := url.Parse(r.Origin)
-	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-		return browser.SubmitRow{}, false
-	}
-	p, err := url.Parse(r.Path)
-	if err != nil || !strings.HasPrefix(r.Path, "/") || p.Host != "" || p.RawQuery != "" || p.Fragment != "" {
-		return browser.SubmitRow{}, false
-	}
-	return browser.SubmitRow{Method: strings.ToUpper(r.Method), Origin: sendOrigin(u), Path: p.EscapedPath()}, true
 }
 
 // sendOrigin is a URL's scheme and host, lower case, without the scheme's
@@ -183,6 +161,29 @@ func (f *sendFence) step(cut func()) func() *browser.HeldSendError {
 	}
 }
 
+// uncut has the step wait for its page though it holds a send: its approved
+// form may still go, and then what the page sent beside it isn't the answer.
+func (f *sendFence) uncut() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cut = nil
+}
+
+// lets says whether the approved form's own request, which the form's hold
+// matched, may go to raw: one of the session's sites, never a payment host's.
+func (f *sendFence) lets(method, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" || !f.anyHost && !listed(host, f.sites) || listed(host, paymentHosts) {
+		return false
+	}
+	f.note(strings.ToUpper(method), sendOrigin(u), true, false)
+	return true
+}
+
 // decided ends a hold's judging (hold.go), with what it decided written
 // into h under the fence's lock.
 func (f *sendFence) decided(h *browser.HeldSendError, hold, digest, unshown string) {
@@ -215,8 +216,8 @@ func (f *sendFence) quiet(ctx context.Context, still, most time.Duration) {
 
 // note records what a step's page did that its answer must say: the first
 // send held to a host the step answers for, or a WebSocket it opened (which
-// replaces a held request: the step may have sent through it), and whether a
-// reviewed send went (passed).
+// replaces a held request: the step may have sent through it), and whether
+// its approved form went (passed).
 //
 // It answers the step's held send when this request is its first, to a
 // site of a session that holds sends, and starts judging it for a hold
@@ -247,17 +248,17 @@ func (f *sendFence) note(method, origin string, passed bool, holdable bool) *bro
 	return nil
 }
 
-// blocks says whether the fence holds a request: true for a send no
-// reviewed row lets through, while the fence is armed.
-func (f *sendFence) blocks(method, raw string, hasBody bool, headers map[string]string) bool {
-	block, _ := f.check(method, raw, hasBody, headers, false)
+// blocks says whether the fence holds a request: true for a send, while the
+// fence is armed.
+func (f *sendFence) blocks(method, raw string, hasBody bool) bool {
+	block, _ := f.check(method, raw, hasBody, false)
 	return block
 }
 
 // check is blocks, with the step's held send when this request is the one
 // the step answers for and it may be held for the person (holdable, of a
 // handler that can keep it paused): the caller judges it and calls decided.
-func (f *sendFence) check(method, raw string, hasBody bool, headers map[string]string, holdable bool) (bool, *browser.HeldSendError) {
+func (f *sendFence) check(method, raw string, hasBody bool, holdable bool) (bool, *browser.HeldSendError) {
 	if !f.armed() {
 		return false, nil
 	}
@@ -270,28 +271,7 @@ func (f *sendFence) check(method, raw string, hasBody bool, headers map[string]s
 		// Not a site's address (data:, blob:): nothing it carries can leave.
 		return true, nil
 	}
-	origin, path := sendOrigin(u), u.EscapedPath()
-	if path == "" {
-		path = "/"
-	}
-	// The browser's preflight for a reviewed cross-origin send asks for the
-	// row's method at the row's address.
-	asked := ""
-	if method == "OPTIONS" {
-		for k, v := range headers {
-			if strings.EqualFold(k, "Access-Control-Request-Method") {
-				asked = strings.ToUpper(strings.TrimSpace(v))
-			}
-		}
-	}
-	for _, r := range f.rows {
-		if r.Origin == origin && r.Path == path && (r.Method == method || asked != "" && r.Method == asked) {
-			if r.Method == method {
-				f.note(method, origin, true, false)
-			}
-			return false, nil
-		}
-	}
+	origin := sendOrigin(u)
 	if host := strings.TrimSuffix(strings.ToLower(u.Hostname()), "."); f.anyHost || listed(host, f.hosts) || listed(host, paymentHosts) {
 		// Only a send to one of the session's own sites, never a payment
 		// host's, and never a browser's preflight (it isn't the send), is

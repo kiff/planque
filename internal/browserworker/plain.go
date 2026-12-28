@@ -80,7 +80,7 @@ func (l *Local) startPlain(start browser.Start) (browser.Session, error) {
 	}
 	// Only the sites and the pace: a plain read carries nobody's state and
 	// reaches no page host.
-	if len(start.State) > 0 || len(start.PageHosts) > 0 || len(start.Submits) > 0 || start.HoldSends || start.GPC || start.Downloads {
+	if len(start.State) > 0 || len(start.PageHosts) > 0 || start.HoldSends || start.GPC || start.Downloads {
 		return nil, errors.New("a plain read takes only its sites and its pace")
 	}
 	// Only the sites it names: planque never starts one with none (a grant

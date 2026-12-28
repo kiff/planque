@@ -118,15 +118,15 @@ type Field struct {
 // decides, never a word on it (kiff/tafs vectors/browser-acts.json `forms`;
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
 //
-// A GET mark also says what its form can send (FormFields), so the permit
+// A GET or POST mark also says what its form can send (FormFields), so the permit
 // KIFF signs names it: Enctype is urlencoded, and Fields is each name the
 // form can send with the most times it can go out, taken from the form's
 // structure at the read (each control carrying the name, a multiple
 // select's options, the submitter's own name), never a value. The act's own
 // steps (a box ticked, an option picked) never change it, and the worker
-// holds the request itself to it (formhold.go). A GET form with no name to
-// send, or more than the bounds allow (FormFields), keeps the mark of
-// method and action alone.
+// holds the request itself to it (formhold.go). A form with no name to
+// send, a POST more than the bounds allow (FormFields) and one in another
+// enctype keep the mark of method and action alone.
 type FormMark struct {
 	Method  string         `json:"method"`
 	Action  string         `json:"action"`
@@ -185,13 +185,13 @@ func (f FormMark) Same(g FormMark) bool {
 }
 
 // FormFields says whether f's enctype and fields are a mark's: both unset,
-// with no search said, or a get mark's urlencoded enctype with 1 to MaxFormFields names, each a
+// with no search said, or a get or post mark's urlencoded enctype with 1 to MaxFormFields names, each a
 // FormName sent 1 to MaxFormCount times, MaxFormNames bytes in all.
 func FormFields(f FormMark) bool {
 	if f.Enctype == "" && f.Fields == nil {
 		return !f.Search
 	}
-	if f.Method != "get" || f.Enctype != FormURLEncoded || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
+	if f.Method != "get" && f.Method != "post" || f.Enctype != FormURLEncoded || f.Search && f.Method != "get" || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
 		return false
 	}
 	total := 0
@@ -394,6 +394,9 @@ type Step struct {
 	// a step that submits a form says it: a click on a control that submits,
 	// or Enter. Left out, the step runs as before.
 	Form json.RawMessage `json:"form,omitempty"`
+	// Yes is planque's own word that the call's person approved what Form
+	// sends (FormYes): never read from a call, nor written into one.
+	Yes *FormYes `json:"-"`
 }
 
 // SavedField is one field of a saved fill: the field's ref, and the part of
@@ -527,11 +530,6 @@ type Start struct {
 	// as the session before it closed with (planque's warm browser). The
 	// worker keeps the later of it and its own for each host.
 	Pace Pace
-	// Submits are the sends a reviewed row lets the session's acts make:
-	// each lets through exactly its method to its origin and path, and
-	// every other send is held (HeldSendError). planque gives none until
-	// KIFF serves reviewed rows.
-	Submits []SubmitRow
 	// HoldSends keeps a step's first held send to the session's sites paused
 	// for the person (held.go): only of a worker of HoldContract, and only
 	// when planque keeps the session as a view.
@@ -555,15 +553,6 @@ type Start struct {
 	// own origin, under the same checks and pace as the page. Only with
 	// Plain.
 	Catalog bool
-}
-
-// SubmitRow is one send a reviewed row allows: its method, its origin
-// (scheme, host and port as a URL gives them) and its path, each matched
-// exactly.
-type SubmitRow struct {
-	Method string `json:"method"`
-	Origin string `json:"origin"`
-	Path   string `json:"path"`
 }
 
 // HeldSendError is a step whose page tried to send: the request was failed
