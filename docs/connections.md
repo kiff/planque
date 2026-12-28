@@ -588,7 +588,9 @@ request goes only by the call that says those very numbers. No number is said
 where a field of that name shows something else, where the request's view hides
 it, in the address, or on a page that holds a filled card or one-time code
 field: that request is its person's to see and send. The answer after it has the
-numbers under `sent`, and tells the taf to read the cart. A quantity is any whole number under 1,000. And where a field shows a
+numbers under `sent`, and tells the taf to read the cart. Where a Card let the
+step go with nobody asked, a number that no field showed is told there too, and
+never one that may be a card's or a one-time code. A quantity is any whole number under 1,000. And where a field shows a
 number, nothing goes under its name but what it shows, however it's written
 ("1,000", "20 pcs", another script's digits). With a whole mark the step answers
 `held_send` with `state: "waits"` and the `form`, both the form and the next step

@@ -2221,7 +2221,7 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			if held.Hold == "" && held.Unshown == "" {
 				s.heldFromSession(ctx, g, sess, held, stepAt)
 			}
-			switch went, sent, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "", page, said[i], held); {
+			switch went, sent, unsaid, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "", page, said[i], held); {
 			case sent && goErr != nil:
 				order.unread(a.Steps[i])
 				return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, page.URL, i+1, ran, goErr)
@@ -2229,8 +2229,8 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 				g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(held.Digest)+")")
 				_ = s.saveGrant(ctx, g)
 				next, err = went, nil
-				if own {
-					order.counts = a.counts
+				if order.counts, order.unsaid = a.counts, false; !own {
+					order.counts, order.unsaid = unsaid, true
 				}
 			case own:
 				s.dropHeld(ctx, sess, held)

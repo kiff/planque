@@ -57,8 +57,10 @@ type orderSeen struct {
 	total   string // the page's total for it, where it shows one
 	number  string // an order's number that wasn't on the page before a press
 	unknown bool   // nobody knows how that press ended: no page of it was read
-	// counts are the numbers that a page's own request sent and its mark said.
+	// counts are the numbers that a page's own request sent and no field of it
+	// showed: its mark said them, or, with unsaid, nobody was told.
 	counts map[string]string
+	unsaid bool
 }
 
 // left notes that st ran on the page before and left the page after.
@@ -104,7 +106,11 @@ func (o *orderSeen) says(res any) any {
 		// The page's own words don't say what its button sent, so what a cart
 		// holds after it is read, and not worked out.
 		sc["sent"] = o.counts
-		r = withLine(r, "The page's button sent these numbers itself ("+saidNumbers(o.counts)+"), as they were shown for the yes. Read what the cart holds now: where it isn't what was meant, tell your person and ask before anything is paid.").(map[string]any)
+		how := "as they were shown for the yes"
+		if o.unsaid {
+			how = "and nobody was shown them before"
+		}
+		r = withLine(r, "The page's button sent these numbers itself ("+saidNumbers(o.counts)+"), "+how+". Read what the cart holds now: where it isn't what was meant, tell your person and ask before anything is paid.").(map[string]any)
 		res = r
 	}
 	switch {

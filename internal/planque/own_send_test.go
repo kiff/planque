@@ -270,13 +270,21 @@ func TestAScriptThatSendsTheFormAsShownGoesOnTheOneYes(t *testing.T) {
 			if went := len(e.b.Arrived) == 1; went != c.goes || c.goes != (code(sc) == "") {
 				t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
 			}
+			// By the Card alone its person wasn't asked, so the taf hears after it
+			// which number no field showed.
+			told, _ := sc["sent"].(map[string]any)
+			if unshown := c.goes && c.qty == "20"; unshown != (told["qty"] == "20") || unshown != strings.Contains(out, "nobody was shown them") {
+				t.Fatalf("a number that nobody was shown, told: %s %v", out, sc)
+			}
 		})
 	}
 }
 
-// Invariant: a yes to a form whose page says no number under one of its names doesn't send that number: it's said first, and goes on the yes to it
-func TestAScriptWhoseNumberNobodyWasToldWaits(t *testing.T) {
-	e, g := plainCart(t, "id=70417&packs=20")
+// namedCart is plainCart with the page's own form on its button, read, and the
+// call that says that form.
+func namedCart(t *testing.T, body string, fields ...browser.Field) (e *browserEnv, g *Grant, start time.Time, args map[string]any) {
+	t.Helper()
+	e, g = plainCart(t, body, fields...)
 	item := e.b.PageOf(fakes.ShopItem)
 	for i := range item.Controls {
 		if c := &item.Controls[i]; c.Ref == "add" {
@@ -284,12 +292,42 @@ func TestAScriptWhoseNumberNobodyWasToldWaits(t *testing.T) {
 		}
 	}
 	e.b.Pages[fakes.ShopItem] = item
-	start := time.Now()
+	start = time.Now()
 	_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
-	args := e.addToCart()
+	args = e.addToCart()
 	args["read"] = sc["read"]
 	step := args["steps"].([]map[string]any)[0]
 	step["submits"], step["form"] = true, formOf(sc["page"].(map[string]any), "add")
+	return e, g, start, args
+}
+
+// Where a Card lets the step go, its person was asked nothing: the answer after
+// it says each number that no field showed, and never one that may be a code.
+func TestANumberThatWentUnaskedIsToldAfterIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		body   string
+		fields []browser.Field
+		told   string
+	}{
+		"a number of no field":          {"id=70417&packs=20", nil, `{"packs":"20"}`},
+		"none":                          {"id=70417&pack=blue", nil, `null`},
+		"beside a code that was filled": {"id=70417&x=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code", Filled: true}}, `null`},
+		"under the code's own name":     {"id=70417&pin=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code"}}, `null`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, g, start, args := namedCart(t, c.body, c.fields...)
+			out, sc := e.callAt(g, "run_a", start, browseAct, args)
+			if told, _ := json.Marshal(sc["sent"]); len(e.b.Arrived) != 1 || string(told) != c.told {
+				t.Fatalf("told %s, not %s: %s, arrived %q", told, c.told, out, e.b.Arrived)
+			}
+		})
+	}
+}
+
+// Invariant: a yes to a form whose page says no number under one of its names doesn't send that number: it's said first, and goes on the yes to it
+func TestAScriptWhoseNumberNobodyWasToldWaits(t *testing.T) {
+	e, g, start, args := namedCart(t, "id=70417&packs=20")
+	step := args["steps"].([]map[string]any)[0]
 	out, sc := e.yes(g, start, args)
 	form, _ := sc["form"].(map[string]any)
 	if counts, _ := form["counts"].(map[string]any); sc["state"] != "waits" || counts["packs"] != "20" || len(e.b.Arrived) != 0 {

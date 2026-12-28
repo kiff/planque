@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
@@ -254,23 +255,27 @@ func ownSendGone(p permit.Permit, ran int) map[string]any {
 // itself, where it's the very request that the call was decided on: the one it
 // names (own_send.go), by its digest, or one that is no more than the form
 // that the step said. held is then no longer open. sent is false for any
-// other, and it stays held.
-func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, approved bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, err error) {
+// other, and it stays held. unsaid are the numbers in it that no field of the
+// page shows: on a yes there's none, and on a Card's word alone the answer
+// tells them.
+func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, approved bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, unsaid map[string]string, err error) {
 	if held.Hold == "" || held.Digest == "" {
-		return browser.Page{}, false, nil
+		return browser.Page{}, false, nil, nil
 	}
 	if own {
 		if subtle.ConstantTimeCompare([]byte(held.Digest), []byte(a.own.Digest)) != 1 {
-			return browser.Page{}, false, nil
+			return browser.Page{}, false, nil, nil
 		}
 	} else if mark, whole := wholeMark(said); !whole || held.Mark == nil || !sameSend(mark, *held.Mark) {
-		return browser.Page{}, false, nil
-	} else if approved {
-		if unsaid, ok := asShown(ctx, sess, a.Steps, page, mark); !ok || len(unsaid) > 0 {
-			return browser.Page{}, false, nil
+		return browser.Page{}, false, nil, nil
+	} else {
+		var ok bool
+		if unsaid, ok = asShown(ctx, sess, a.Steps, page, mark); approved && (!ok || len(unsaid) > 0) {
+			return browser.Page{}, false, nil, nil
 		}
 	}
-	return letGo(ctx, sess, held.Hold, held.Digest)
+	after, sent, err = letGo(ctx, sess, held.Hold, held.Digest)
+	return after, sent, unsaid, err
 }
 
 // asShown says that each quantity in the paused request, which mark names, is
@@ -285,7 +290,9 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 // A small number that nobody could read there is unsaid, by its name, and goes
 // only once a mark has said it. It can be said where no field stands under its
 // name with words or a number of its own, and never on a page that holds a
-// card or a one-time code: three digits may be that code.
+// card or a one-time code: three digits may be that code. Where it can't be
+// said, ok is false, and unsaid still has it for a call that nobody was asked
+// about, but for one that may be such a code.
 func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page, mark browser.FormMark) (unsaid map[string]string, ok bool) {
 	holder, ok := sess.(browser.Holder)
 	if !ok {
@@ -310,6 +317,8 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 	// said is each name that a field shows, and counts those where it shows a
 	// number.
 	said, counts := map[string]bool{}, map[string]bool{}
+	// secret is each name under which the page asks for a card or a code.
+	secret := map[string]bool{}
 	for _, f := range page.Fields {
 		v := value{f.Name, f.Value}
 		if o, ok := chosen[f.Ref]; ok {
@@ -323,6 +332,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 		if f.Name != "" {
 			shown[v]++
+			secret[f.Name] = secret[f.Name] || f.Kind == "card" || f.Kind == "code"
 			said[f.Name] = said[f.Name] || figure(v.value) || !choice(f.Kind)
 			counts[f.Name] = counts[f.Name] || !choice(f.Kind) && (f.Kind == "number" || numbered(v.value))
 		}
@@ -337,7 +347,8 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 	for i, f := range slices.Concat(view.Fields, view.Query) {
 		if f.Masked && f.Length <= 3 {
 			// It may be one, and the view hides it.
-			return nil, false
+			ok = false
+			continue
 		}
 		if !counts[f.Name] && !smallNumber(f.Value) && (!numbered(f.Value) || !said[f.Name]) {
 			// Words where no number is shown, or a long number that no field
@@ -346,9 +357,13 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 		v := value{f.Name, f.Value}
 		if shown[v] == 0 {
-			// A mark says the body's names alone.
-			if code || said[f.Name] || i >= len(view.Fields) {
-				return nil, false
+			// A mark says the body's names alone, and none that a field of the
+			// page shows something else under.
+			ok = ok && !code && !said[f.Name] && i < len(view.Fields)
+			if code || secret[f.Name] || !contract.SmallNumbers(f.Value, 1) {
+				// It may be a code, or it's no plain number: not told either.
+				ok = false
+				continue
 			}
 			if unsaid == nil {
 				unsaid = map[string]string{}
@@ -363,11 +378,9 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		owed[v]--
 	}
 	for _, n := range owed {
-		if n > 0 {
-			return nil, false
-		}
+		ok = ok && n <= 0
 	}
-	return unsaid, true
+	return unsaid, ok
 }
 
 // saidNumbers writes counts as a line, in the names' order.
