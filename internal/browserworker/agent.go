@@ -150,6 +150,7 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 			return
 		}
 		s.blocked.Add(1)
+		s.heldBack(p)
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
 	}

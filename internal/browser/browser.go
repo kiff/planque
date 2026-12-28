@@ -74,6 +74,11 @@ type Page struct {
 	// may not be whole. planque says so beside the page, in words (Mask drops
 	// it).
 	Waiting bool `json:"waiting,omitempty"`
+	// Short says that the page's script asked its own site for something by
+	// itself, and the worker held it, since something had been done on that
+	// site before: it may lack what it asked for. Said and dropped as Waiting
+	// is.
+	Short bool `json:"short,omitempty"`
 }
 
 // Field is a form field, with a stable ref the agent names it by.
@@ -942,7 +947,7 @@ func Mask(p Page, maxText int) Page {
 	// What the page said of the order goes to the taf only as the hand-over's own field, with its line, never inside
 	// the page as sent.
 	out.PageSays = ""
-	out.Waiting = false
+	out.Waiting, out.Short = false, false
 	out.Truncated = nil
 	// The product's raw read is browse_product's to type and answer, never a
 	// page's.

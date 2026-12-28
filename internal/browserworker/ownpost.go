@@ -31,23 +31,29 @@ import (
 //   - A form's submit, or any other POST that opens a page, is a send
 //     whenever it comes.
 func (s *session) pagesOwn(p requestPaused) bool {
-	if s.health || !strings.EqualFold(p.Request.Method, "POST") {
+	page, untouched := s.c.untouched(s.target)
+	if !untouched || !s.asksOwnSite(p, page) {
+		return false
+	}
+	s.log().Info("a page asked its own site by a POST, before anything was done there", slog.String("origin", sendOrigin(page)))
+	return true
+}
+
+// asksOwnSite: p is the script of page, the tab's own, asking its site by a
+// POST.
+func (s *session) asksOwnSite(p requestPaused, page *url.URL) bool {
+	if page == nil || s.health || !strings.EqualFold(p.Request.Method, "POST") {
 		return false
 	}
 	if p.ResourceType != "XHR" && p.ResourceType != "Fetch" || p.FrameID == "" || p.FrameID != s.target {
 		return false
 	}
-	page, untouched := s.c.untouched(s.target)
 	u, err := url.Parse(p.Request.URL)
-	if !untouched || err != nil || u.Scheme != page.Scheme || siteOf(u) != siteOf(page) {
+	if err != nil || u.Scheme != page.Scheme || siteOf(u) != siteOf(page) {
 		return false
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if !s.fence.anyHost && !listed(host, s.fence.sites) || listed(host, paymentHosts) {
-		return false
-	}
-	s.log().Info("a page asked its own site by a POST, before anything was done there", slog.String("origin", sendOrigin(u)))
-	return true
+	return (s.fence.anyHost || listed(host, s.fence.sites)) && !listed(host, paymentHosts)
 }
 
 // siteOf is the site an address is on: its registrable domain, or its host
@@ -69,6 +75,9 @@ type acts struct {
 	page tabPage
 	// sites are those something was done on. None is ever taken out.
 	sites map[string]bool
+	// short: the page asked its own site for something by itself, and that was
+	// held, so it may lack what it asked for (browser.Page.Short).
+	short bool
 	// led: the next page is one an act may have led to, until an open.
 	led bool
 }
@@ -110,10 +119,30 @@ func (c *chrome) opening() {
 // arrived is a page the tab opened, as the browser says it. It's called with
 // the lock held.
 func (a *acts) arrived(page tabPage) {
-	a.page = page
+	a.page, a.short = page, false
 	if a.led {
 		a.mark()
 	}
+}
+
+// heldBack: a request the fence failed. One that the page's script made to its
+// own site by itself leaves the page short; what a step set off is said by
+// the step.
+func (s *session) heldBack(p requestPaused) {
+	page, _ := s.c.untouched(s.target)
+	if s.fence.acting.Load() || !s.asksOwnSite(p, page) {
+		return
+	}
+	s.c.mu.Lock()
+	defer s.c.mu.Unlock()
+	s.c.acts.short = true
+}
+
+// short says whether the open page lacks what it asked its own site for.
+func (c *chrome) short() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.acts.short
 }
 
 // untouched is the tab's page, and whether nothing was done on its site.

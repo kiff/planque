@@ -183,11 +183,18 @@ func treeResult(site string, p chromePage) map[string]any {
 // something it had asked for when it was read.
 const waitingWords = "The page was still loading when it was read, so it may not be whole. Another read shows what came since."
 
+// shortWords are what an agent is told of a page whose own request to its
+// site was held.
+const shortWords = "This page asked its site for more by itself, and that wasn't sent, since something was done on the site before. It may not be whole, and reading it again changes nothing."
+
 // sayWaiting is a page's answer, which says so where the page may not be
-// whole (browser.Page.Waiting).
+// whole (browser.Page.Waiting and Short).
 func sayWaiting(v map[string]any, page browser.Page) map[string]any {
 	if page.Waiting {
 		v["loading"] = waitingWords
+	}
+	if page.Short {
+		v["not_asked"] = shortWords
 	}
 	return v
 }
@@ -197,6 +204,7 @@ func treeTail(p chromePage) map[string]any {
 	v := treeResult("", p)
 	delete(v, "site")
 	delete(v, "loading") // said once, beside both
+	delete(v, "not_asked")
 	return v
 }
 

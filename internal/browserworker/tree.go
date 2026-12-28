@@ -143,14 +143,20 @@ func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.Ra
 	return nil, last
 }
 
-// whole is a structured answer that says so where the page still waited for
-// something when it was read (browser.Page.Waiting).
+// whole is a structured answer that says so where the page may not be whole
+// (browser.Page.Waiting and Short).
 func (s *session) whole(read json.RawMessage) json.RawMessage {
 	var a map[string]json.RawMessage
-	if !s.c.waiting() || json.Unmarshal(read, &a) != nil || a["read_id"] == nil {
+	waiting, short := s.c.waiting(), s.c.short()
+	if !waiting && !short || json.Unmarshal(read, &a) != nil || a["read_id"] == nil {
 		return read
 	}
-	a["waiting"] = json.RawMessage("true")
+	if waiting {
+		a["waiting"] = json.RawMessage("true")
+	}
+	if short {
+		a["short"] = json.RawMessage("true")
+	}
 	b, err := json.Marshal(a)
 	if err != nil {
 		return read

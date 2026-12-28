@@ -735,7 +735,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	// every page it answers, which drops both (browser.Mask). Dropped here,
 	// browse_product would never see a product.
 	m := browser.Mask(p, 0)
-	m.Product, m.ImageHosts, m.Waiting = p.Product, p.ImageHosts, s.c.waiting()
+	m.Product, m.ImageHosts, m.Waiting, m.Short = p.Product, p.ImageHosts, s.c.waiting(), s.c.short()
 	keepSends(&m, []byte(ev.Result.Value))
 	for i := range m.Fields {
 		// For planque too, which holds a request's quantities to it.

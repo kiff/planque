@@ -54,7 +54,7 @@ func TestAPageThatAsksItsOwnSiteByAPostIsReadWhole(t *testing.T) {
 		if !strings.Contains(p.Text, "5.0921") {
 			t.Fatalf("open %d: the page was read without its figure: %q", n, p.Text)
 		}
-		if got := r.sent("shop.example /figure"); got != n {
+		if got := r.sent("shop.example /figure"); got != n || p.Short {
 			t.Fatalf("open %d: the page's own request arrived %d times", n, got)
 		}
 	}
@@ -92,6 +92,10 @@ if (localStorage.getItem('kept')) fetch('/order', {method: 'POST', body: localSt
 				t.Fatalf("the page's own request didn't go before the act: %q", p.Text)
 			}
 			act(t, r, p)
+			// What a step set off is the step's to say, and not the page's.
+			if b, err := r.sess.ReadPage(context.Background(), browser.TreeRequest{}); err != nil || strings.Contains(string(b), `"short"`) {
+				t.Fatalf("the page is said to lack what a step asked for: %v %s", err, b)
+			}
 			p = r.open(t, "https://shop.example/p")
 			time.Sleep(300 * time.Millisecond)
 			if got := r.sent("shop.example /order"); got != 0 {
@@ -100,7 +104,30 @@ if (localStorage.getItem('kept')) fetch('/order', {method: 'POST', body: localSt
 			if got := r.sent("shop.example /figure"); got != 1 || strings.Contains(p.Text, "5.0921") {
 				t.Fatalf("the site's own POST went on after an act there: %d, %q", got, p.Text)
 			}
+			b, err := r.sess.ReadPage(context.Background(), browser.TreeRequest{})
+			if !p.Short || err != nil || !strings.Contains(string(b), `"short":true`) {
+				t.Fatalf("the page isn't said to lack what it asked for: %v, %v %s", p.Short, err, b)
+			}
+			r.page.Store(`<p>Nothing to ask for</p>`)
+			if p = r.open(t, "https://shop.example/p"); p.Short {
+				t.Fatal("a page that asked for nothing is said to lack something")
+			}
 		})
+	}
+}
+
+// A site that the agent opens by itself after an act somewhere else is one
+// where nothing was done yet.
+func TestAnotherSiteOpenedAfterAnActAsksItsOwn(t *testing.T) {
+	r := newFenceRigOn(t, worker(t))
+	r.page.Store(asksByPost("/figure?after=0"))
+	p := r.open(t, "https://shop.example/p")
+	if _, err := r.sess.Do(context.Background(), browser.Step{Fill: refFor(t, p, "Name"), Value: "Ana"}); err != nil {
+		t.Fatal(err)
+	}
+	p = r.open(t, "https://other.example/p")
+	if got := r.sent("other.example /figure"); got != 1 || !strings.Contains(p.Text, "5.0921") || p.Short {
+		t.Fatalf("the other site's own POST went %d times, %q, short %v", got, p.Text, p.Short)
 	}
 }
 

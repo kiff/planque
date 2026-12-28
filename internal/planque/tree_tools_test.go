@@ -261,15 +261,28 @@ func TestAHandOverForgetsTheLatestRead(t *testing.T) {
 // carries it and in the text that an agent gets: what isn't on it is never
 // told as if it weren't there. A page read whole says nothing of it.
 func TestAPageReadWhileItWasStillLoadingSaysSo(t *testing.T) {
+	saysOnce(t, "waiting", waitingWords, func(p *browser.Page) { p.Waiting = true })
+}
+
+// A page whose own request to its site was held is said to be short, once, in
+// each answer that shows it.
+func TestAPageThatLacksWhatItAskedForSaysSo(t *testing.T) {
+	saysOnce(t, "short", shortWords, func(p *browser.Page) { p.Short = true })
+}
+
+// saysOnce: each tool that answers a page says words once where the worker
+// marked it with key, and never where it didn't.
+func saysOnce(t *testing.T, key, words string, set func(*browser.Page)) {
+	t.Helper()
 	mark := func(raw json.RawMessage) json.RawMessage {
-		return json.RawMessage(strings.Replace(string(raw), `{`, `{"waiting":true,`, 1))
+		return json.RawMessage(strings.Replace(string(raw), `{`, `{"`+key+`":true,`, 1))
 	}
 	for _, late := range []bool{true, false} {
 		e, g := treeEnv(t)
 		page := e.b.PageOf(fakes.ShopItem)
 		page.Product = nil
 		if late {
-			page.Waiting = true
+			set(&page)
 			e.b.Tree, e.b.Matches, e.b.ViewAnswer = mark(e.b.Tree), mark(e.b.Matches), mark(e.b.ViewAnswer)
 		}
 		e.b.Pages = map[string]browser.Page{fakes.ShopItem: page}
@@ -293,17 +306,17 @@ func TestAPageReadWhileItWasStillLoadingSaysSo(t *testing.T) {
 			if late {
 				want = 1
 			}
-			if got := strings.Count(out, waitingWords); got != want || strings.Contains(out, `"waiting"`) {
+			if got := strings.Count(out, words); got != want || strings.Contains(out, `"`+key+`"`) {
 				t.Errorf("%s, late %v: said %d times, want %d: %s %v", tc.name, late, got, want, out, code(sc))
 			}
 		}
 		out, sc := e.call(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": []map[string]any{{"fill": "qty", "value": "2", "label": "Quantity"}}})
-		if sc["steps_run"] == nil || strings.Contains(out, waitingWords) != late {
+		if sc["steps_run"] == nil || strings.Contains(out, words) != late {
 			t.Errorf("a step, late %v: %s", late, out)
 		}
 		e.s.Product = true
 		g, _, _ = e.connectTools(browseOpen, browseProduct)
-		if out, _ := e.call(g, browseProduct, map[string]any{"url": fakes.ShopItem}); !strings.Contains(out, browser.CodeNoProduct) || strings.Contains(out, waitingWords) != late {
+		if out, _ := e.call(g, browseProduct, map[string]any{"url": fakes.ShopItem}); !strings.Contains(out, browser.CodeNoProduct) || strings.Contains(out, words) != late {
 			t.Errorf("a product that isn't there, late %v: %s", late, out)
 		}
 	}
