@@ -577,6 +577,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	// A new act ends a held send that waits for the person: it's failed.
 	s.dropOpenHold("a new act")
 	s.fence.arm()
+	s.c.opening()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
 		return browser.Page{}, err
@@ -764,6 +765,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	s.tree.sockets.Do(func() { s.c.handle(s.watchSockets) })
 	waitCtx, cut := context.WithCancel(ctx)
 	defer cut()
+	s.c.acted()
 	heldSend := s.fence.step(cut)
 	defer heldSend()
 	// A step that ends in an error after its page tried to send answers
@@ -1065,6 +1067,7 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 	// the fence armed.
 	if in.Kind != "scroll" {
 		s.fence.disarm()
+		s.c.acted()
 		s.holds.mu.Lock()
 		s.holds.byHand = true
 		s.holds.mu.Unlock()

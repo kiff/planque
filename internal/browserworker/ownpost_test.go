@@ -1,0 +1,181 @@
+package browserworker
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// asksByPost is a page that asks the address at for its figure by a POST once
+// it has loaded, as a site's own list or table of rates does.
+func asksByPost(at string) string {
+	return `<p>Rate</p><p id=v></p><input aria-label="Name" id=n><button type=button id=b onclick="">More</button><script>
+const ask = () => fetch('` + at + `', {method: 'POST', body: JSON.stringify({page: 1})}).then((r) => r.text()).then((t) => { v.textContent = t }, () => { v.textContent = 'refused' })
+addEventListener('load', ask)</script>`
+}
+
+func (r *fenceRig) open(t *testing.T, address string) browser.Page {
+	t.Helper()
+	p, err := r.sess.Open(context.Background(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// refFor is the ref of the page's field or button with a label.
+func refFor(t *testing.T, p browser.Page, label string) string {
+	t.Helper()
+	for _, f := range p.Fields {
+		if f.Label == label {
+			return f.Ref
+		}
+	}
+	for _, l := range p.Controls {
+		if l.Label == label {
+			return l.Ref
+		}
+	}
+	t.Fatalf("the page has no %q: %+v", label, p)
+	return ""
+}
+
+// A page that draws its figures by a POST to its own site is read with them:
+// nobody did anything there yet.
+func TestAPageThatAsksItsOwnSiteByAPostIsReadWhole(t *testing.T) {
+	r := newFenceRigOn(t, worker(t))
+	r.page.Store(asksByPost("/figure?after=600"))
+	for n := 1; n <= 2; n++ {
+		p := r.open(t, "https://shop.example/p")
+		if !strings.Contains(p.Text, "5.0921") {
+			t.Fatalf("open %d: the page was read without its figure: %q", n, p.Text)
+		}
+		if got := r.sent("shop.example /figure"); got != n {
+			t.Fatalf("open %d: the page's own request arrived %d times", n, got)
+		}
+	}
+}
+
+// From the first act on a site its pages' POSTs are held, on the page that's
+// open and on each one after it: what was typed can be kept by the page, and
+// a send that was refused can be tried again as the next page opens.
+func TestAfterAnActASitesOwnPostsAreHeld(t *testing.T) {
+	for name, act := range map[string]func(t *testing.T, r *fenceRig, p browser.Page){
+		"typed": func(t *testing.T, r *fenceRig, p browser.Page) {
+			if _, err := r.sess.Do(context.Background(), browser.Step{Fill: refFor(t, p, "Name"), Value: "Ana"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"clicked": func(t *testing.T, r *fenceRig, p browser.Page) {
+			_, _ = r.sess.Do(context.Background(), browser.Step{Click: refFor(t, p, "More")})
+		},
+		"by hand": func(t *testing.T, r *fenceRig, _ browser.Page) {
+			if err := r.sess.Input(context.Background(), browser.Input{Kind: "type", Text: "Ana"}); err != nil {
+				t.Fatal(err)
+			}
+			r.sess.fence.arm()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFenceRigOn(t, worker(t))
+			// The page keeps what was typed, and a send that didn't go.
+			r.page.Store(asksByPost("/figure?after=0") + `<script>
+n.addEventListener('input', () => localStorage.setItem('kept', n.value))
+b.addEventListener('click', () => { localStorage.setItem('kept', 'click'); fetch('/order', {method: 'POST', body: 'click'}) })
+if (localStorage.getItem('kept')) fetch('/order', {method: 'POST', body: localStorage.getItem('kept')})</script>`)
+			p := r.open(t, "https://shop.example/p")
+			if r.sent("shop.example /figure") != 1 {
+				t.Fatalf("the page's own request didn't go before the act: %q", p.Text)
+			}
+			act(t, r, p)
+			p = r.open(t, "https://shop.example/p")
+			time.Sleep(300 * time.Millisecond)
+			if got := r.sent("shop.example /order"); got != 0 {
+				t.Fatalf("what the page kept was sent %d times by itself", got)
+			}
+			if got := r.sent("shop.example /figure"); got != 1 || strings.Contains(p.Text, "5.0921") {
+				t.Fatalf("the site's own POST went on after an act there: %d, %q", got, p.Text)
+			}
+		})
+	}
+}
+
+// A POST to another site, one from a frame, a beacon and a form's submit are
+// the fence's from the start.
+func TestOnlyThePagesOwnScriptAsksItsOwnSite(t *testing.T) {
+	for name, html := range map[string]string{
+		"another site":  asksByPost("https://api.example/figure?after=0"),
+		"a beacon":      `<p>Rate</p><script>addEventListener('load', () => navigator.sendBeacon('/figure', 'x'))</script>`,
+		"a frame":       `<p>Rate</p><iframe srcdoc="<script>fetch('https://shop.example/figure', {method: 'POST', body: 'x'})</script>"></iframe>`,
+		"a form's send": `<form id=x method=post action="/submit"><input name=q value=1></form><script>addEventListener('load', () => x.submit())</script>`,
+		"another verb":  `<p>Rate</p><script>addEventListener('load', () => fetch('/figure', {method: 'PUT', body: 'x'}))</script>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFenceRigOn(t, worker(t))
+			r.page.Store(html)
+			_, _ = r.sess.Open(context.Background(), "https://shop.example/p")
+			time.Sleep(300 * time.Millisecond)
+			if got := r.total(); got != 0 {
+				t.Fatalf("%d sends arrived: %v", got, r.arrived)
+			}
+		})
+	}
+}
+
+// Where something was done is kept by site: its other hosts count with it, a
+// page that an act led to counts too, and one that's opened by its address on
+// another site doesn't.
+func TestWhereSomethingWasDone(t *testing.T) {
+	c := &chrome{}
+	at := func(address string) { c.acts.arrived(tabPage{ID: "tab", URL: address}) }
+	untouched := func() bool { _, ok := c.untouched("tab"); return ok }
+	c.opening()
+	at("https://www.shop.example/p")
+	if !untouched() {
+		t.Fatal("a page nobody touched counts as acted on")
+	}
+	c.acted()
+	if untouched() {
+		t.Fatal("the page that was acted on counts as untouched")
+	}
+	at("https://pay.example.org/new?from=shop")
+	if untouched() {
+		t.Fatal("a page that an act led to counts as untouched")
+	}
+	c.opening()
+	at("https://rates.example.net/")
+	if !untouched() {
+		t.Fatal("a page of another site, opened by its address, counts as acted on")
+	}
+	for _, address := range []string{"https://orders.shop.example/", "https://example.org/"} {
+		c.opening()
+		at(address)
+		if untouched() {
+			t.Fatalf("%s: a site that was acted on counts as untouched", address)
+		}
+	}
+	at("about:blank")
+	if untouched() {
+		t.Fatal("a page with no site counts as untouched")
+	}
+	at("https://rates.example.net/")
+	if _, ok := c.untouched("another tab"); ok {
+		t.Fatal("another tab's page was taken for this one's")
+	}
+}
+
+func TestSiteOf(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://www.shop.co.uk/a": "shop.co.uk", "https://Shop.co.uk.": "shop.co.uk",
+		"https://127.0.0.1:8443/": "127.0.0.1", "https://localhost/": "localhost", "about:blank": "",
+	} {
+		u, err := url.Parse(address)
+		if err != nil || siteOf(u) != want {
+			t.Errorf("siteOf(%s) = %q, want %q (%v)", address, siteOf(u), want, err)
+		}
+	}
+}

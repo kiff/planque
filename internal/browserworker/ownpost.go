@@ -1,0 +1,138 @@
+package browserworker
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/url"
+	"strings"
+
+	"github.com/kiff/planque/internal/browser"
+)
+
+// A page's own POST. Many a page asks its own site for what it shows by a
+// POST: rates, a timetable, a list's rows. Nobody did anything on that site
+// yet, so nothing of the agent's or its person's can be in what it asks, and
+// opening the page is what was allowed. So its script's POST goes on, until
+// the first act there: a step, a view act or the person's own input in the
+// live view.
+//
+// From that act on every send to that site is the fence's again (fence.go),
+// on each of its pages until the session ends: a page may keep what was
+// typed, or a send that was refused, and try it by itself on the next page.
+// It's never told by the time, the request's name or its body: a script can
+// wait, and a body can be encoded by the page's own code.
+//
+//   - A site is a registrable domain, so its other hosts count with it.
+//   - A page that an act led to counts as acted on, whichever site it's on:
+//     what it sends as it opens is what the act did.
+//   - It's the main page's script, asking its page's own site over the same
+//     scheme, one of the session's sites and never a payment host. A frame's,
+//     a worker's, a beacon and a request to another site are the fence's.
+//   - A form's submit, or any other POST that opens a page, is a send
+//     whenever it comes.
+func (s *session) pagesOwn(p requestPaused) bool {
+	if s.health || !strings.EqualFold(p.Request.Method, "POST") {
+		return false
+	}
+	if p.ResourceType != "XHR" && p.ResourceType != "Fetch" || p.FrameID == "" || p.FrameID != s.target {
+		return false
+	}
+	page, untouched := s.c.untouched(s.target)
+	u, err := url.Parse(p.Request.URL)
+	if !untouched || err != nil || u.Scheme != page.Scheme || siteOf(u) != siteOf(page) {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if !s.fence.anyHost && !listed(host, s.fence.sites) || listed(host, paymentHosts) {
+		return false
+	}
+	s.log().Info("a page asked its own site by a POST, before anything was done there", slog.String("origin", sendOrigin(u)))
+	return true
+}
+
+// siteOf is the site an address is on: its registrable domain, or its host
+// where it has none (an address by number, a name of one part). "" for an
+// address with no host.
+func siteOf(u *url.URL) string {
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if site, ok := browser.RegistrableDomain(host); ok {
+		return site
+	}
+	return host
+}
+
+// acts is where something was done in a session, kept in the order the
+// browser's events came.
+type acts struct {
+	// page is the page the tab last opened: its main frame, whose id is the
+	// tab's.
+	page tabPage
+	// sites are those something was done on. None is ever taken out.
+	sites map[string]bool
+	// led: the next page is one an act may have led to, until an open.
+	led bool
+}
+
+type tabPage struct {
+	ID       string `json:"id"`
+	ParentID string `json:"parentId"`
+	URL      string `json:"url"`
+}
+
+// mark counts the page's site as acted on. It's called with the lock held.
+func (a *acts) mark() {
+	u, err := url.Parse(a.page.URL)
+	if err != nil || siteOf(u) == "" {
+		return
+	}
+	if a.sites == nil {
+		a.sites = map[string]bool{}
+	}
+	a.sites[siteOf(u)] = true
+}
+
+// acted: something is about to be done on the page that's open.
+func (c *chrome) acted() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.acts.led = true
+	c.acts.mark()
+}
+
+// opening: the next page is one that's asked for by its address, and not by
+// an act on the page before it.
+func (c *chrome) opening() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.acts.led = false
+}
+
+// arrived is a page the tab opened, as the browser says it. It's called with
+// the lock held.
+func (a *acts) arrived(page tabPage) {
+	a.page = page
+	if a.led {
+		a.mark()
+	}
+}
+
+// untouched is the tab's page, and whether nothing was done on its site.
+func (c *chrome) untouched(target string) (*url.URL, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, err := url.Parse(c.acts.page.URL)
+	if err != nil || c.acts.page.ID != target || siteOf(u) == "" {
+		return nil, false
+	}
+	return u, !c.acts.sites[siteOf(u)]
+}
+
+// mainFrame is the page a Page.frameNavigated event opened, or false for a
+// frame inside a page.
+func mainFrame(params json.RawMessage) (tabPage, bool) {
+	var p struct {
+		Frame tabPage `json:"frame"`
+	}
+	err := json.Unmarshal(params, &p)
+	return p.Frame, err == nil && p.Frame.ParentID == ""
+}

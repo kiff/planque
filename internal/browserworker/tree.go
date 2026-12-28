@@ -201,6 +201,7 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	defer s.during(ctx)()
 	s.dropOpenHold("a new act")
 	s.fence.arm()
+	s.c.acted()
 	before, err := s.address(ctx)
 	if err != nil {
 		return nil, err

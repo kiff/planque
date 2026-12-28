@@ -275,6 +275,17 @@ read after 3 seconds. Where it still waited for an answer then, the answer says
 so (`loading`): what isn't on the page may be what's still to come. A send that's
 kept for the person isn't waited for. No site has a wait of its own.
 
+**A page's own POST goes until something is done on its site.** Some pages ask
+their own site for what they show by a POST. Its script may, over the page's
+own scheme and to its own site, until the first act there in the session: a
+field filled, a click, a press of a view act, or the person's own input in the
+live view. A site is a registrable domain, so its other hosts count with it.
+From that act on every POST there is held as any send is, on each of its pages
+until the session ends: a page may keep what was typed, or a send that was
+refused, and try it again by itself. A page that an act led to counts as acted
+on, on any site. A form's submit, a frame's or a worker's request, a beacon, and
+a POST to another site or a payment host are held from the start.
+
 `browse_product_data` (the same switch, the hosted side only, and only when
 `tools` names it) reads the same facts without a browser: the hosted worker
 sends one https GET for the page alone, as the agent, and parses its HTML

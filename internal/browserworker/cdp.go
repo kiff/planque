@@ -33,6 +33,7 @@ type chrome struct {
 	dropped int          // events dropped from events' front: a wait's position counts them, so it holds across a drop
 	eventCh chan struct{}
 	asks    asks // what the pages have asked for (drawn.go)
+	acts    acts // where something was done (ownpost.go)
 	done    chan struct{}
 	err     error
 	// handlers run for every event, each in a goroutine of its own, so

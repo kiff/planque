@@ -140,6 +140,10 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		return
 	}
 	went, _ := s.form.yesWent()
+	if s.pagesOwn(p) {
+		_ = s.proceed(ctx, sid, p, turn)
+		return
+	}
 	if block, first := s.fence.check(p.Request.Method, p.Request.URL, p.Request.HasPostData, !went); block {
 		s.form.held(p, s.target)
 		if first != nil && s.hold(ctx, sid, p, first) {

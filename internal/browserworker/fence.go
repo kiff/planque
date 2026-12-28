@@ -22,6 +22,8 @@ import (
 //     which the form's hold has matched byte for byte (formhold.go yes), to one
 //     of the session's sites and never a payment host's. Once: whatever the
 //     page sends beside it, before it or after it, is held.
+//   - Until the first act on a site, its page's script may ask that site by a
+//     POST for what it shows (ownpost.go).
 //   - The fence is armed from the session's start and stays armed between
 //     acts, so a send a page puts off (a timer, a retry) is held too. The
 //     owner's own act in the live view (Input) opens it for ownerSends, from

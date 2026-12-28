@@ -87,13 +87,9 @@ func (c *chrome) follow(m cdpMessage) {
 	case "Page.frameNavigated":
 		// A new page of the tab's: what the last one still waited for changes
 		// nothing on this one.
-		var p struct {
-			Frame struct {
-				ParentID string `json:"parentId"`
-			} `json:"frame"`
-		}
-		if json.Unmarshal(m.Params, &p) == nil && p.Frame.ParentID == "" {
+		if page, ok := mainFrame(m.Params); ok {
 			clear(c.asks.open)
+			c.acts.arrived(page)
 		}
 	}
 }
