@@ -222,6 +222,9 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if _, err := sess.Do(ctx, yesTo(t, p, "Place order")); !errors.As(err, &held) || !held.Stopped() {
 		t.Fatalf("a form with a card in it, on a yes: %v", err)
 	}
+	if _, err = sess.Open(ctx, s.URL+"/checkout"); err != nil {
+		t.Fatal(err)
+	}
 	p = ownerPresses(t, sess, "Place order")
 	if p.Title != "Thank you" || !strings.Contains(p.Text, "Order 1001") {
 		t.Errorf("after placing: %+v", p)
