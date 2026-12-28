@@ -29,25 +29,27 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 		}
 		t.Skip(err)
 	}
-	// mail is a mail being written: its text in an editor, which the page copies into the form as it's sent.
+	// mail is a mail being written, in a plain form.
 	mail := func(above, text, copyTo, loose string) string {
 		return `<!doctype html><title>Mail</title>` + above + `<input type=hidden id=folder value="` + loose + `">` +
-			`<form method=post action=/send onsubmit="this.body.value=document.getElementById('text').innerText+'|'+document.getElementById('folder').value">` +
-			`<input name=to aria-label=To value=ana><input type=hidden name=copy_to value="` + copyTo + `"><input type=hidden name=body>` +
-			`<div id=text contenteditable role=textbox aria-label=Message>` + text + `</div><button>Send</button></form>`
+			`<form method=post action=/send><input name=to aria-label=To value=ana><input type=hidden name=copy_to value="` + copyTo + `">` +
+			`<textarea name=body aria-label=Message>` + text + `</textarea><button>Send</button></form>`
 	}
+	// A page that writes into its form as it's sent: nobody was shown that.
+	const writes = `<script>document.forms[0].addEventListener('submit', e => { e.target.copy_to.value = 'bob' })</script>`
 	shown := mail("", "See you at ten", "", "sent")
-	const sent = "to=ana&copy_to=&body=See you at ten|sent"
+	const sent = "to=ana&copy_to=&body=See you at ten"
 	for name, c := range map[string]struct {
 		later string
 		sends string
 	}{
 		"nothing changed":            {shown, sent},
 		"a line came in above":       {mail("<p>Two new messages</p><button>Read them</button>", "See you at ten", "", "sent"), sent},
-		"the editor's text":          {mail("", "Cancel it all", "", "sent"), ""},
+		"the mail's text":            {mail("", "Cancel it all", "", "sent"), ""},
 		"a hidden field":             {mail("", "See you at ten", "bob", "sent"), ""},
 		"a hidden field of no form":  {mail("", "See you at ten", "", "everybody"), ""},
 		"the text, on a moved page":  {mail("<button>Read them</button>", "Cancel it all", "", "sent"), ""},
+		"the page writes into it":    {shown + writes, ""},
 		"the page is another by now": {`<!doctype html><title>Mail</title><p>You're signed out</p>`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -81,9 +83,6 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 
 			e := newBrowserEnv(t)
 			e.s.Browser = &browser.Client{URL: api.URL, Key: "worker-key"}
-			e.s.BrowserSubmits = func(context.Context, *Grant) []browser.SubmitRow {
-				return []browser.SubmitRow{{Method: "POST", Origin: "https://shop.example", Path: "/send"}}
-			}
 			g := e.connect()
 			asked := time.Now()
 			out, sc := e.callAt(g, "", asked, browseOpen, map[string]any{"url": "https://shop.example/mail"})
@@ -93,7 +92,7 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 			at := sc["page"].(map[string]any)
 			send := refByLabel(at, "controls", "Send")
 			act := func() map[string]any {
-				return map[string]any{"url": "https://shop.example/mail", "read": sc["read"], "steps": []map[string]any{{"click": send, "label": "Send", "submits": true}}}
+				return map[string]any{"url": "https://shop.example/mail", "read": sc["read"], "steps": []map[string]any{{"click": send, "label": "Send", "submits": true, "form": formOf(at, send)}}}
 			}
 
 			mu.Lock()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/netip"
 	"strings"
 	"testing"
@@ -28,11 +29,6 @@ func newLiveBrowserEnv(t *testing.T) (*browserEnv, *fakes.Shop) {
 	e := newBrowserEnv(t)
 	e.s.BrowserPay = true // this test pays
 	e.s.BrowserPaySites = []string{"shop.example"}
-	// The test shop's cart and order are sends: reviewed rows let exactly
-	// them through the worker's send fence.
-	e.s.BrowserSubmits = func(context.Context, *Grant) []browser.SubmitRow {
-		return []browser.SubmitRow{{Method: "POST", Origin: "https://shop.example", Path: "/cart"}, {Method: "POST", Origin: "https://shop.example", Path: "/place"}}
-	}
 	e.s.Browser = &browserworker.Local{Options: browserworker.Options{AllowLocal: true, NavigateWait: 20 * time.Second,
 		Map: map[string]string{"shop.example:443": strings.TrimPrefix(shop.URL, "https://")},
 		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
@@ -61,7 +57,16 @@ func TestBrowserLiveLookUpApproveAndPayOnce(t *testing.T) {
 	}
 	page := sc["page"].(map[string]any)
 	qty, add := refByLabel(page, "fields", "Quantity"), refByLabel(page, "controls", "Add to cart")
-	out, sc = e.call(g, "browse_act", map[string]any{"url": liveItem, "read": sc["read"], "steps": []map[string]any{{"fill": qty, "value": "2", "label": "Quantity"}, {"click": add, "label": "Add to cart", "submits": submitsOf(page, add)}}})
+	cart := map[string]any{"url": liveItem, "read": sc["read"], "steps": []map[string]any{{"fill": qty, "value": "2", "label": "Quantity"},
+		{"click": add, "label": "Add to cart", "submits": submitsOf(page, add), "form": formOf(page, add)}}}
+	// Both locks hold the cart until its person says yes to it, and it goes on
+	// that one yes, with nothing more asked.
+	if out, sc := e.call(g, "browse_act", maps.Clone(cart)); code(sc) != browser.CodeHeldSend {
+		t.Fatalf("the cart with nobody's yes: %s", out)
+	}
+	out, sc = e.call(g, "browse_open", map[string]any{"url": liveItem})
+	cart["read"] = sc["read"]
+	out, sc = e.callOn(g, "", "exc_cart", time.Now(), "browse_act", cart)
 	if code(sc) != "" || sc["steps_run"] != float64(2) || !strings.Contains(out, "Your cart") {
 		t.Fatalf("add to cart: %s", out)
 	}
@@ -194,4 +199,14 @@ func TestBrowserLiveSignInViewSignsTheShopIn(t *testing.T) {
 	if code(sc) != "" || !strings.Contains(out2, "Signed in as ana") {
 		t.Fatalf("the taf after the owner's sign-in: %s", out2)
 	}
+}
+
+// formOf is the form the read gives a control, as a step names it.
+func formOf(page map[string]any, ref string) any {
+	for _, c := range page["controls"].([]any) {
+		if c := c.(map[string]any); c["ref"] == ref {
+			return c["form"]
+		}
+	}
+	return nil
 }
