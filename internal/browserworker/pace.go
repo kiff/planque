@@ -11,7 +11,7 @@ import (
 
 // The pace handed on (browser.Pace): planque gives a session's start the
 // pace the session before it closed with, from whichever task served it,
-// and each close (and each health check) gives this task's pace back. So
+// and each close gives this task's pace back. So
 // with more than one task, a site's spacing holds from one session to the
 // next, as it does inside one task.
 

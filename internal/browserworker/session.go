@@ -154,9 +154,6 @@ type Local struct {
 	paceMu    sync.Mutex
 	pace      map[string]*hostRobots
 	paceSwept time.Time
-	// healthNoDocScript leaves out a health check's document script, for a
-	// test that proves the target and network layers hold by themselves.
-	healthNoDocScript bool
 }
 
 // ErrBusy: the worker runs its most sessions already.
@@ -205,12 +202,11 @@ func (l *Local) Start(ctx context.Context, start browser.Start) (browser.Session
 	if start.Catalog {
 		return nil, errors.New("a catalog read is a plain read")
 	}
-	return l.start(ctx, start, false)
+	return l.start(ctx, start)
 }
 
-// start launches a session; a health session (health) fails every request
-// that isn't a GET or HEAD before it leaves the browser (health.go).
-func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*session, error) {
+// start launches a session.
+func (l *Local) start(ctx context.Context, start browser.Start) (*session, error) {
 	path, err := chromePath(l.Chrome)
 	if err != nil {
 		return nil, err
@@ -262,10 +258,10 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 		l.forget(id)
 		return nil, err
 	}
-	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, health: health, noDocScript: l.healthNoDocScript, assets: assets, sites: start.Sites,
-		agent: l.Agent, ua: ua, gpc: start.GPC && !health}
+	s := &session{c: c, proxy: p, proxyAddr: addr, wait: l.NavigateWait, logger: l.Logger, id: id, owner: l, assets: assets, sites: start.Sites,
+		agent: l.Agent, ua: ua, gpc: start.GPC}
 	s.fence.init(start.Sites, assets, start.HoldSends)
-	if len(assets) > 0 && !health {
+	if len(assets) > 0 {
 		if err := s.startAssetFetch(l); err != nil {
 			s.end()
 			return nil, err
@@ -296,11 +292,8 @@ type session struct {
 	logger *slog.Logger
 	// dl holds the files the session's pages gave, when downloads are on.
 	dl *downloads
-	// health: a sign-in health check's session (health.go). blocked counts
-	// the requests it failed for not being a GET or HEAD.
-	health      bool
-	noDocScript bool
-	blocked     atomic.Int64
+	// blocked counts the requests the session failed.
+	blocked atomic.Int64
 	// assets are the session's page hosts (assets.go), and sites its sites:
 	// a request to an asset host goes on only as a page's asset.
 	assets []string
@@ -316,7 +309,7 @@ type session struct {
 	proxyAddr string
 	// gpc: the session's tabs send Global Privacy Control (browser.Start.GPC):
 	// Sec-GPC: 1 on every request, and navigator.globalPrivacyControl in
-	// every document (gpcScript). Never on a health check.
+	// every document (gpcScript).
 	gpc           bool
 	robotsMu      sync.Mutex
 	robots        map[string]*hostRobots
@@ -413,31 +406,7 @@ func (s *session) attach(ctx context.Context, kept []byte, noSignIn, allowDownlo
 	// the page's script doesn't run in it. Every child target (frames,
 	// frames in frames, workers) is attached with its debugger paused, gets
 	// the same script, and only then runs: no frame's script sees WebRTC.
-	if s.health {
-		// Before anything loads: every request of the page, and of each
-		// child target as it attaches (armChild), goes through readOnly. No
-		// service worker can be registered (the profile is fresh, so none is
-		// there to begin with), and the page's requests bypass any.
-		// The page's own script never runs in a check: nothing on it can open
-		// a socket (whose messages no interception sees, and which no URL block
-		// stops, measured), start a worker, post or submit. planque reads the
-		// page through CDP, not the page's script.
-		if err := s.c.call(ctx, s.sid, "Emulation.setScriptExecutionDisabled", map[string]any{"value": true}, nil); err != nil {
-			return err
-		}
-		if !s.noDocScript {
-			if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": noServiceWorker}, nil); err != nil {
-				return err
-			}
-		}
-		if err := s.c.call(ctx, s.sid, "Network.setBypassServiceWorker", map[string]any{"bypass": true}, nil); err != nil {
-			return err
-		}
-		s.c.handle(s.readOnly)
-		if err := s.c.call(ctx, s.sid, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}, nil); err != nil {
-			return err
-		}
-	} else if len(s.assets) > 0 {
+	if len(s.assets) > 0 {
 		if err := s.holdAssets(ctx); err != nil {
 			return err
 		}
@@ -518,13 +487,10 @@ func (s *session) armChild(m cdpMessage) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if s.health && !s.readOnlyTarget(ctx, p) {
+	if len(s.assets) > 0 && !s.assetsTarget(ctx, p) {
 		return
 	}
-	if !s.health && len(s.assets) > 0 && !s.assetsTarget(ctx, p) {
-		return
-	}
-	if !s.health && len(s.assets) == 0 && !s.agentTarget(ctx, p) {
+	if len(s.assets) == 0 && !s.agentTarget(ctx, p) {
 		return
 	}
 	armTarget(ctx, s.c, p, s.docScript(), s.log())

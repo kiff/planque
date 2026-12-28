@@ -287,7 +287,6 @@ func TestWhichRequestIsThePagesOwn(t *testing.T) {
 		},
 		"a host off the list":           func() bool { return on(page, "www.shop.example").pagesOwn(post(to)) },
 		"a payment host":                func() bool { return on("https://checkout.stripe.com/p").pagesOwn(post("https://api.stripe.com/rows")) },
-		"a health check":                func() bool { s := on(page, "shop.example"); s.health = true; return s.pagesOwn(post(to)) },
 		"from another site's page":      func() bool { return from("https://other.example") },
 		"from the site's plain address": func() bool { return from("http://www.shop.example") },
 		"from a page with no origin":    func() bool { return from("null") },

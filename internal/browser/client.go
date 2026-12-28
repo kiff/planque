@@ -113,8 +113,7 @@ func neverSent(err error) bool {
 	return errors.As(err, &op) && op.Op == "dial"
 }
 
-// SettlingError is a start or health check no task took because a fresh
-// one-session worker is still keeping a site's spacing from the session
+// SettlingError is a start no task took because a fresh one-session worker is still keeping a site's spacing from the session
 // before it (browserworker's NotBefore): nothing was started, and a start
 // may be taken after RetryAfter seconds. It's a wait, never a failure.
 type SettlingError struct {
@@ -315,7 +314,7 @@ const TreeContract = 4
 const PictureContract = 5
 
 // PaceContract is the worker contract that takes a session's pace at its
-// start (Start.Pace, HealthCheck.Pace) and gives it back at its close: the
+// start (Start.Pace) and gives it back at its close: the
 // warm browser hands a site's spacing from one task to the next with it.
 const PaceContract = 6
 
@@ -700,17 +699,6 @@ func (r *remote) ClosePace(ctx context.Context) ([]byte, Pace, error) {
 	err := r.do(ctx, http.MethodDelete, "/sessions/"+r.id, nil, &out)
 	r.goesOn.Store(err == nil && out.GoesOn)
 	return out.State, out.Pace, err
-}
-
-// Health runs one sign-in health check at the worker (POST /health), on
-// a task free to take it.
-func (c *Client) Health(ctx context.Context, check HealthCheck) (HealthResult, error) {
-	var out HealthResult
-	_, err := c.onFreeTask(ctx, func(base string) error {
-		out = HealthResult{}
-		return c.doAt(ctx, base, "POST", "/health", check, &out)
-	})
-	return out, err
 }
 
 // PacedError is a page not opened yet because its site's robots.txt asks for

@@ -254,8 +254,8 @@ func signedHeaders(own map[string]string, sig map[string]string) []map[string]st
 }
 
 // agentOnly lets each request a session's frames pause go on, signed: the
-// handler for a session with an agent and no other rule (no page hosts, no
-// health check). The browser's proxy still holds every request to the
+// handler for a session with an agent and no other rule (no page hosts).
+// The browser's proxy still holds every request to the
 // session's sites.
 func (s *session) agentOnly(m cdpMessage) {
 	if m.Method != "Fetch.requestPaused" {

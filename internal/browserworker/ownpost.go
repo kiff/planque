@@ -47,7 +47,7 @@ func (s *session) pagesOwn(p requestPaused) bool {
 // asksOwnSite: p is the script of page, the tab's own, asking its site by a
 // POST.
 func (s *session) asksOwnSite(p requestPaused, page *url.URL) bool {
-	if page == nil || s.health || !strings.EqualFold(p.Request.Method, "POST") {
+	if page == nil || !strings.EqualFold(p.Request.Method, "POST") {
 		return false
 	}
 	if p.ResourceType != "XHR" && p.ResourceType != "Fetch" || p.FrameID == "" || p.FrameID != s.target {

@@ -44,8 +44,7 @@ type Server struct {
 	// Idle is how long a session may go unused before the worker ends it.
 	Idle   time.Duration
 	Logger *slog.Logger
-	// OneSession makes the worker serve one session, a health check
-	// included, and no other: once it has started one, every other start is
+	// OneSession makes the worker serve one session, and no other: once it has started one, every other start is
 	// refused as busy, and once it has ended (closed, reaped when idle, or
 	// failed to start), Ended is called, so the task ends and a fresh one
 	// serves the next. Chromium runs without its sandbox here, so a page
@@ -70,8 +69,7 @@ type Server struct {
 	used    bool
 	endOnce sync.Once
 	// draining: the task is stopping (Drain), so no start is taken;
-	// starting counts the starts and health checks claimed and not yet
-	// answered, which Drain waits for like a session.
+	// starting counts the starts claimed and not yet answered, which Drain waits for like a session.
 	draining bool
 	starting int
 }
@@ -97,7 +95,7 @@ func (s *Server) claim() bool {
 	return true
 }
 
-// claimed says a claimed start or health check has answered: its session,
+// claimed says a claimed start has answered: its session,
 // if any, is in sessions by now.
 func (s *Server) claimed() {
 	s.mu.Lock()
@@ -132,7 +130,7 @@ func (s *Server) claimRefused() (why string, settling int) {
 	return "session not started: this worker served its one session", 0
 }
 
-// refuseClaim answers a start or health check this worker didn't take as
+// refuseClaim answers a start this worker didn't take as
 // busy, as it always has, so an older planque reads it as before. A fresh
 // worker still keeping a site's spacing adds the seconds left of it
 // (settling): planque's start then waits for it, or says the browser is
@@ -199,7 +197,6 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.NoSignInContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
-	mux.HandleFunc("POST /health", s.keyed(s.health))
 	mux.HandleFunc("POST /sessions/{id}/open", s.keyed(s.open))
 	mux.HandleFunc("POST /sessions/{id}/step", s.keyed(s.step))
 	mux.HandleFunc("POST /sessions/{id}/tree", s.keyed(s.tree))
@@ -752,44 +749,6 @@ func (s *Server) Shutdown(ctx context.Context) {
 		_, _ = h.sess.Close(ctx)
 		h.mu.Unlock()
 	}
-}
-
-// health runs one sign-in health check (Local.Health): no session is kept,
-// and only the verdict comes back.
-func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	var in browser.HealthCheck
-	if err := decode(r, &in); err != nil || in.Site == "" || in.URL == "" || strings.TrimSpace(in.Shows) == "" {
-		writeErr(w, http.StatusBadRequest, "bad body")
-		return
-	}
-	checker, ok := s.Local.(browser.HealthChecker)
-	if !ok {
-		writeErr(w, http.StatusNotImplemented, "this worker runs no health checks")
-		return
-	}
-	// A health check opens a site in a browser too: it is the worker's one
-	// session.
-	if !s.claim() {
-		s.refuseClaim(w)
-		return
-	}
-	defer s.claimed()
-	res, err := checker.Health(r.Context(), in)
-	if errors.Is(err, ErrBusy) {
-		s.unclaim()
-	} else {
-		defer s.ended()
-	}
-	if errors.Is(err, ErrBusy) {
-		writeErr(w, http.StatusServiceUnavailable, ErrBusy.Error())
-		return
-	}
-	if err != nil {
-		s.log().Warn("health check not run", logerr.Err(err))
-		writeErr(w, http.StatusServiceUnavailable, "the browser couldn't be started")
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 // holder is the session's held send, or an answer that it has none.
