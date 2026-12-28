@@ -1968,10 +1968,10 @@ var browseActStep = `{"type":"object","oneOf":[` +
 	`"keys":{"type":"boolean","description":"In the owner's Chrome: type one key at a time, for a field that offers a list as it's typed into"}}},` +
 	`{"type":"object","required":["select","option","label"],"additionalProperties":false,"properties":{"select":{"type":"string","description":"A select field's ref"},"option":{"type":"string","description":"The option to pick, as the read lists it"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["click","label"],"additionalProperties":false,"properties":{"click":{"type":"string","description":"A control's or link's ref"},"label":` + stepLabel + `,` +
-	`"submits":{"type":"boolean","description":"On a control the read marks submits: true"},"to":{"type":"string","description":"On a link: the host of the url the read gives it"},"form":` + stepForm + `}},` +
+	`"submits":{"type":"boolean","description":"On a control the read marks submits: true"},"to":{"type":"string","description":"On a link: the host of the url the read gives it"},"may_place_an_order":` + stepMayOrder + `,"form":` + stepForm + `}},` +
 	`{"type":"object","required":["check","label"],"additionalProperties":false,"properties":{"check":{"type":"string","description":"In the owner's Chrome: a checkbox's or radio's ref, to tick"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["press","key","label"],"additionalProperties":false,"properties":{"press":{"type":"string","description":"In the owner's Chrome: a field's, control's or link's ref, to press key on"},` +
-	`"key":{"type":"string","enum":["Enter","Escape","ArrowDown","ArrowUp"]},"label":` + stepLabel + `,"submits":{"type":"boolean","description":"Enter, on a field, control or link: true. Another key submits nothing"},"form":` + stepForm + `}},` +
+	`"key":{"type":"string","enum":["Enter","Escape","ArrowDown","ArrowUp"]},"label":` + stepLabel + `,"submits":{"type":"boolean","description":"Enter, on a field, control or link: true. Another key submits nothing"},"may_place_an_order":` + stepMayOrder + `,"form":` + stepForm + `}},` +
 	`{"type":"object","required":["scroll"],"additionalProperties":false,"properties":{"scroll":{"type":"string","description":"In the owner's Chrome: a ref to bring into view, or up or down for the page"}}},` +
 	`{"type":"object","required":["saved"],"additionalProperties":false,"properties":{"saved":{"type":"array","minItems":1,"maxItems":2,"description":"In the owner's Chrome, the call's only step: fill a sign-in saved on the owner's phone into these fields. The owner's phone releases it to their Chrome after they approve it; nobody else sees the value. Name the part, never a value",` +
 	`"items":{"type":"object","required":["ref","part"],"additionalProperties":false,"properties":{"ref":{"type":"string","description":"A field's ref from the read"},"part":{"type":"string","enum":["username","password"]}}}}}},` +
@@ -1981,6 +1981,8 @@ var browseActStep = `{"type":"object","oneOf":[` +
 // click on a control that submits, and Enter): the read's mark, exactly, in
 // each of its shapes (browser.FormMark). KIFF holds a call to this schema
 // before it decides, so a shape that isn't here can't be named by any step.
+const stepMayOrder = `{"type":"string","maxLength":60,"description":"On a control or link the read gives it: exactly what the read says, the total the page shows. The press may place an order, so its person is asked about it each time; it's the call's last step"}`
+
 const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
 	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"search":{"type":"boolean","enum":[true],"description":"The page's own search: a fill before it goes in that form's own field"}}},` +
@@ -1998,6 +2000,15 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
 func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
+	if code, why := orderAsk(a.Steps, p.Approval); code != "" {
+		return OpNotSent, browserRefusal(code, why, false)
+	}
+	state, res := s.runSteps(ctx, g, p, call, sess, a, page)
+	return state, saysOrder(res, a.Steps, page, state)
+}
+
+// runSteps is browseAct's run of its steps.
+func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
 	if len(a.Steps) > 0 && browser.Origin(page.URL) != browser.Origin(a.URL) {
 		return OpNotSent, s.otherSite(ctx, g, sess, page, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
 	}
@@ -2132,6 +2143,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		}
 		stepAt := time.Now()
 		on = append(on, page.URL)
+		st.MayOrder = "" // checked above, and no browser's to read
 		next, err := sess.Do(ctx, st)
 		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) && refused.Code == browser.CodeFormUnsaid {
 			// Its person approved the steps, and the form has more in it than

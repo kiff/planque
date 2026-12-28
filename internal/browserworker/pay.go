@@ -358,7 +358,7 @@ func (w *PayWorker) Pay(ctx context.Context, job PayJob) (cardfill.Result, error
 	r := cardfill.Result{Outcome: "unknown", Confirmation: confirmation(after)}
 	left, failure, confirms := placed(after, page), failed(after), confirmed(after)
 	if left && !failure && confirms {
-		r.Outcome, r.OrderRef = "ordered", orderRef(after.Text)
+		r.Outcome, r.OrderRef = "ordered", browser.OrderRef(after.Text)
 	} else {
 		// Which of the three the page after didn't show, and where it is (its
 		// path only: no query, nothing of the form, no card), so an unknown
@@ -615,15 +615,4 @@ func confirmation(p browser.Page) string {
 		t = string(r[:maxConfirmation])
 	}
 	return t
-}
-
-var orderRefRE = regexp.MustCompile(`(?i)\b(?:order|commande|bestellung|pedido|ordine)\s*(?:number|no\.?|nr\.?|n°|nº|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{2,31})\b`)
-
-// orderRef is the order's reference as the confirmation page words it, or
-// empty.
-func orderRef(text string) string {
-	if m := orderRefRE.FindStringSubmatch(text); m != nil {
-		return m[1]
-	}
-	return ""
 }

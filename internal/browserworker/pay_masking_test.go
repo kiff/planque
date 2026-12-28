@@ -96,7 +96,7 @@ func TestRoundFourMaskingKeepsWhatThePageAfterSays(t *testing.T) {
 					t.Errorf("%q: confirmed %v, failed %v; masked %q: confirmed %v, failed %v; want %v, %v",
 						p.Text, confirmed(p), failed(p), m.Text, confirmed(m), failed(m), pg.confirmed, pg.declined)
 				}
-				if read, masked := orderRef(p.Text), orderRef(m.Text); read != masked {
+				if read, masked := browser.OrderRef(p.Text), browser.OrderRef(m.Text); read != masked {
 					t.Errorf("%q: the order's reference is %q, masked %q: %q", p.Text, read, m.Text, masked)
 				}
 			}

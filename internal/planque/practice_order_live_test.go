@@ -47,7 +47,13 @@ func TestAnOrderAtThePracticeShopReachesItsCheckout(t *testing.T) {
 			steps = append(steps, step)
 		}
 		send := refByLabel(page, "controls", press)
-		return map[string]any{"url": page["url"], "read": read["read"], "steps": append(steps, map[string]any{"click": send, "label": press, "submits": true, "form": formOf(page, send)})}
+		click := map[string]any{"click": send, "label": press, "submits": true, "form": formOf(page, send)}
+		for _, c := range page["controls"].([]any) {
+			if c := c.(map[string]any); c["ref"] == send && c["may_place_an_order"] != nil {
+				click["may_place_an_order"] = c["may_place_an_order"]
+			}
+		}
+		return map[string]any{"url": page["url"], "read": read["read"], "steps": append(steps, click)}
 	}
 	link := func(page map[string]any, label string) string {
 		t.Helper()
