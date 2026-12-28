@@ -1,6 +1,8 @@
 package planque
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -128,5 +130,21 @@ func TestAMarkThatNobodyWasToldSendsNothing(t *testing.T) {
 	out, sc := e.yes(g, time.Now(), args)
 	if code(sc) == "" || len(e.b.Arrived) != 0 {
 		t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
+	}
+}
+
+// Of two calls that both read what they may send, one sends it.
+func TestOneOfTwoCallsMaySendAScriptsRequest(t *testing.T) {
+	e, g := ownCart(t)
+	again := e.told(g, time.Now())
+	var a browserArgs
+	if err := json.Unmarshal(mustJSON(again), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.readOwnSend(context.Background(), g, &a); err != nil || a.own == nil {
+		t.Fatalf("what the call names wasn't found: %v", err)
+	}
+	if first, second := e.s.claimOwnSend(context.Background(), g, a), e.s.claimOwnSend(context.Background(), g, a); !first || second {
+		t.Fatalf("the first may send it: %v; the second: %v", first, second)
 	}
 }

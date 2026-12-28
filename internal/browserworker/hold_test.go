@@ -284,7 +284,7 @@ func TestASendTiedToAPasswordIsNeverHandedOver(t *testing.T) {
 func TestABodyThatCantBeReadIsNeverHandedOver(t *testing.T) {
 	long := strings.Repeat("a", browser.HeldMaxValue+1)
 	for name, script := range map[string]string{
-		"multipart":               `const d = new FormData(); d.append('a', '1'); fetch('/submit', {method: 'POST', body: d})`,
+		"a file in parts":         `const d = new FormData(); d.append('a', new File(['1'], 'a.txt')); fetch('/submit', {method: 'POST', body: d})`,
 		"plain text":              `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: 'hello'})`,
 		"binary":                  `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: new Uint8Array([0, 255, 1])})`,
 		"too long":                `fetch('/submit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({a: '` + long + `'})})`,
@@ -303,6 +303,16 @@ func TestABodyThatCantBeReadIsNeverHandedOver(t *testing.T) {
 				t.Fatalf("it reached the site: %q", got)
 			}
 		})
+	}
+}
+
+// A body in parts with no file is read whole, so its person sees each value.
+func TestABodyInPartsIsShownWhole(t *testing.T) {
+	r := newHoldRig(t)
+	held := heldBy(t, r.click(t, `<button onclick="const d = new FormData(); d.append('a', '1'); fetch('/submit', {method: 'POST', body: d})">Order</button>`, "Order"))
+	v, err := r.sess.Held(context.Background())
+	if held.Hold == "" || err != nil || len(v.Fields) != 1 || v.Fields[0] != (browser.HeldField{Name: "a", Value: "1"}) {
+		t.Fatalf("%+v, the view %+v, %v", held, v, err)
 	}
 }
 
