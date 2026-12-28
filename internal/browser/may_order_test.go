@@ -1,6 +1,10 @@
 package browser
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -164,5 +168,50 @@ func TestAnOlderBrowserKeepsTheStricterRule(t *testing.T) {
 		if MayPay(page(c.change), Step{Fill: "f1", Value: "Paris"}) {
 			t.Errorf("%s: a fill was refused", name)
 		}
+	}
+}
+
+// Invariant: what a read says of a press that may place an order is one of the values that KIFF has a sentence for
+// (its contract/testdata/may_place_an_order.json, vendored byte for byte), in KIFF's shape, and each of them comes from a page
+func TestEachValueOfAnOrdersPressIsOneKIFFWords(t *testing.T) {
+	raw, err := os.ReadFile("testdata/may-place-an-order.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var worded []map[string]any
+	if err := json.Unmarshal(raw, &worded); err != nil || len(worded) == 0 {
+		t.Fatal(err, worded)
+	}
+	left := map[string]bool{}
+	for _, w := range worded {
+		left[fmt.Sprint(w)] = true
+	}
+	press := Control{Ref: "c1", Label: "Weiter", Submits: true}
+	word := press
+	word.PlacesOrder, word.OrderWords = true, true
+	for name, p := range map[string]Page{
+		"a total":                      {Controls: []Control{press}, Checkout: &Checkout{Total: "15.00", Currency: "EUR"}},
+		"a total and a word":           {Controls: []Control{word}, Checkout: &Checkout{Total: "15.00", Currency: "EUR"}},
+		"a total in no currency":       {Controls: []Control{press}, Checkout: &Checkout{Total: "15.00"}},
+		"a checkout with no total":     {Controls: []Control{press}, Checkout: &Checkout{Currency: "EUR"}},
+		"a word alone":                 {Controls: []Control{word}},
+		"a saved way to pay, no total": {Controls: []Control{press}, Text: "Visa •••• 4242"},
+	} {
+		c := Shown(p, 0).Controls[0]
+		step := map[string]any{"may_place_an_order": c.MayOrder}
+		if c.SavedWay {
+			step["saved_way_to_pay"] = true
+		}
+		said := false
+		for _, w := range worded {
+			said = said || reflect.DeepEqual(w, step)
+		}
+		if !said {
+			t.Errorf("%s: KIFF has no sentence for %v", name, step)
+		}
+		delete(left, fmt.Sprint(step))
+	}
+	if len(left) > 0 {
+		t.Errorf("KIFF words what no page here says: %v", left)
 	}
 }
