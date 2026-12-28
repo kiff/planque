@@ -224,20 +224,22 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 	qty := func(v string) browser.HeldField { return browser.HeldField{Name: "qty", Value: v} }
 	other := func(name, v string) browser.HeldField { return browser.HeldField{Name: name, Value: v} }
 	for name, c := range map[string]struct {
-		sent []browser.HeldField
-		goes bool
+		typed string
+		sent  []browser.HeldField
+		goes  bool
 	}{
-		"as it was typed":                       {[]browser.HeldField{qty("2")}, true},
-		"beside what another field shows":       {[]browser.HeldField{qty("2"), other("stock", "20")}, true},
-		"ten times what was typed":              {[]browser.HeldField{qty("30")}, false},
-		"what another field shows":              {[]browser.HeldField{qty("20")}, false},
-		"each what the other field holds":       {[]browser.HeldField{qty("20"), other("stock", "2")}, false},
-		"under a name that no field has":        {[]browser.HeldField{other("count", "2")}, false},
-		"typed once and sent twice":             {[]browser.HeldField{qty("2"), qty("2")}, false},
-		"what another field shows and no typed": {[]browser.HeldField{other("stock", "20")}, false},
-		"what the page showed before":           {[]browser.HeldField{qty("1")}, false},
-		"one that the view hides":               {[]browser.HeldField{{Name: "qty", Masked: true, Length: 2}}, false},
-		"one that the view leaves out":          {nil, false},
+		"as it was typed":                       {"2", []browser.HeldField{qty("2")}, true},
+		"beside what another field shows":       {"2", []browser.HeldField{qty("2"), other("stock", "20")}, true},
+		"ten times what was typed":              {"2", []browser.HeldField{qty("30")}, false},
+		"typed once and sent twice":             {"2", []browser.HeldField{qty("2"), qty("2")}, false},
+		"what another field shows and no typed": {"2", []browser.HeldField{other("stock", "20")}, false},
+		"what the page showed before":           {"2", []browser.HeldField{qty("1")}, false},
+		"as the page shows it":                  {"", []browser.HeldField{qty("1")}, true},
+		"what another field shows":              {"", []browser.HeldField{qty("20")}, false},
+		"each what the other field shows":       {"", []browser.HeldField{qty("20"), other("stock", "1")}, false},
+		"under a name that no field has":        {"", []browser.HeldField{other("count", "1")}, false},
+		"one that the view hides":               {"", []browser.HeldField{{Name: "qty", Masked: true, Length: 2}}, false},
+		"one that the view leaves out":          {"", nil, false},
 	} {
 		names := map[string]int{}
 		for _, f := range c.sent {
@@ -261,7 +263,10 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 				if read, err := json.Marshal(sc); err != nil || strings.Contains(string(read), `"qty"`) {
 					t.Fatalf("the taf reads a field's name in the markup: %s %v", read, err)
 				}
-				steps := []map[string]any{{"fill": "f1", "value": "2", "label": "Quantity"}, {"click": "c1", "label": "Add to cart", "submits": true}}
+				steps := []map[string]any{{"click": "c1", "label": "Add to cart", "submits": true}}
+				if c.typed != "" {
+					steps = append([]map[string]any{{"fill": "f1", "value": c.typed, "label": "Quantity"}}, steps...)
+				}
 				args := map[string]any{"url": item, "read": sc["read"], "steps": steps}
 				out, sc := e.callAt(g, "run_a", start, browseAct, args)
 				want := "handed"
@@ -271,7 +276,7 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 				if code(sc) != browser.CodeHeldSend || sc["state"] != want || (sc["form"] != nil) != c.goes || len(e.b.Arrived) != 0 {
 					t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
 				}
-				steps[1]["form"] = mark
+				steps[len(steps)-1]["form"] = mark
 				out, sc = e.yes(g, start.Add(later), args)
 				if went := len(e.b.Arrived) == 1; went != c.goes {
 					t.Fatalf("after the yes: %s %v, arrived %q", out, sc, e.b.Arrived)
