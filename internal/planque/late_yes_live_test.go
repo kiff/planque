@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/browserworker"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // Invariant: a yes that comes after the browser has gone sends what its person was shown, once, or nothing: planque, its worker and Chromium run together, on a page whose own script sends what stands in it
@@ -88,22 +90,19 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 // Invariant: a quantity that a page's own script sends goes on a yes only where it's what the step typed into its field: planque, its worker and Chromium run together
 func TestAScriptsQuantityOnTheRealWorkerIsTheOneThatWasTyped(t *testing.T) {
 	needsChromium(t)
-	const at = "https://shop.example/pen"
-	// A shop's page with a stock of 20 beside the quantity, whose script sends body.
-	pen := func(body string) string {
-		return `<!doctype html><title>A pen</title><input name=qty aria-label=Quantity value=1><input name=stock aria-label="In stock" value=20>` +
-			`<button type=button onclick="const q = document.querySelector('[name=qty]').value; fetch('/cart', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: ` + body + `})">Add to cart</button>`
-	}
 	for name, c := range map[string]struct {
-		body  string
+		path  string
 		sends []string
 	}{
-		"as it was typed":          {`'qty=' + q`, []string{"qty=2"}},
-		"ten times what was typed": {`'qty=' + q * 10`, nil},
+		"as it was typed":          {"/item/pen/script", []string{"qty=2"}},
+		"ten times what was typed": {"/item/pen/script/ten", nil},
 	} {
 		for when, later := range map[string]time.Duration{"soon": time.Minute, "late": 3 * time.Hour} {
 			t.Run(name+", "+when, func(t *testing.T) {
-				shop := newRealShop(t, pen(c.body))
+				at := "https://shop.example" + c.path
+				_, pens := fakes.NewShopHandler()
+				shop := newRealShop(t, "")
+				shop.pages = pens
 				e, g := newHandEnv(t)
 				e.s.Browser = shop.browser
 				asked := time.Now()
@@ -126,6 +125,9 @@ func TestAScriptsQuantityOnTheRealWorkerIsTheOneThatWasTyped(t *testing.T) {
 				if got := shop.arrived(); !slices.Equal(got, c.sends) {
 					t.Fatalf("after the yes: sent %q, want %q: %s %v", got, c.sends, out, sc)
 				}
+				if c.sends != nil && !strings.Contains(out, "Blue pen × 2: 2.50 EUR") {
+					t.Fatalf("the cart after the yes: %s", out)
+				}
 			})
 		}
 	}
@@ -144,11 +146,12 @@ func needsChromium(t *testing.T) {
 }
 
 // realShop is https://shop.example as the real worker opens it: it serves one
-// page, and keeps the body of each POST that arrives.
+// page, or another shop's pages, and keeps the body of each POST that arrives.
 type realShop struct {
 	browser *browser.Client
 	mu      sync.Mutex
 	page    string
+	pages   http.Handler // Serves in place of page, where it's set.
 	got     []string
 }
 
@@ -166,7 +169,14 @@ func newRealShop(t *testing.T, page string) *realShop {
 			raw, _ := io.ReadAll(r.Body)
 			body, _ := url.QueryUnescape(string(raw))
 			s.got = append(s.got, body)
+			if s.pages != nil {
+				r.Body = io.NopCloser(bytes.NewReader(raw))
+				s.pages.ServeHTTP(rw, r)
+				return
+			}
 			_, _ = rw.Write([]byte(`<!doctype html><title>Sent</title><p>It's sent</p>`))
+		case s.pages != nil:
+			s.pages.ServeHTTP(rw, r)
 		default:
 			_, _ = rw.Write([]byte(s.page))
 		}
