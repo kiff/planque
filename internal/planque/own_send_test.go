@@ -98,6 +98,26 @@ func TestALateYesSendsTheSameRequestOrNothing(t *testing.T) {
 	}
 }
 
+// Where the Card asks at each step the click has its yes first. The request
+// that its page then sends wasn't shown to anybody, so it doesn't go on that
+// yes: it's said once as what it is, and goes on a yes of its own.
+func TestAYesToAClickIsNotOneToWhatItsScriptSends(t *testing.T) {
+	e, g := ownCart(t)
+	start := time.Now()
+	_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
+	args := e.addToCart()
+	args["read"] = sc["read"]
+	out, sc := e.callOn(g, "run_a", "exc_click", start, browseAct, args)
+	if code(sc) != browser.CodeHeldSend || sc["state"] != "waits" || sc["form"] == nil || len(e.b.Arrived) != 0 {
+		t.Fatalf("the yes to the click let it go, or it wasn't said: %s %v, arrived %q", out, sc, e.b.Arrived)
+	}
+	args["steps"].([]map[string]any)[0]["form"] = sc["form"]
+	out, sc = e.yes(g, start.Add(time.Minute), args)
+	if code(sc) != "" || len(e.b.Arrived) != 1 || e.b.Arrived[0] != ownArrived {
+		t.Fatalf("it didn't go on its own yes: %s %v, arrived %q", out, sc, e.b.Arrived)
+	}
+}
+
 // Where a value isn't known, or the worker says nothing of the request, it's
 // its person's to see and send, as before; so is one of a call in no run.
 func TestAScriptsRequestWithNoWholeMarkIsHandedOver(t *testing.T) {
@@ -169,6 +189,7 @@ func TestAScriptThatSendsTheFormAsShownGoesOnTheOneYes(t *testing.T) {
 		"another quantity than was shown":       {"20", mark(), "exc_cart", false},
 		"a field more than was shown":           {"2", other, "exc_cart", false},
 		"by the Card alone, on its form's mark": {"20", mark(), "", true},
+		"an older browser that says no mark":    {"2", nil, "exc_cart", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, g := newHandEnv(t)
