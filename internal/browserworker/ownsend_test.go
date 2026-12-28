@@ -118,6 +118,24 @@ func TestAScriptsRequestIsItsSiteAloneWhereAValueIsntKnown(t *testing.T) {
 	}
 }
 
+// A field says the name that a request says its value under, as the markup has
+// it: planque holds each quantity to its own field by it.
+func TestAFieldSaysItsNameInTheMarkup(t *testing.T) {
+	r := newHoldRig(t)
+	r.page.Store(`<input name="qty" aria-label="Quantity" value="1"><select name="items[0][size]" aria-label="Size"><option>M</select><input id="note" aria-label="Note">`)
+	p, err := r.sess.Open(context.Background(), "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range p.Fields {
+		got[f.Label] = f.Name
+	}
+	if want := map[string]string{"Quantity": "qty", "Size": "items[0][size]", "Note": ""}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the names are %q, not %q", got, want)
+	}
+}
+
 // A quantity that a step typed is known as one.
 func TestAQuantityThatWasTypedIsKnown(t *testing.T) {
 	r := newHoldRig(t)

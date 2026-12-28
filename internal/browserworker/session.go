@@ -736,6 +736,10 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	m := browser.Mask(p, 0)
 	m.Product, m.ImageHosts = p.Product, p.ImageHosts
 	keepSends(&m, []byte(ev.Result.Value))
+	for i := range m.Fields {
+		// For planque too, which holds a request's quantities to it.
+		m.Fields[i].Name = p.Fields[i].Name
+	}
 	return m, nil
 }
 

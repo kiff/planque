@@ -97,6 +97,10 @@ type Field struct {
 	Form *FormMark `json:"form,omitempty"`
 	// Sends is what Enter in it sends, as Control.Sends.
 	Sends string `json:"sends,omitempty"`
+	// Name is its name in the page's markup, which a request says its value
+	// under. "" where the browser doesn't say it. Mask drops it: a taf says a
+	// field by its ref and its label.
+	Name string `json:"name,omitempty"`
 }
 
 // FormMark is what a submit sends, as the browser decides it (row 5,
@@ -921,7 +925,7 @@ func Mask(p Page, maxText int) Page {
 		} else {
 			f.Value = MaskShown(f.Value, f.Label)
 		}
-		f.Form, f.Sends = maskForm(f.Form), ""
+		f.Form, f.Sends, f.Name = maskForm(f.Form), "", ""
 		out.Fields[i] = f
 	}
 	if maxText > 0 && len(out.Text) > maxText {

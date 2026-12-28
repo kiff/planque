@@ -2182,7 +2182,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			case own:
 				s.dropHeld(ctx, sess, held)
 				return ranOr(ran), ownSendGone(p, ran)
-			case s.ownSendWaits(ctx, g, p, call, a.URL, said[:i+1], held, page):
+			case s.ownSendWaits(ctx, g, p, call, sess, a.URL, said[:i+1], held, page):
 				return ranOr(ran), ownSendAnswer(i+1, ran, held)
 			}
 		}

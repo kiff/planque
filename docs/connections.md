@@ -518,7 +518,10 @@ accounted for: a whole number of at most three digits, or a value that stood in
 the page's own markup before the step. In any other case (a text that a step
 typed, a value of the script's own, a body in JSON) it says the site alone,
 and its person sees the request and sends it with **Send it**, as before.
-With a whole mark the step answers `held_send` with `state: "waits"` and the
+So is one with a quantity that isn't, by its name, what a step typed into that
+field or what the page shows in it, or without one that a step typed: the mark
+says each name and no figure, so a yes to it would be to a figure that nobody
+read. With a whole mark the step answers `held_send` with `state: "waits"` and the
 `form`. The same call with that `form` and `submits: true` is decided on by
 KIFF, and then lets that one request go, once, by its id and its digest: method,
 whole address and body. A second request of the click is failed. After ten

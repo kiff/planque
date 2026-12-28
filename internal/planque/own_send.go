@@ -12,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -108,8 +109,10 @@ func (s *Server) claimOwnSend(ctx context.Context, g *Grant, a browserArgs) bool
 
 // ownSendWaits keeps what step i of the call as it was said tried to send, so
 // that the same call with its mark sends it. False where the mark isn't whole,
-// or no call can come back to this session: it's then the person's to send.
-func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, u string, said []browser.Step, held *browser.HeldSendError, page browser.Page) bool {
+// where it carries a quantity that nobody was shown (a mark says names, and no
+// value), or where no call can come back to this session: it's then the
+// person's to see and send.
+func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, u string, said []browser.Step, held *browser.HeldSendError, page browser.Page) bool {
 	if call == nil || held.Hold == "" || held.Digest == "" || held.Mark == nil || !s.keepsRun(p) {
 		return false
 	}
@@ -119,7 +122,7 @@ func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, ca
 		return false
 	}
 	mark, whole := wholeMark(browser.Step{Form: form})
-	if !whole {
+	if !whole || !asShown(ctx, sess, said, page, mark) {
 		return false
 	}
 	last := said[len(said)-1]
@@ -230,16 +233,18 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 		}
 	} else if mark, whole := wholeMark(said); !whole || held.Mark == nil || !sameSend(mark, *held.Mark) {
 		return browser.Page{}, false, nil
-	} else if approved && !asShown(ctx, sess, a.Steps, page) {
+	} else if approved && !asShown(ctx, sess, a.Steps, page, mark) {
 		return browser.Page{}, false, nil
 	}
 	return letGo(ctx, sess, held.Hold, held.Digest)
 }
 
-// asShown says that each quantity in the paused request is one that its person
-// read before their yes: a step of theirs typed it, or it stands in a field of
-// the page. A mark says no value, and every other one is the page's own.
-func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page) bool {
+// asShown says that each quantity in the paused request, which mark names, is
+// one that its person can read before their yes: under a field's own name, what
+// one of steps put into that field, or what the page shows in it. What a step
+// typed goes too: a request without it is another one. A mark says no value,
+// and what the request's view leaves out or hides isn't shown.
+func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page, mark browser.FormMark) bool {
 	holder, ok := sess.(browser.Holder)
 	if !ok {
 		return false
@@ -248,25 +253,66 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 	if err != nil {
 		return false
 	}
-	typed, shown := map[string]string{}, map[string]bool{}
+	typed, chosen := map[string]string{}, map[string]string{}
 	for _, st := range steps {
 		if st.Fill != "" {
 			typed[st.Fill] = st.Value
 		}
-	}
-	for _, f := range page.Fields {
-		if v, ok := typed[f.Ref]; ok {
-			shown[v] = true
-			continue
+		if st.Select != "" {
+			chosen[st.Select] = st.Option
 		}
-		shown[f.Value] = true
+	}
+	type value struct{ name, value string }
+	shown, owed := map[value]int{}, map[value]int{}
+	for _, f := range page.Fields {
+		v := value{f.Name, f.Value}
+		if o, ok := chosen[f.Ref]; ok {
+			v.value = o
+		}
+		if t, ok := typed[f.Ref]; ok {
+			v.value = t
+			if smallNumber(t) {
+				owed[v]++
+			}
+		}
+		if f.Name != "" {
+			shown[v]++
+		}
+	}
+	names := map[string]int{}
+	for _, f := range view.Fields {
+		names[f.Name]++
+	}
+	if !maps.Equal(names, mark.Fields) {
+		return false
 	}
 	for _, f := range slices.Concat(view.Fields, view.Query) {
-		if n, err := strconv.Atoi(f.Value); err == nil && n >= 0 && n < 1000 && !shown[f.Value] {
+		if f.Masked && f.Length <= 3 {
+			// It may be one, and the view hides it.
+			return false
+		}
+		if !smallNumber(f.Value) {
+			continue
+		}
+		v := value{f.Name, f.Value}
+		if shown[v] == 0 {
+			return false
+		}
+		shown[v]--
+		owed[v]--
+	}
+	for _, n := range owed {
+		if n > 0 {
 			return false
 		}
 	}
 	return true
+}
+
+// smallNumber says whether v may be how many of a thing.
+func smallNumber(v string) bool {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	return err == nil && n >= 0 && n < 1000
 }
 
 // dropHeld fails a held request that nothing sends.

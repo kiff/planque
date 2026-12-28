@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -294,6 +295,8 @@ func (b *Browser) PageOf(u string) browser.Page {
 
 func (b *Browser) page(u string) (browser.Page, bool) {
 	if p, ok := b.Pages[u]; ok {
+		// A session's own: what its steps type isn't on the page anew.
+		p.Fields = slices.Clone(p.Fields)
 		return p, true
 	}
 	// The checkout with its session in its address, as some shops write it.
@@ -309,7 +312,7 @@ func (b *Browser) page(u string) (browser.Page, bool) {
 	switch u {
 	case ShopItem:
 		return browser.Page{URL: u, Title: "Blue pen", Text: "Blue pen. 1.25 EUR each. In stock.",
-			Fields:   []browser.Field{{Ref: "qty", Label: "Quantity", Kind: "number", Value: "1"}},
+			Fields:   []browser.Field{{Ref: "qty", Label: "Quantity", Name: "qty", Kind: "number", Value: "1"}},
 			Controls: []browser.Control{{Ref: "add", Label: "Add to cart", Submits: true}},
 			Links:    []browser.Link{{Ref: "cart", Label: "Cart", URL: ShopCart}, {Ref: "login", Label: "Sign in", URL: ShopLogin}}}, true
 	case ShopCart:

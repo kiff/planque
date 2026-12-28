@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,12 +16,13 @@ import (
 // request. The worker's half is in internal/browserworker/ownsend_test.go.
 
 // ownCart is the hand env with an "Add to cart" that the page's script sends:
-// every value of it accounted for.
+// every value of it accounted for, the quantity as the page shows it.
 func ownCart(t *testing.T) (*browserEnv, *Grant) {
 	t.Helper()
 	e, g := sendEnv(t)
-	e.b.Holds["add"] = &fakes.HeldRequest{Method: "POST", Origin: "https://api.shop.example", Path: "/cart", Body: "id=7&qty=2",
-		After: fakes.ShopCart, Mark: &browser.FormMark{Method: "post", Action: "https://api.shop.example/cart",
+	e.b.Holds["add"] = &fakes.HeldRequest{Method: "POST", Origin: "https://api.shop.example", Path: "/cart", Body: "id=70417&qty=1",
+		Fields: []browser.HeldField{{Name: "id", Value: "70417"}, {Name: "qty", Value: "1"}},
+		After:  fakes.ShopCart, Mark: &browser.FormMark{Method: "post", Action: "https://api.shop.example/cart",
 			Enctype: "application/x-www-form-urlencoded", Fields: map[string]int{"id": 1, "qty": 1}}}
 	return e, g
 }
@@ -50,7 +52,7 @@ func (e *browserEnv) yes(g *Grant, at time.Time, args map[string]any) (string, m
 	return e.callOn(g, "run_a", "exc_cart", at, browseAct, args)
 }
 
-const ownArrived = "POST https://api.shop.example /cart id=7&qty=2"
+const ownArrived = "POST https://api.shop.example /cart id=70417&qty=1"
 
 // The same call with the mark sends that request, once, with nothing opened or
 // clicked again; made a second time it sends nothing.
@@ -78,14 +80,14 @@ func TestAScriptsRequestGoesOnceByTheCallThatNamesIt(t *testing.T) {
 // A yes after the session's end reads the page anew: the very same request
 // goes, and another one doesn't, with no second question.
 func TestALateYesSendsTheSameRequestOrNothing(t *testing.T) {
-	for name, body := range map[string]string{"the same": "id=7&qty=2", "another quantity": "id=7&qty=20"} {
+	for name, body := range map[string]string{"the same": "id=70417&qty=1", "another quantity": "id=70417&qty=20"} {
 		t.Run(name, func(t *testing.T) {
 			e, g := ownCart(t)
 			start := time.Now()
 			again := e.told(g, start)
 			e.b.Holds["add"].Body = body
 			out, sc := e.yes(g, start.Add(3*time.Hour), again)
-			if body == "id=7&qty=2" {
+			if body == "id=70417&qty=1" {
 				if code(sc) != "" || len(e.b.Arrived) != 1 || e.b.Arrived[0] != ownArrived {
 					t.Fatalf("it didn't go: %s %v, arrived %q", out, sc, e.b.Arrived)
 				}
@@ -194,7 +196,7 @@ func TestAScriptThatSendsTheFormAsShownGoesOnTheOneYes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, g := newHandEnv(t)
 			e.b.Pages = map[string]browser.Page{item: {URL: item, Title: "A pen",
-				Fields:   []browser.Field{{Ref: "f1", Label: "Quantity", Value: "1"}},
+				Fields:   []browser.Field{{Ref: "f1", Label: "Quantity", Name: "qty", Value: "1"}},
 				Controls: []browser.Control{{Ref: "c1", Label: "Add to cart", Submits: true, Form: mark()}}},
 				cart: {URL: cart, Title: "Your cart"}}
 			e.b.Holds = map[string]*fakes.HeldRequest{"c1": {Method: "POST", Origin: "https://shop.example", Path: "/cart", Body: "qty=" + c.qty,
@@ -210,5 +212,71 @@ func TestAScriptThatSendsTheFormAsShownGoesOnTheOneYes(t *testing.T) {
 				t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
 			}
 		})
+	}
+}
+
+// A mark says each name and no figure, so a request is told by its mark only
+// where each quantity is what the step typed into the field of that name, or
+// what the page shows in it. Any other is its person's to see and send, and the
+// same call sends nothing, however late.
+func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
+	const item, cart = "https://shop.example/pen", "https://shop.example/cart"
+	qty := func(v string) browser.HeldField { return browser.HeldField{Name: "qty", Value: v} }
+	other := func(name, v string) browser.HeldField { return browser.HeldField{Name: name, Value: v} }
+	for name, c := range map[string]struct {
+		sent []browser.HeldField
+		goes bool
+	}{
+		"as it was typed":                       {[]browser.HeldField{qty("2")}, true},
+		"beside what another field shows":       {[]browser.HeldField{qty("2"), other("stock", "20")}, true},
+		"ten times what was typed":              {[]browser.HeldField{qty("30")}, false},
+		"what another field shows":              {[]browser.HeldField{qty("20")}, false},
+		"each what the other field holds":       {[]browser.HeldField{qty("20"), other("stock", "2")}, false},
+		"under a name that no field has":        {[]browser.HeldField{other("count", "2")}, false},
+		"typed once and sent twice":             {[]browser.HeldField{qty("2"), qty("2")}, false},
+		"what another field shows and no typed": {[]browser.HeldField{other("stock", "20")}, false},
+		"what the page showed before":           {[]browser.HeldField{qty("1")}, false},
+		"one that the view hides":               {[]browser.HeldField{{Name: "qty", Masked: true, Length: 2}}, false},
+		"one that the view leaves out":          {nil, false},
+	} {
+		names := map[string]int{}
+		for _, f := range c.sent {
+			names[f.Name]++
+		}
+		if len(names) == 0 {
+			names["qty"] = 1
+		}
+		for when, later := range map[string]time.Duration{"soon": time.Minute, "late": 3 * time.Hour} {
+			t.Run(name+", "+when, func(t *testing.T) {
+				e, g := newHandEnv(t)
+				e.b.Pages = map[string]browser.Page{item: {URL: item, Title: "A pen",
+					Fields:   []browser.Field{{Ref: "f1", Label: "Quantity", Name: "qty", Value: "1"}, {Ref: "f2", Label: "In stock", Name: "stock", Value: "20"}},
+					Controls: []browser.Control{{Ref: "c1", Label: "Add to cart"}}},
+					cart: {URL: cart, Title: "Your cart"}}
+				mark := &browser.FormMark{Method: "post", Action: cart, Enctype: "application/x-www-form-urlencoded", Fields: names}
+				e.b.Holds = map[string]*fakes.HeldRequest{"c1": {Method: "POST", Origin: "https://shop.example", Path: "/cart", Body: "as sent",
+					Fields: c.sent, After: cart, Mark: mark}}
+				start := time.Now()
+				_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": item})
+				if read, err := json.Marshal(sc); err != nil || strings.Contains(string(read), `"qty"`) {
+					t.Fatalf("the taf reads a field's name in the markup: %s %v", read, err)
+				}
+				steps := []map[string]any{{"fill": "f1", "value": "2", "label": "Quantity"}, {"click": "c1", "label": "Add to cart", "submits": true}}
+				args := map[string]any{"url": item, "read": sc["read"], "steps": steps}
+				out, sc := e.callAt(g, "run_a", start, browseAct, args)
+				want := "handed"
+				if c.goes {
+					want = "waits"
+				}
+				if code(sc) != browser.CodeHeldSend || sc["state"] != want || (sc["form"] != nil) != c.goes || len(e.b.Arrived) != 0 {
+					t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
+				}
+				steps[1]["form"] = mark
+				out, sc = e.yes(g, start.Add(later), args)
+				if went := len(e.b.Arrived) == 1; went != c.goes {
+					t.Fatalf("after the yes: %s %v, arrived %q", out, sc, e.b.Arrived)
+				}
+			})
+		}
 	}
 }

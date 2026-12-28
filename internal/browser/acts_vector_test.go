@@ -326,13 +326,14 @@ func TestAMarkIsMaskedAndHeldToHTTPS(t *testing.T) {
 }
 
 // What a press sends is kept with a read, for a late yes, and never in what a
-// taf reads: a digest of a short hidden value could be guessed from it.
+// taf reads: a digest of a short hidden value could be guessed from it. Nor is
+// a field's name in the page's markup, which planque holds a request to.
 func TestWhatAPressSendsIsntRead(t *testing.T) {
-	p := Page{Controls: []Control{{Ref: "c1", Label: "Send", Submits: true, Sends: "d1"}}, Fields: []Field{{Ref: "f1", Label: "Name", Kind: "text", Sends: "d2"}}}
-	if m := Mask(p, 0); m.Controls[0].Sends != "" || m.Fields[0].Sends != "" {
+	p := Page{Controls: []Control{{Ref: "c1", Label: "Send", Submits: true, Sends: "d1"}}, Fields: []Field{{Ref: "f1", Label: "Name", Kind: "text", Sends: "d2", Name: "buyer"}}}
+	if m := Mask(p, 0); m.Controls[0].Sends != "" || m.Fields[0].Sends != "" || m.Fields[0].Name != "" {
 		t.Errorf("a read says what a press sends: %+v", m)
 	}
-	if p.Controls[0].Sends != "d1" || p.Fields[0].Sends != "d2" {
+	if p.Controls[0].Sends != "d1" || p.Fields[0].Sends != "d2" || p.Fields[0].Name != "buyer" {
 		t.Errorf("the page itself lost it: %+v", p)
 	}
 }
