@@ -144,7 +144,10 @@ func TestOnlyThePagesOwnScriptAsksItsOwnSite(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newFenceRigOn(t, worker(t))
 			r.page.Store(html)
-			_, _ = r.sess.Open(context.Background(), "https://shop.example/p")
+			// Its own words say why a request was held, and they'd be wrong here.
+			if p, _ := r.sess.Open(context.Background(), "https://shop.example/p"); p.Short {
+				t.Error("the page is said to have asked its own site")
+			}
 			time.Sleep(300 * time.Millisecond)
 			if got := r.total(); got != 0 {
 				t.Fatalf("%d sends arrived: %v", got, r.arrived)
