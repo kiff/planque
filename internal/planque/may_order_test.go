@@ -28,36 +28,39 @@ func TestAPressThatMayOrderGoesOnItsOwnYesAndLast(t *testing.T) {
 	}
 }
 
-// Invariant: a page with an order's number after a press that wasn't the pay is told as an order that may have been placed
+// Invariant: an order that a press may have placed is said, with its total and its new number, and never where nothing says so
 func TestAnOrderThatMayHaveBeenPlacedIsSaid(t *testing.T) {
 	press := browser.Step{Click: "c1", MayOrder: "15.00 EUR"}
 	sends := browser.Step{Click: "c1", Form: []byte(`{"host":"https://shop.example"}`)}
 	before := browser.Page{Text: "Your last order 5512"}
 	for name, c := range map[string]struct {
-		last   browser.Step
-		after  string
-		ran    int
-		state  string
+		ends   func(*orderSeen)
 		number any
 		words  string
 	}{
-		"a marked press, and a number":           {press, "Thank you. Order 7781", 1, OpDone, "7781", "An order may have been placed"},
-		"another press that sent a form":         {sends, "Thank you. Order 7781", 1, OpDone, "7781", "An order may have been placed"},
-		"a marked press, and no new number":      {press, "Your last order 5512", 1, OpDone, nil, "shows no order number"},
-		"a marked press nobody knows the end of": {press, "", 0, OpUnknown, nil, "An order may have been placed"},
-		"a press that sent nothing":              {browser.Step{Click: "c1"}, "Order 7781", 1, OpDone, nil, ""},
-		"a marked press that didn't run":         {press, "Order 7781", 0, OpNotSent, nil, ""},
+		"a marked press, and a number": {func(o *orderSeen) { o.left(press, before, browser.Page{Text: "Thank you. Order 7781"}) }, "7781", "An order may have been placed"},
+		"a marked press, and the older number stands first": {func(o *orderSeen) {
+			o.left(press, before, browser.Page{Text: "Last order 5512. Order number: 7781"})
+		}, "7781", "An order may have been placed"},
+		"another press that sent a form":         {func(o *orderSeen) { o.left(sends, before, browser.Page{Text: "Order 7781"}) }, "7781", "An order may have been placed"},
+		"a marked press, and no new number":      {func(o *orderSeen) { o.left(press, before, before) }, nil, "shows no new order number"},
+		"a marked press nobody knows the end of": {func(o *orderSeen) { o.unread(press) }, nil, "An order may have been placed"},
+		"another press nobody knows the end of":  {func(o *orderSeen) { o.unread(sends) }, nil, ""},
+		"a press that sent nothing": {func(o *orderSeen) {
+			o.left(browser.Step{Click: "c1"}, before, browser.Page{Text: "Order 7781"})
+		}, nil, ""},
+		"no press ran": {func(*orderSeen) {}, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			res := toolResult("{}", false)
-			res["structuredContent"] = map[string]any{"steps_run": c.ran, "page": browser.Page{Text: c.after}}
-			got := saysOrder(res, []browser.Step{c.last}, before, c.state).(map[string]any)
+			o := &orderSeen{}
+			c.ends(o)
+			got := o.says(browserAnswer(map[string]any{"steps_run": 1})).(map[string]any)
 			text := got["content"].([]map[string]string)[0]["text"]
 			said, _ := got["structuredContent"].(map[string]any)["may_have_ordered"].(map[string]any)
-			if said["order"] != c.number || c.words == "" && text != "{}" || !strings.Contains(text, c.words) {
+			if said["order"] != c.number || c.words == "" && strings.Contains(strings.ToLower(text), "order") || !strings.Contains(text, c.words) {
 				t.Errorf("it says %q, with %v", text, said)
 			}
-			if c.last.MayOrder != "" && strings.HasPrefix(c.words, "An order") && said["total"] != "15.00 EUR" {
+			if o.may && strings.HasPrefix(c.words, "An order") && said["total"] != "15.00 EUR" {
 				t.Errorf("without the page's total: %v", said)
 			}
 		})

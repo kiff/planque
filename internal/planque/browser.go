@@ -1251,6 +1251,12 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if s.Browser == nil {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "no browser worker is configured", false)
 	}
+	if tool.Tool == browseAct {
+		// Before anything is opened, and before a request that waits is let go.
+		if code, why := orderAsk(a.Steps, p.Approval); code != "" {
+			return OpNotSent, browserRefusal(code, why, false)
+		}
+	}
 	// The ask's page budget on this site (page_budget.go), before anything
 	// is opened.
 	if code, why := s.pageBudgetRefusal(ctx, g, p.Run, a.URL); code != "" {
@@ -1385,7 +1391,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
-		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText)}
+		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": browser.Shown(page, maxPageText)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
 		if tp, err := s.hostedTree(ctx, sess, "read_page", browser.TreeRequest{}); err == nil {
@@ -2000,15 +2006,16 @@ const stepLabel = `{"type":"string","description":"The label the read gives this
 // browseAct runs the steps, each checked against the page it runs on: a
 // refused step stops the call there, and the answer says how many ran.
 func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
-	if code, why := orderAsk(a.Steps, p.Approval); code != "" {
-		return OpNotSent, browserRefusal(code, why, false)
+	order := &orderSeen{}
+	state, res := s.runSteps(ctx, g, p, call, sess, a, page, order)
+	if chromeSess(sess) {
+		return state, res
 	}
-	state, res := s.runSteps(ctx, g, p, call, sess, a, page)
-	return state, saysOrder(res, a.Steps, page, state)
+	return state, order.says(res)
 }
 
-// runSteps is browseAct's run of its steps.
-func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page) (string, any) {
+// runSteps is browseAct's run of its steps. order is told how each one ended.
+func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page, order *orderSeen) (string, any) {
 	if len(a.Steps) > 0 && browser.Origin(page.URL) != browser.Origin(a.URL) {
 		return OpNotSent, s.otherSite(ctx, g, sess, page, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
 	}
@@ -2060,9 +2067,18 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 		} else if _, chrome := sess.(*chromeSession); !chrome && st.ChromeOnly() {
 			code, why = CodeBadArguments, "check, press, scroll, back and keys are steps in the owner's Chrome only; the hosted browser fills, selects and clicks"
 		} else if code, why = browser.Refuse(page, st); code == "" {
+			if chrome {
+				// The owner's Chrome presses nothing that a word or a total
+				// marks, whoever says yes, so nobody is asked about it.
+				if st.MayOrder = browser.MayOrder(page, st); browser.OrderMarked(page, st) {
+					code, why = browser.CodePaymentStep, "\""+st.Label+"\" may place an order, and in the owner's Chrome only they press that"
+				}
+			}
 			// The step's words for its ref are the page's: what the owner
 			// read on a held call is what runs.
-			code, why = browser.Matches(page, st)
+			if code == "" {
+				code, why = browser.Matches(page, st)
+			}
 		}
 		if code == "" && p.Approval == "" {
 			// A search that no one was asked about takes its own words alone;
@@ -2205,6 +2221,7 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			}
 			switch went, sent, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "", page, said[i], held); {
 			case sent && goErr != nil:
+				order.unread(a.Steps[i])
 				return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, page.URL, i+1, ran, goErr)
 			case sent:
 				g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(held.Digest)+")")
@@ -2262,6 +2279,7 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			// What may have run is marked, so the same press on this page
 			// isn't run again in this run (act_unsure.go).
 			s.markActUnsure(ctx, g, p.Run, a.Steps, on, i)
+			order.unread(a.Steps[i])
 			if tooLarge {
 				// A Chrome before it said page_dropped answers an act that ran,
 				// and whose page fit no cut, this way: the step may have run.
@@ -2271,12 +2289,15 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			return OpUnknown, actUnknownData(res, i+1, ran, page.URL)
 		}
 		ran++
+		was := page
 		page = next
 		// The owner's watch: the page this step ended on, covered (watch.go).
 		s.noteWatch(ctx, g, p.Run, sess, page, watchStep(ran, len(a.Steps), page))
 		if res := s.stoppedAt(ctx, g, sess, page, i+1, ran); res != nil {
+			order.unread(a.Steps[i])
 			return OpDone, res
 		}
+		order.left(a.Steps[i], was, page)
 		// The hosted browser's kept picture of the page this step left, on
 		// the grant's sites (hosted_shots.go).
 		s.keepHostedShot(ctx, g, p, sess, ran, page)
@@ -2288,7 +2309,11 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 // call's evidence, and the files the pages gave.
 func (s *Server) acted(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, before, page browser.Page, ran int, rb *rebound) any {
 	s.keepMasked(ctx, g, page)
-	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText),
+	shown := browser.Shown
+	if chromeSess(sess) {
+		shown = browser.Mask
+	}
+	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": shown(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	if rb != nil {
 		answer["rebound"] = rb

@@ -99,11 +99,26 @@ var orderRefRE = regexp.MustCompile(`(?i)\b(?:order|commande|bestellung|pedido|o
 // OrderRef is an order's number as a page words it, or empty: the first run
 // after the word that has a digit in it. It's what's said of an order, and
 // decides nothing.
-func OrderRef(text string) string {
-	for _, m := range orderRefRE.FindAllStringSubmatch(text, -1) {
-		if strings.ContainsAny(m[1], "0123456789") {
-			return m[1]
+func OrderRef(text string) string { return NewOrderRef("", text) }
+
+// NewOrderRef is the first order's number in after that before doesn't hold
+// anywhere, or empty: an account's page lists the older ones too.
+func NewOrderRef(before, after string) string {
+	for _, ref := range OrderRefs(after) {
+		if !strings.Contains(before, ref) {
+			return ref
 		}
 	}
 	return ""
+}
+
+// OrderRefs are the orders' numbers in text, at most the first hundred.
+func OrderRefs(text string) []string {
+	var refs []string
+	for _, m := range orderRefRE.FindAllStringSubmatch(text, 100) {
+		if strings.ContainsAny(m[1], "0123456789") {
+			refs = append(refs, m[1])
+		}
+	}
+	return refs
 }

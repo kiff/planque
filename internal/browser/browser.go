@@ -260,7 +260,8 @@ type Control struct {
 	// leaves it out, and the control counts as one that pays.
 	OrderWords bool `json:"order_words,omitempty"`
 	// MayOrder is what a step that presses it has to say (MayOrder), in the
-	// read a taf gets. The worker never sends it.
+	// read that a taf gets of the hosted browser (Shown). The worker never
+	// sends it.
 	MayOrder string `json:"may_place_an_order,omitempty"`
 	// Form is what a click on this control sends (FormMark), when it's a
 	// form's submit and its form takes a mark.
@@ -872,7 +873,7 @@ func Mask(p Page, maxText int) Page {
 		for i, l := range p.Links {
 			l.URL = maskAddress(l.URL)
 			l.Label = MaskShown(l.Label, "")
-			l.MayOrder = MayOrder(p, Step{Click: l.Ref})
+			l.MayOrder = ""
 			out.Links[i] = l
 		}
 	}
@@ -881,7 +882,7 @@ func Mask(p Page, maxText int) Page {
 		for i, c := range p.Controls {
 			c.Label = MaskShown(c.Label, "")
 			c.Form, c.Sends = maskForm(c.Form), ""
-			c.MayOrder = MayOrder(p, Step{Click: c.Ref})
+			c.MayOrder = ""
 			out.Controls[i] = c
 		}
 	}
@@ -1185,8 +1186,26 @@ func paysHere(p Page) bool {
 		slices.ContainsFunc(p.Controls, paysByFact)
 }
 
-// noTotal is MayOrder's word for a page that shows no total planque can read.
-const noTotal = "no total on the page"
+// NoTotal is how MayOrder begins for a page that shows no total planque can
+// read, and savedWay what it adds where a saved way to pay is what asks.
+const (
+	NoTotal  = "no total on the page"
+	savedWay = ", and a saved way to pay on it"
+)
+
+// Shown is p as a taf in the hosted browser reads it: masked, and each control
+// and link with what a step that presses it has to say (MayOrder). The owner's
+// own Chrome checks its steps itself, and knows no such word.
+func Shown(p Page, maxText int) Page {
+	out := Mask(p, maxText)
+	for i, l := range p.Links {
+		out.Links[i].MayOrder = MayOrder(p, Step{Click: l.Ref})
+	}
+	for i, c := range p.Controls {
+		out.Controls[i].MayOrder = MayOrder(p, Step{Click: c.Ref})
+	}
+	return out
+}
 
 // MayOrder is what step has to say in may_place_an_order: the total p shows,
 // or that it shows none, where the press may place an order and nothing tells
@@ -1196,19 +1215,27 @@ const noTotal = "no total on the page"
 // one-page order by invoice look alike, so neither is refused and neither goes
 // without its person.
 func MayOrder(p Page, step Step) string {
-	may := false
 	switch {
-	case step.Click != "", enters(p, step):
-		ref := step.Ref()
-		may = hasRef(p, ref) && (p.Checkout != nil || orderWord(p, ref) || SavedMethodShown(p) && Submitting(p, step))
-	}
-	switch {
-	case !may:
+	case !OrderMarked(p, step) && !(presses(p, step) && SavedMethodShown(p) && Submitting(p, step)):
 		return ""
 	case p.Checkout == nil || p.Checkout.Total == "":
-		return noTotal
+		if SavedMethodShown(p) {
+			return NoTotal + savedWay
+		}
+		return NoTotal
 	}
 	return strings.TrimSpace(p.Checkout.Total + " " + p.Checkout.Currency)
+}
+
+// OrderMarked says step presses something on a page that shows an order's total,
+// or something that a word marks as placing one.
+func OrderMarked(p Page, step Step) bool {
+	return presses(p, step) && (p.Checkout != nil || orderWord(p, step.Ref()))
+}
+
+// presses says step clicks a ref the page has, or enters on it.
+func presses(p Page, step Step) bool {
+	return (step.Click != "" || enters(p, step)) && hasRef(p, step.Ref())
 }
 
 // payStep says step on p is a pay: the page takes one by a fact, or the press

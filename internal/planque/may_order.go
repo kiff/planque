@@ -30,53 +30,78 @@ func orderAsk(steps []browser.Step, approval string) (code, why string) {
 	return "", ""
 }
 
-// saysOrder adds to a call's answer that an order may have been placed: after a
-// press that sent a form and left a page with an order's number that the page
-// before didn't show, and after one that could place an order and whose ending
-// nobody knows. One that could, and left a page with no such number, is said to
-// go by that page. before is the page the steps began on.
-func saysOrder(res any, steps []browser.Step, before browser.Page, state string) any {
+// orderSeen is what a call's presses may have done to an order, as they end.
+type orderSeen struct {
+	may     bool   // the press that ran could place one
+	total   string // the page's total for it, where it shows one
+	number  string // an order's number that wasn't on the page before a press
+	unknown bool   // nobody knows how that press ended: no page of it was read
+}
+
+// left notes that st ran on the page before and left the page after.
+func (o *orderSeen) left(st browser.Step, before, after browser.Page) {
+	if st.MayOrder != "" || sentAForm(st) {
+		o.sent(st, browser.Mask(before, 0).Text, after)
+	}
+}
+
+// sent notes that st's request went, from a page that showed the orders' numbers
+// in before, and left the page after.
+func (o *orderSeen) sent(st browser.Step, before string, after browser.Page) {
+	o.pressed(st)
+	if n := browser.NewOrderRef(before, browser.Mask(after, 0).Text); n != "" {
+		o.number = n
+	}
+}
+
+// unread notes that st may have run, and that no page of it was read.
+func (o *orderSeen) unread(st browser.Step) {
+	o.pressed(st)
+	o.unknown = o.may
+}
+
+func (o *orderSeen) pressed(st browser.Step) {
+	if st.MayOrder == "" {
+		return
+	}
+	o.may = true
+	if !strings.HasPrefix(st.MayOrder, browser.NoTotal) {
+		o.total = st.MayOrder
+	}
+}
+
+// says adds to a call's answer that an order may have been placed: where a
+// press left a page with a new order's number, and where one that could place
+// an order ended without anybody knowing how. One that could, and left a page
+// with no such number, is said to go by that page.
+func (o *orderSeen) says(res any) any {
 	r, _ := res.(map[string]any)
 	sc, _ := r["structuredContent"].(map[string]any)
-	if len(steps) == 0 || sc == nil {
-		return res
-	}
-	last := steps[len(steps)-1]
-	if ran, _ := sc["steps_run"].(int); ran < len(steps) && state != OpUnknown {
-		return res
-	}
-	after, _ := sc["page"].(browser.Page)
-	number := browser.OrderRef(after.Text)
-	if number == browser.OrderRef(browser.Mask(before, 0).Text) {
-		number = ""
-	}
 	switch {
-	case number != "" && (last.MayOrder != "" || sentAForm(steps)), last.MayOrder != "" && state == OpUnknown:
-	case last.MayOrder != "":
-		return withLine(r, "The last step could place an order, and the page after it shows no order number: go by what that page says.")
+	case sc == nil:
+		return res
+	case o.number != "" || o.unknown:
+	case o.may:
+		return withLine(r, "The last step could place an order, and the page after it shows no new order number: go by what that page says.")
 	default:
 		return res
 	}
 	said, words := map[string]any{}, []string{"An order may have been placed by this call"}
-	if last.MayOrder != "" {
-		said["total"] = last.MayOrder
-		words = append(words, "total: "+last.MayOrder)
+	if o.total != "" {
+		said["total"] = o.total
+		words = append(words, "total: "+o.total)
 	}
-	if number != "" {
-		said["order"] = number
-		words = append(words, "order number: "+number)
+	if o.number != "" {
+		said["order"] = o.number
+		words = append(words, "order number: "+o.number)
 	}
 	sc["may_have_ordered"] = said
 	return withLine(r, strings.Join(words, "; ")+". Tell your person so, and don't press it again.")
 }
 
-// sentAForm says whether a step of steps sent a form that posts, or one the
-// page says the site of alone.
-func sentAForm(steps []browser.Step) bool {
-	for _, st := range steps {
-		if mark, said := browser.SaidForm(st.Form); said && (mark.HostOnly() || mark.Method == "post") {
-			return true
-		}
-	}
-	return false
+// sentAForm says whether st sent a form that posts, or one the page says the
+// site of alone.
+func sentAForm(st browser.Step) bool {
+	mark, said := browser.SaidForm(st.Form)
+	return said && (mark.HostOnly() || mark.Method == "post")
 }

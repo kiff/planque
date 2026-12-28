@@ -23,7 +23,7 @@ func addressPages() map[string]Page {
 
 // Invariant: a word or a total alone refuses no press; the press says so, with the page's total, and its person is asked
 func TestAWordOrATotalAloneAsksAndRefusesNothing(t *testing.T) {
-	says := map[string]string{"a summary and a total beside the address": "15.00 EUR", "no total, and a form that goes to /order": noTotal}
+	says := map[string]string{"a summary and a total beside the address": "15.00 EUR", "no total, and a form that goes to /order": NoTotal}
 	for name, p := range addressPages() {
 		t.Run(name, func(t *testing.T) {
 			label := p.Controls[0].Label
@@ -42,7 +42,7 @@ func TestAWordOrATotalAloneAsksAndRefusesNothing(t *testing.T) {
 			if code, _ := Matches(p, press); code != CodeMayOrder {
 				t.Errorf("a press that says another total: %q", code)
 			}
-			if got := Mask(p, 0).Controls[0].MayOrder; got != says[name] {
+			if got := Shown(p, 0).Controls[0].MayOrder; got != says[name] || Mask(p, 0).Controls[0].MayOrder != "" {
 				t.Errorf("the read says %q", got)
 			}
 			// Enter in the form's field presses its submit.
@@ -62,14 +62,14 @@ func TestAWordOrATotalAloneAsksAndRefusesNothing(t *testing.T) {
 	if got := MayOrder(p, Step{Click: "c2"}) + MayOrder(p, Step{Click: "l1"}); got != "" {
 		t.Errorf("a search and a link beside it say %q", got)
 	}
-	if code, _ := Matches(p, Step{Click: "c2", Label: "Rechercher", Submits: true, MayOrder: noTotal}); code != CodeLabelMismatch {
+	if code, _ := Matches(p, Step{Click: "c2", Label: "Rechercher", Submits: true, MayOrder: NoTotal}); code != CodeLabelMismatch {
 		t.Errorf("a press that can't order says that it may: %q", code)
 	}
 	// A one-tap buy that a word alone marks, in any of the languages.
 	for _, label := range []string{"Buy now", "Kaufen", "Comprar", "Acheter", "Acquista ora", "Koop nu", "Comprar agora", "Commander", "Bestellen", "Pagar"} {
 		one := Page{Controls: []Control{{Ref: "c1", Label: label}}, Links: []Link{{Ref: "l1", Label: label, URL: "https://shop.example/#"}}}
 		for _, ref := range []string{"c1", "l1"} {
-			if code, _ := Refuse(one, Step{Click: ref}); code != "" || MayOrder(one, Step{Click: ref}) != noTotal {
+			if code, _ := Refuse(one, Step{Click: ref}); code != "" || MayOrder(one, Step{Click: ref}) != NoTotal {
 				t.Errorf("one tap on %q (%s): refused %q, says %q", label, ref, code, MayOrder(one, Step{Click: ref}))
 			}
 		}
@@ -95,7 +95,7 @@ func TestAFactRefusesThePress(t *testing.T) {
 	}
 	// A saved card with neither a total nor a word: a submit asks, and a link goes.
 	account := Page{Text: "Visa •••• 4242", Controls: []Control{{Ref: "c1", Label: "Weiter", Submits: true}}, Links: []Link{{Ref: "l1", Label: "Help", URL: "https://shop.example/help"}}}
-	if code, _ := Refuse(account, Step{Click: "c1"}); code != "" || MayOrder(account, Step{Click: "c1"}) != noTotal || MayOrder(account, Step{Click: "l1"}) != "" {
+	if code, _ := Refuse(account, Step{Click: "c1"}); code != "" || MayOrder(account, Step{Click: "c1"}) != "no total on the page, and a saved way to pay on it" || MayOrder(account, Step{Click: "l1"}) != "" {
 		t.Errorf("beside a saved card: refused %q, says %q, the link says %q", code, MayOrder(account, Step{Click: "c1"}), MayOrder(account, Step{Click: "l1"}))
 	}
 }

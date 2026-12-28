@@ -47,6 +47,9 @@ type ownSend struct {
 	Submits bool `json:"submits,omitempty"`
 	// Before is the page that the step ran on: its address and title alone.
 	Before pageNote `json:"before"`
+	// Orders are the orders' numbers that page showed, so an older one isn't
+	// said as this send's.
+	Orders string `json:"orders,omitempty"`
 }
 
 // skOwnSend is a request's key: the grant, and the call that sends it, whole:
@@ -128,7 +131,8 @@ func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, ca
 		return false
 	}
 	last := said[len(said)-1]
-	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")}}
+	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")},
+		Orders: strings.Join(browser.OrderRefs(browser.Mask(page, 0).Text), " ")}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skOwnSend(g.ID, u, said, mark), Ver: 1, TTL: s.now().Add(ownSendKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, own, store.Cond{}); err != nil {
 		s.log().WarnContext(ctx, "what a page's script would send wasn't kept", slog.String("grant", g.ID), logerr.Err(err))
@@ -192,17 +196,21 @@ func (s *Server) sendOwnKept(ctx context.Context, g *Grant, p permit.Permit, ses
 	if !sent {
 		return "", nil, false
 	}
-	n := len(a.Steps)
+	n, order := len(a.Steps), &orderSeen{}
+	last := a.Steps[n-1]
 	if err != nil {
-		return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, a.own.Before.URL, n, n-1, err), true
+		order.unread(last)
+		return OpUnknown, order.says(s.ownSendUnread(ctx, g, p, a.Steps, a.own.Before.URL, n, n-1, err)), true
 	}
 	g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(a.own.Digest)+")")
 	_ = s.saveGrant(ctx, g)
 	s.noteWatch(ctx, g, p.Run, sess, page, watchStep(n, n, page))
 	if res := s.stoppedAt(ctx, g, sess, page, n, n); res != nil {
-		return OpDone, res, true
+		order.unread(last)
+		return OpDone, order.says(res), true
 	}
-	return OpDone, s.acted(ctx, g, p, sess, browser.Page{URL: a.own.Before.URL, Title: a.own.Before.Title}, page, n, nil), true
+	order.sent(last, a.own.Orders, page)
+	return OpDone, order.says(s.acted(ctx, g, p, sess, browser.Page{URL: a.own.Before.URL, Title: a.own.Before.Title}, page, n, nil)), true
 }
 
 // ownSendUnread answers a release whose end isn't known: the request may have
