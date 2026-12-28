@@ -246,18 +246,19 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 	}
 	if res.StatusCode >= 300 {
 		var e struct {
-			Error      string `json:"error"`
-			RetryAfter int    `json:"retry_after"`
-			Method     string `json:"method"`
-			Origin     string `json:"origin"`
-			Passed     bool   `json:"passed"`
-			Hold       string `json:"hold"`
-			Digest     string `json:"digest"`
-			Unshown    string `json:"unshown"`
-			Wall       string `json:"wall"`
-			Settling   int    `json:"settling"`
-			Plain      bool   `json:"plain"`
-			Status     int    `json:"status"`
+			Error      string    `json:"error"`
+			RetryAfter int       `json:"retry_after"`
+			Method     string    `json:"method"`
+			Origin     string    `json:"origin"`
+			Passed     bool      `json:"passed"`
+			Hold       string    `json:"hold"`
+			Digest     string    `json:"digest"`
+			Mark       *FormMark `json:"mark"`
+			Unshown    string    `json:"unshown"`
+			Wall       string    `json:"wall"`
+			Settling   int       `json:"settling"`
+			Plain      bool      `json:"plain"`
+			Status     int       `json:"status"`
 		}
 		_ = json.Unmarshal(raw, &e)
 		if e.Settling > 0 && res.StatusCode == http.StatusServiceUnavailable {
@@ -273,7 +274,7 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 			return &PacedError{RetryAfter: e.RetryAfter}
 		}
 		if e.Error == CodeHeldSend {
-			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed, Hold: e.Hold, Digest: e.Digest, Unshown: e.Unshown}
+			return &HeldSendError{Method: e.Method, Origin: e.Origin, Passed: e.Passed, Hold: e.Hold, Digest: e.Digest, Mark: e.Mark, Unshown: e.Unshown}
 		}
 		if e.Error == ErrResting.Error() {
 			return ErrResting

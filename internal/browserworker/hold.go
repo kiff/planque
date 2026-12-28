@@ -106,6 +106,14 @@ type holdState struct {
 	// can't have changed one.
 	snap   *pageSecrets
 	snapOf string // the frame it was read in
+	// own is the isolated world that keeps what stood in the main frame's
+	// markup at the step's start, and doc the document it was read of
+	// (ownsend.go); typed is what steps typed, and byHand says that somebody
+	// used the live view, whose typing nobody here reads.
+	own    int64
+	doc    string
+	typed  typedText
+	byHand bool
 }
 
 // prepareHold reads the main frame's fields for a hold's check before a
@@ -117,7 +125,8 @@ func (s *session) prepareHold(ctx context.Context) {
 	var ft struct {
 		FrameTree struct {
 			Frame struct {
-				ID string `json:"id"`
+				ID       string `json:"id"`
+				LoaderID string `json:"loaderId"`
 			} `json:"frame"`
 		} `json:"frameTree"`
 	}
@@ -129,8 +138,13 @@ func (s *session) prepareHold(ctx context.Context) {
 			snap = &sec
 		}
 	}
+	own := int64(0)
+	if snap != nil {
+		own = s.keepOwn(tctx, ft.FrameTree.Frame.ID)
+	}
 	s.holds.mu.Lock()
 	s.holds.snap, s.holds.snapOf = snap, ft.FrameTree.Frame.ID
+	s.holds.own, s.holds.doc = own, ft.FrameTree.Frame.LoaderID
 	s.holds.mu.Unlock()
 }
 
@@ -213,11 +227,14 @@ func readBody(headers map[string]string, body []byte) ([]heldPair, []string, boo
 			ct = v
 		}
 	}
-	mt, _, err := mime.ParseMediaType(ct)
+	mt, params, err := mime.ParseMediaType(ct)
 	if err != nil {
 		return nil, nil, false
 	}
 	switch {
+	case mt == browser.FormMultipart:
+		pairs, ok := multipartPairs(string(body), params["boundary"])
+		return pairs, nil, ok
 	case mt == "application/x-www-form-urlencoded":
 		pairs, ok := readQuery(string(body))
 		return pairs, nil, ok
@@ -511,12 +528,14 @@ func (s *session) hold(ctx context.Context, sid string, p requestPaused, h *brow
 	for _, n := range sec.Secret {
 		kept.secret[strings.ToLower(n)] = true
 	}
+	mark := s.markOf(ctx, sid, p, u, pairs, query)
 	s.holds.mu.Lock()
 	s.holds.h = kept
 	// Past the window, the request is failed: nothing waits paused for ever.
 	kept.timer = time.AfterFunc(holdWindow, func() { _ = s.failHold(kept.id, "lapsed") })
 	s.holds.mu.Unlock()
 	s.log().Info("a held send was kept for the person", slog.String("origin", kept.origin), slog.String("method", p.Request.Method))
+	s.fence.marked(h, mark)
 	hold, digest = kept.id, kept.digest
 	return true
 }

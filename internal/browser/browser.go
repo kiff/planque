@@ -572,6 +572,9 @@ type HeldSendError struct {
 	// set only of a session that holds sends.
 	Hold   string
 	Digest string
+	// Mark is what the kept send is, read from the request itself: whole
+	// only where each of its values is accounted for, else its site alone.
+	Mark *FormMark
 	// Unshown is why the step's held send wasn't kept for the person
 	// (UnshownUnreadable, UnshownPassword): it was failed.
 	Unshown string

@@ -831,6 +831,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		} `json:"exceptionDetails"`
 	}
 	s.prepareHold(ctx)
+	s.typedHere(step)
 	before := s.c.eventsSeen()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": "(" + strings.TrimSpace(stepJS) + ")(" + string(arg) + ")", "returnByValue": true, "awaitPromise": true}, &ev); err != nil {
@@ -1068,6 +1069,9 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 	// the fence armed.
 	if in.Kind != "scroll" {
 		s.fence.disarm()
+		s.holds.mu.Lock()
+		s.holds.byHand = true
+		s.holds.mu.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
