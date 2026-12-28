@@ -268,6 +268,20 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 		"a thousand where the page shows one":   {"", []browser.HeldField{qty("1000")}, false},
 		"beside a product's id":                 {"2", []browser.HeldField{qty("2"), other("id", "70417")}, true},
 		"beside the code of a choice":           {"2", []browser.HeldField{qty("2"), other("colour", "44712")}, true},
+		"1,000 where the page shows one":        {"", []browser.HeldField{qty("1,000")}, false},
+		"0x14 where the page shows one":         {"", []browser.HeldField{qty("0x14")}, false},
+		"20 pcs where the page shows one":       {"", []browser.HeldField{qty("20 pcs")}, false},
+		"wide digits where the page shows one":  {"", []browser.HeldField{qty("２０")}, false},
+		"Arabic digits where it shows one":      {"", []browser.HeldField{qty("٢٠")}, false},
+		"a word where the page shows one":       {"", []browser.HeldField{qty("twenty")}, false},
+		"nothing where the page shows one":      {"", []browser.HeldField{qty("")}, false},
+		"200 pcs where 20 pcs was typed":        {"20 pcs", []browser.HeldField{qty("200 pcs")}, false},
+		"a word where 20 pcs was typed":         {"20 pcs", []browser.HeldField{qty("many")}, false},
+		"20 pcs as it was typed":                {"20 pcs", []browser.HeldField{qty("20 pcs")}, true},
+		"20 pcs where a choice shows one":       {"2", []browser.HeldField{qty("2"), other("pack", "20 pcs")}, false},
+		"a word where a number may be typed":    {"2", []browser.HeldField{qty("2"), other("more", "ten")}, false},
+		"20 pcs where a field shows words":      {"2", []browser.HeldField{qty("2"), other("note", "20 pcs")}, false},
+		"words where a field shows words":       {"2", []browser.HeldField{qty("2"), other("note", "no hurry")}, true},
 		"another number than a choice shows":    {"2", []browser.HeldField{qty("2"), other("pack", "1000")}, false},
 	} {
 		names := map[string]int{}
@@ -282,7 +296,8 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 				e, g := newHandEnv(t)
 				e.b.Pages = map[string]browser.Page{item: {URL: item, Title: "A pen",
 					Fields: []browser.Field{{Ref: "f1", Label: "Quantity", Name: "qty", Value: "1"}, {Ref: "f2", Label: "In stock", Name: "stock", Value: "20"},
-						{Ref: "f3", Label: "Colour", Name: "colour", Kind: "select", Value: "blue"}, {Ref: "f4", Label: "Pack", Name: "pack", Kind: "select", Value: "1"}},
+						{Ref: "f3", Label: "Colour", Name: "colour", Kind: "select", Value: "blue"}, {Ref: "f4", Label: "Pack", Name: "pack", Kind: "select", Value: "1"},
+						{Ref: "f5", Label: "More", Name: "more", Kind: "number"}, {Ref: "f6", Label: "Note", Name: "note", Kind: "text", Value: "please wrap it"}},
 					Controls: []browser.Control{{Ref: "c1", Label: "Add to cart"}}},
 					cart: {URL: cart, Title: "Your cart"}}
 				mark := &browser.FormMark{Method: "post", Action: cart, Enctype: "application/x-www-form-urlencoded", Fields: names}

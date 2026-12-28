@@ -521,8 +521,9 @@ and its person sees the request and sends it with **Send it**, as before.
 So is one with a quantity that isn't, by its name, what a step typed into that
 field or what the page shows in it, or without one that a step typed: the mark
 says each name and no figure, so a yes to it would be to a figure that nobody
-read. A quantity is any whole number under 1,000, and a number of any length
-under the name of a field that shows one. With a whole mark the step answers
+read. A quantity is any whole number under 1,000. And where a field shows a
+number, nothing goes under its name but what it shows, however it's written
+("1,000", "20 pcs", another script's digits). With a whole mark the step answers
 `held_send` with `state: "waits"` and the `form`, both the form and the next step
 in the answer's text too, since an agent reads that alone. The same call with that `form` and `submits: true` is decided on by
 KIFF, and then lets that one request go, once, by its id and its digest: method,
