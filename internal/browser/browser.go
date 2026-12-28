@@ -741,6 +741,7 @@ const (
 	CodeHeldSend         = "held_send"           // a step's page tried to send (a request that isn't a GET or HEAD, or one with a body): it was held, never sent
 	CodeUnfenced         = "worker_unfenced"     // the browser worker isn't known to hold a step's sends (FenceContract), so no step runs on it
 	CodeNotVisible       = "not_visible"         // the step's element is hidden, or something else is on top of it where the act would land
+	CodeFormUnsaid       = "form_unsaid"         // the step's form also sends what the page has in fields that no step of the call wrote, so its person wasn't shown it
 	CodeConsentWall      = "consent_wall"        // the step's element sits in a consent banner, or one is on top of it where the act would land: the person answers it
 )
 
@@ -762,6 +763,8 @@ const ReasonSettling = "settling"
 type StepRefusedError struct {
 	Code string
 	Wall string
+	// Refs are the fields that a CodeFormUnsaid is about.
+	Refs []string
 }
 
 func (e *StepRefusedError) Error() string { return "the page refused the step: " + e.Code }

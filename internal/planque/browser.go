@@ -2133,6 +2133,13 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		stepAt := time.Now()
 		on = append(on, page.URL)
 		next, err := sess.Do(ctx, st)
+		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) && refused.Code == browser.CodeFormUnsaid {
+			// Its person approved the steps, and the form has more in it than
+			// they say: nothing was pressed, and the call can say the rest.
+			res := browserRefusal(refused.Code, fmt.Sprintf("step %d: %s", i+1, unsaidWhy(page, refused.Refs)), ran > 0)
+			res["structuredContent"].(map[string]any)["steps_run"] = ran
+			return ranOr(ran), res
+		}
 		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) {
 			// The hosted page's own check refused the step before anything was
 			// done (a consent wall, or an element hidden or covered): said as

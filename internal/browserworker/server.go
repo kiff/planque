@@ -464,6 +464,9 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		if refused.Code == browser.CodeConsentWall {
 			out["wall"] = refused.Wall
 		}
+		if refused.Code == browser.CodeFormUnsaid {
+			out["refs"] = refused.Refs
+		}
 		writeJSON(w, http.StatusConflict, out)
 		return
 	}

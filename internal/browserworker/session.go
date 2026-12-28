@@ -765,14 +765,29 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		// what's in it isn't read here either.
 		var form armedForm
 		var err error
+		said := mark
 		if !mark.HostOnly() {
-			form, err = s.armForm(ctx, step.Click, mark.Method)
+			form, err = s.armForm(ctx, step.Click, mark.Method, nil)
+		} else if step.Yes != nil {
+			// Its person approved it. Where the yes can stand for all that the
+			// form sends, it's held to that very request, as one that names its
+			// fields is; where it can't, to its site, and the fence keeps the send.
+			if own, err := s.armForm(ctx, step.Click, "post", wrote(step.Yes, s.fields.touched)); err == nil {
+				opens, unsaid := opensOwn(mark, own)
+				if len(unsaid) > 0 {
+					return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormUnsaid, Refs: unsaid}
+				}
+				if opens {
+					to, _, _ := strings.Cut(own.To, "?")
+					form, mark = own, browser.FormMark{Method: "post", Action: to}
+				}
+			}
 		}
 		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
 		if !mark.HostOnly() {
-			yes := yesOpens(step.Yes, mark, form, s.fields.touched)
+			yes := said.HostOnly() || yesOpens(step.Yes, mark, form, s.fields.touched)
 			s.form.expect(form, yes)
 			if yes {
 				s.fence.uncut()
@@ -784,7 +799,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 				ID string `json:"objectId"`
 			} `json:"result"`
 		}
-		if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": formGuardJS(mark)}, &armed); err != nil || armed.Result.ID == "" {
+		if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": formGuardJS(said)}, &armed); err != nil || armed.Result.ID == "" {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
 		guard = armed.Result.ID
