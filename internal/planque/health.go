@@ -298,8 +298,7 @@ func sentToSignIn(asked string, page browser.Page) bool {
 	if err1 != nil || err2 != nil {
 		return false
 	}
-	path := strings.TrimSuffix(from.Path, "/")
-	return path != "" && !strings.HasSuffix(strings.TrimSuffix(to.Path, "/"), path)
+	return !strings.HasSuffix(strings.TrimSuffix(to.Path, "/"), strings.TrimSuffix(from.Path, "/"))
 }
 
 // asksPassword says the page shows a password field.

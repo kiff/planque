@@ -181,8 +181,10 @@ func TestAPageSentToTheSignInSaysSignedOut(t *testing.T) {
 	}
 	// Reading never lets a firing go; the firing after a day does.
 	e.stopClock(sent.Add(healthHold))
-	if got := e.says(g, "GET"); got != "signed_out true" {
-		t.Fatalf("a read after the day: %s", got)
+	for range 2 {
+		if got := e.says(g, "GET"); got != "signed_out true" {
+			t.Fatalf("a read after the day: %s", got)
+		}
 	}
 	for _, method := range []string{"POST", "GET", "POST"} {
 		if got := e.says(g, method); got != "unknown true" {
@@ -251,6 +253,10 @@ func TestASignInEndsAsItsSiteSetIt(t *testing.T) {
 	e.s.keepBrowserState(context.Background(), g, []byte(fmt.Sprintf(`{"cookies":[{"name":"visit","value":"y","domain":"shop.example","expires":%d}]}`, at.Add(900*time.Hour).Unix())), nil)
 	if got := e.says(g, "GET"); got != "signed_out true" {
 		t.Fatalf("a visit after its end: %s", got)
+	}
+	e.signIn(g, at.Add(900*time.Hour))
+	if got := e.says(g, "GET"); got != "signed_in true" {
+		t.Fatalf("the person signed in again: %s", got)
 	}
 
 	e, g = healthEnv(t)
