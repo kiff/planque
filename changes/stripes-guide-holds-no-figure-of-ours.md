@@ -1,0 +1,1 @@
+- **Stripe's guide says what's so of Stripe, and no figure of ours.** It told an agent that an invoice is due in 30 days where nobody had said so, and that every Card counts refunds in euros. A Card counts in the currency that its person signed. ([deploy/guides/stripe.md](../deploy/guides/stripe.md))
