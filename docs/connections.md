@@ -505,11 +505,29 @@ in parts) is sent on the one yes its person gave the call: the request that
 this form makes, to its address, with the names and values that the browser
 read at the click, once. The call has to name the form itself, and each field
 of it that was filled is one that this call filled. Any other `post` is held
-by the send fence (`held_send`): a call nobody approved, a mark with no
-fields, a form with a file, a password or a card's field, one to another
-site, a value or a name the page changes after the read, and what a script
-sends by itself. No list of sites or paths lets one through. The hosted browser holds `form` on a click; a press with `form` is the
+by the send fence (`held_send`): a mark with no fields, a form with a file, a
+password or a card's field, one to another site, and a value or a name the page
+changes after the read. No list of sites or paths lets one through. The hosted browser holds `form` on a click; a press with `form` is the
 owner's Chrome's.
+
+**What a page's script sends, in the hosted browser** (`internal/planque/own_send.go`).
+Many shops fill the cart that way, with no form. The send fence keeps that
+request paused, and the browser says what it is as a `post` mark: its address,
+and each name with its count. The mark is whole only where every value is
+accounted for: a whole number of at most three digits, or a value that stood in
+the page's own markup before the step. In any other case (a text that a step
+typed, a value of the script's own, a body in JSON) it says the site alone,
+and its person sees the request and sends it with **Send it**, as before.
+With a whole mark the step answers `held_send` with `state: "waits"` and the
+`form`. The same call with that `form` and `submits: true` is decided on by
+KIFF, and then lets that one request go, once, by its id and its digest: method,
+whole address and body. A second request of the click is failed. After ten
+minutes the page is read anew and the click made again: the same request by its
+digest goes, and for any other the answer is "Nothing was sent: the page
+changed since you said yes.", with no second question. A script that sends no
+more than the form its call named goes in that call; after a yes, only with the
+quantities that its person was shown. A browser or a server from before this
+says no such mark, and holds as it did.
 
 An account's hosted browser runs a set number of sessions at a time (one, two
 or three; with credit holds and a pool that grows, as many as its credits
