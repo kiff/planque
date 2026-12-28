@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 
 	"github.com/kiff/planque/internal/browser"
 )
@@ -32,7 +33,24 @@ import (
 //     exactly (formhold.go blocks), or it's failed before it leaves.
 
 //go:embed formread.js
-var formReadJS string
+var formReadSrc string
+
+// formReadJS is formread.js with page.js's own rule on a field's kind in it.
+var formReadJS = withKinds(formReadSrc, pageJS)
+
+// withKinds is src with page's rule on what a field is (a password, a card, a
+// code, somebody's own detail) in place of its line for it, so a read and a
+// held form never go by two. A script without its mark is a build mistake: it
+// panics at start.
+func withKinds(src, page string) string {
+	const at = "  /* page.js: a field's kind */\n"
+	_, kinds, begins := strings.Cut(page, "  // A field's kind by its names and words")
+	kinds, _, ends := strings.Cut(kinds, "  // What a submit sends (row 5")
+	if strings.Count(src, at) != 1 || !begins || !ends {
+		panic("browserworker: a field's kind isn't where formread.js takes it from")
+	}
+	return strings.Replace(src, at, "  // A field's kind by its names and words"+kinds, 1)
+}
 
 // formFields is the current document's read forms, as the act's steps left
 // them.
@@ -53,6 +71,14 @@ type armedForm struct {
 	To    string      `json:"to"`
 	Refs  []string    `json:"refs"`
 	From  string      `json:"from"`
+	Posts bool        `json:"posts"` // the form's own method, read in the page
+	// What its person wasn't shown of it (formread.js): Secret, the form has a
+	// password, a card, a code or a file in it; Unsaid, the refs of what the
+	// page shows filled in and the call wrote in no step; Unshown, something of
+	// theirs that the page doesn't show.
+	Secret  bool     `json:"secret"`
+	Unsaid  []string `json:"unsaid"`
+	Unshown bool     `json:"unshown"`
 }
 
 // readForms is formread.js "snap" on the current document.
@@ -141,8 +167,8 @@ func (s *session) stepTouched(ctx context.Context, step browser.Step) {
 }
 
 // armForm is what control's form would send now by method, or why the hold
-// can't hold it.
-func (s *session) armForm(ctx context.Context, control, method string) (armedForm, error) {
+// can't hold it. wrote are the fields that this call's own steps filled.
+func (s *session) armForm(ctx context.Context, control, method string, wrote []string) (armedForm, error) {
 	id, err := s.treeContext(ctx)
 	if err != nil {
 		return armedForm{}, err
@@ -150,7 +176,7 @@ func (s *session) armForm(ctx context.Context, control, method string) (armedFor
 	if s.fields.forms == nil || s.tree.loader != s.fields.loader {
 		return armedForm{}, errors.New("the read kept no forms on this page")
 	}
-	arg, _ := json.Marshal(map[string]any{"control": control, "method": method, "forms": s.fields.forms})
+	arg, _ := json.Marshal(map[string]any{"control": control, "method": method, "forms": s.fields.forms, "wrote": wrote})
 	raw, err := s.treeEval(ctx, id, "("+formReadJS+")('arm', "+string(arg)+")")
 	if err != nil {
 		return armedForm{}, err

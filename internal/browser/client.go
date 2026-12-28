@@ -255,6 +255,7 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 			Mark       *FormMark `json:"mark"`
 			Unshown    string    `json:"unshown"`
 			Wall       string    `json:"wall"`
+			Refs       []string  `json:"refs"`
 			Settling   int       `json:"settling"`
 			Plain      bool      `json:"plain"`
 			Status     int       `json:"status"`
@@ -265,6 +266,9 @@ func (c *Client) doAt(ctx context.Context, base, method, path string, in, out an
 		}
 		if e.Plain && res.StatusCode == http.StatusConflict && e.Error != "" {
 			return &PlainReadError{Code: e.Error, Status: e.Status}
+		}
+		if e.Error == CodeFormUnsaid && res.StatusCode == http.StatusConflict {
+			return &StepRefusedError{Code: e.Error, Refs: e.Refs}
 		}
 		if refused := StepRefusal(e.Error, e.Wall); refused != nil && res.StatusCode == http.StatusConflict {
 			return refused

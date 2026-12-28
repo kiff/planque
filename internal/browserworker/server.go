@@ -194,7 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /contract", s.keyed(func(w http.ResponseWriter, _ *http.Request) {
 		// The worker speaks every contract up to a session's rest.
-		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.NoSignInContract, "commit": browser.WorkerCommit})
+		writeJSON(w, http.StatusOK, map[string]any{"contract": browser.OrderFactsContract, "commit": browser.WorkerCommit})
 	}))
 	mux.HandleFunc("POST /sessions", s.keyed(s.start))
 	mux.HandleFunc("POST /sessions/{id}/open", s.keyed(s.open))
@@ -463,6 +463,9 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"error": refused.Code}
 		if refused.Code == browser.CodeConsentWall {
 			out["wall"] = refused.Wall
+		}
+		if refused.Code == browser.CodeFormUnsaid {
+			out["refs"] = refused.Refs
 		}
 		writeJSON(w, http.StatusConflict, out)
 		return

@@ -94,6 +94,47 @@ func TestAScriptsRequestGoesOnceByTheCallThatNamesIt(t *testing.T) {
 	}
 }
 
+// Invariant: a script's order that waits goes on its person's yes to that very call alone, and is said as an order that may have been placed
+func TestAScriptsOrderThatWaitsAsksItsPersonAndIsSaid(t *testing.T) {
+	for name, after := range map[string]struct{ text, order string }{
+		"the page after it has a new number":  {"Thank you. Order number: 7781. Your last order: 5512", "7781"},
+		"the page after it has the older one": {"Your last order: 5512", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, g := ownCart(t)
+			item, cart := e.b.PageOf(fakes.ShopItem), e.b.PageOf(fakes.ShopCart)
+			item.Text, cart.Text = "Your last order: 5512", after.text
+			for i := range item.Controls {
+				if c := &item.Controls[i]; c.Ref == "add" {
+					c.PlacesOrder, c.OrderWords = true, true
+				}
+			}
+			e.b.Pages = map[string]browser.Page{fakes.ShopItem: item, fakes.ShopCart: cart}
+			start := time.Now()
+			_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
+			args := e.addToCart()
+			args["read"] = sc["read"]
+			args["steps"].([]map[string]any)[0]["may_place_an_order"] = browser.NoTotal
+			out, sc := e.callOn(g, "run_a", "exc_click", start, browseAct, args)
+			if code(sc) != browser.CodeHeldSend || sc["state"] != "waits" || sc["may_have_ordered"] != nil {
+				t.Fatalf("the script's request wasn't told: %s %v", out, sc)
+			}
+			args["steps"].([]map[string]any)[0]["form"] = givenBack(t, out)["form"]
+			if out, sc := e.callOn(g, "run_a", "", start, browseAct, args); code(sc) != browser.CodeMayOrder || len(e.b.Arrived) != 0 {
+				t.Fatalf("with nobody's yes: %s %v, arrived %q", out, sc, e.b.Arrived)
+			}
+			out, sc = e.yes(g, start.Add(time.Minute), args)
+			if code(sc) != "" || len(e.b.Arrived) != 1 {
+				t.Fatalf("on its yes: %s %v, arrived %q", out, sc, e.b.Arrived)
+			}
+			said, _ := sc["may_have_ordered"].(map[string]any)
+			if number, _ := said["order"].(string); number != after.order || !strings.Contains(out, "order number") {
+				t.Errorf("it says %v: %s", said, out)
+			}
+		})
+	}
+}
+
 // A yes after the session's end reads the page anew: the very same request
 // goes, and another one doesn't, with no second question.
 func TestALateYesSendsTheSameRequestOrNothing(t *testing.T) {

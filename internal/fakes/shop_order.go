@@ -89,10 +89,12 @@ func addressPart(typed string, most int) (string, bool) {
 }
 
 // orderOf is the visit in r's address, or nil: never typed, too old, or pushed out by newer ones.
-func (s *Shop) orderOf(r *http.Request) *order {
+func (s *Shop) orderOf(r *http.Request) *order { return s.visited(r.PathValue("visit")) }
+
+func (s *Shop) visited(id string) *order {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o := s.orders[r.PathValue("visit")]
+	o := s.orders[id]
 	if o == nil || s.now().Sub(o.at) > orderKeep {
 		return nil
 	}
@@ -166,6 +168,11 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 		fmt.Fprint(w, page("Your order", `<p>This order isn't open any more, and nothing was paid here.</p><a href=/order>Start again</a>`))
 	}
 	mux.HandleFunc("GET /order", func(w http.ResponseWriter, r *http.Request) {
+		// The review's own way back names its visit, by an id as long as a real shop's, so what was typed there is shown again.
+		if o := s.visited(r.URL.Query().Get("visit")); o != nil {
+			form(w, "", strconv.Itoa(o.pens), *o)
+			return
+		}
 		// The cart says how many are in it.
 		pens, ok := pensIn(r.URL.Query())
 		if !ok {
@@ -224,7 +231,7 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 `+cardFields+`
 <label>Name on card <input name=ccname autocomplete=cc-name></label>
 <button>Place order</button></form>
-<a href=/order>Change the quantity or the address</a>`))
+<a href="/order?visit=`+r.PathValue("visit")+`">Change the quantity or the address</a>`))
 	})
 	mux.HandleFunc("POST /order/{visit}/place", func(w http.ResponseWriter, r *http.Request) {
 		o, visit := s.orderOf(r), r.PathValue("visit")

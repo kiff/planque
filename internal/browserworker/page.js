@@ -540,17 +540,19 @@
   };
   const orderPath = /checkout|order|pay|purchase|buy|kauf|bestell|commande|achat|pedido|compra|acquist|koop|betal/i;
   const orderAttrs = /place.?order|submit.?order|checkout.?submit|buy.?now|one.?click|pay.?now|purchase|place-order|btn-buy|btn-pay|order-button|buy-button/;
-  const placesOrder = el => {
-    if (cardForm(el)) return true;
+  // What says that a press places an order: a fact (a card field in its form, the page's own data, a payment provider's
+  // button), or a word alone, in the address its form goes to or in its own attributes. A word is told apart
+  // (order_words): an address page posts to /order too, so one asks and never refuses (browser.go, MayOrder).
+  const orderFact = el => cardForm(el) ||
+    !!el.closest('[itemtype*="BuyAction"], [itemtype*="PayAction"], [itemtype*="OrderAction"]') ||
+    !!el.closest('[data-stripe], [id*="paypal"], [class*="paypal"], [id*="stripe"], [class*="stripe-button"], [class*="apple-pay"], [class*="google-pay"]');
+  const orderWords = el => {
     const f = formOf(el);
     const action = el.getAttribute('formaction') || (f && f.getAttribute('action')) || '';
     if (action && orderPath.test(action.split('?')[0])) return true;
-    if (el.closest('[itemtype*="BuyAction"], [itemtype*="PayAction"], [itemtype*="OrderAction"]')) return true;
     const attrs = ((el.id || '') + ' ' + (el.className && el.className.baseVal !== undefined ? '' : el.className || '') + ' ' +
       (el.getAttribute('name') || '') + ' ' + (el.getAttribute('data-testid') || '') + ' ' + (el.getAttribute('data-action') || '')).toLowerCase();
-    if (orderAttrs.test(attrs)) return true;
-    if (el.closest('[data-stripe], [id*="paypal"], [class*="paypal"], [id*="stripe"], [class*="stripe-button"], [class*="apple-pay"], [class*="google-pay"]')) return true;
-    return false;
+    return orderAttrs.test(attrs);
   };
   const controls = [...document.querySelectorAll('button, input[type=submit], input[type=button], input[type=image], [role=button], summary')]
     .filter(el => !el.disabled && visible(el))
@@ -558,7 +560,8 @@
       const c = {ref: ref(el, 'c'), label: name(el)};
       const t = (el.type || '').toLowerCase();
       if (formOf(el) && ((el.tagName === 'BUTTON' && t !== 'button') || t === 'submit' || t === 'image')) c.submits = true;
-      if (placesOrder(el)) c.places_order = true;
+      if (orderFact(el)) c.places_order = true;
+      else if (orderWords(el)) c.places_order = c.order_words = true;
       const sender = formSubmits(el) && el.form;
       c.press = pressed(sender ? el : null, sender || null);
       if (sender) {

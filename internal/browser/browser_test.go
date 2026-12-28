@@ -70,31 +70,6 @@ func TestRefuseKeepsMoneyAndSecretsOutOfSteps(t *testing.T) {
 	if code, why := Refuse(notes, Step{Fill: "f1", Value: "Leave it\nat the door", Keys: true}); code != "" {
 		t.Errorf("a line break in a checkout's textarea: %s %s", code, why)
 	}
-	// A control whose words pay is refused even off a payment page.
-	buy := Page{Controls: []Control{{Ref: "c1", Label: "Buy now"}}}
-	if code, _ := Refuse(buy, Step{Click: "c1"}); code != CodePaymentStep {
-		t.Errorf("buy now: %s", code)
-	}
-	// On a checkout, every control is refused, whatever it says and in
-	// whatever language, labelled or not, and so is every link.
-	fr := Page{Checkout: &Checkout{Total: "2.50", Currency: "EUR"},
-		Controls: []Control{{Ref: "cmd", Label: "Commander", Submits: true}, {Ref: "icon", Label: ""}, {Ref: "zb", Label: "Jetzt kaufen"}, {Ref: "cp", Label: "Code promo", Submits: true}},
-		Links:    []Link{{Ref: "cgv", Label: "CGV", URL: "https://shop.example/cgv"}}}
-	for _, ref := range []string{"cmd", "icon", "zb", "cp"} {
-		if code, _ := Refuse(fr, Step{Click: ref}); code != CodePaymentStep {
-			t.Errorf("checkout control %s: %s", ref, code)
-		}
-	}
-	if code, why := Refuse(fr, Step{Click: "cgv"}); code != CodePaymentStep {
-		t.Errorf("a checkout's link: %s %s", code, why)
-	}
-	// A one-click buy on a product page, in any of the languages.
-	for _, label := range []string{"Kaufen", "Comprar", "Acheter", "Acquista ora", "Koop nu", "Comprar agora", "Commander", "Bestellen", "Pagar"} {
-		one := Page{Controls: []Control{{Ref: "c1", Label: label}}}
-		if code, _ := Refuse(one, Step{Click: "c1"}); code != CodePaymentStep {
-			t.Errorf("one-click %q: %s", label, code)
-		}
-	}
 	// The worker's fact, with no words at all.
 	fact := Page{Controls: []Control{{Ref: "c1", Label: "", PlacesOrder: true}}}
 	if code, _ := Refuse(fact, Step{Click: "c1"}); code != CodePaymentStep {
@@ -400,8 +375,8 @@ func TestALinkThatPaysOrIsOnACheckoutIsRefused(t *testing.T) {
 		{"a checkout's link to another page", checkout, "l1", CodePaymentStep},
 		{"a neutral link to another path, on a checkout", checkout, "l5", CodePaymentStep},
 		{"the same link off a checkout or payment page", product, "l5", ""},
-		{"a link whose words pay, on a product page", product, "l1", CodePaymentStep},
-		{"a link whose words pay in another language", product, "l3", CodePaymentStep},
+		{"a link whose words pay, on a product page: asked, not refused", product, "l1", ""},
+		{"the same in another language", product, "l3", ""},
 		{"a link within a page that doesn't pay", product, "l2", ""},
 		{"a plain link", product, "l4", ""},
 	} {
@@ -473,7 +448,7 @@ func TestTheChromesOtherStepsAreCheckedAndRefusedAsAClickOrAFillIs(t *testing.T)
 		{"a key on a password", plain, Step{Press: "f2", Key: "Escape"}, CodeSecretField},
 		{"a key on a card field", paying, Step{Press: "f3", Key: "ArrowUp"}, CodePaymentStep},
 		{"Enter on a control that pays", paying, Step{Press: "c2", Key: "Enter"}, CodePaymentStep},
-		{"Enter on a link whose words pay", plain, Step{Press: "l2", Key: "Enter"}, CodePaymentStep},
+		{"Enter on a link whose words pay: asked, not refused", plain, Step{Press: "l2", Key: "Enter"}, ""},
 		{"Enter on a plain link", plain, Step{Press: "l1", Key: "Enter"}, ""},
 		{"Escape on a control that pays", paying, Step{Press: "c2", Key: "Escape"}, ""},
 		{"Enter on a field of a checkout", p, Step{Press: "f1", Key: "Enter"}, CodePaymentStep},

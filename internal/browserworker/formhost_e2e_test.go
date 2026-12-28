@@ -36,11 +36,12 @@ func TestAFormThatSaysItsHostGoesNowhereElse(t *testing.T) {
 		held       string // the site a held send was for
 		asked      string // what the page asked for before the step was refused
 		stays      bool   // nothing is asked for, and the step answers with the page as it stands
+		unsaid     bool   // nothing is pressed: the call is to say what the form holds
 	}{
 		{name: "a get, to the page's own site", html: `<form action="/ship">` + street + `<button>Continue</button></form>`,
 			reads: shop, names: shop, got: "GET shop.example/ship?street=1+Example+Street"},
-		{name: "a post, though its person said yes", html: `<form method="post" action="/ship">` + street + `<button>Continue</button></form>`,
-			reads: shop, names: shop, held: shop},
+		{name: "a post its person said yes to, with an address that no step wrote", html: `<form method="post" action="/ship">` + street + `<button>Continue</button></form>`,
+			reads: shop, names: shop, unsaid: true},
 		{name: "the button's own action, named", html: `<form action="/ship">` + street + `<button formaction="https://other.example/ship">Continue</button></form>`,
 			reads: other, names: other, got: "GET other.example/ship?street=1+Example+Street"},
 		{name: "the button's own action, and the form's named", html: `<form action="/ship">` + street + `<button formaction="https://other.example/ship">Continue</button></form>`,
@@ -56,7 +57,7 @@ func TestAFormThatSaysItsHostGoesNowhereElse(t *testing.T) {
 			reads: shop, names: shop},
 		{name: "moved to another site's post",
 			html:  `<form method="post" action="/order" onsubmit="this.action='https://other.example/order'">` + street + `<button>Continue</button></form>`,
-			reads: shop, names: shop},
+			reads: shop, names: shop, unsaid: true},
 		{name: "its action taken away by a script",
 			html:  `<form action="/ship" onsubmit="this.action='javascript:void 0'">` + street + `<button>Continue</button></form>`,
 			reads: shop, names: shop, stays: true},
@@ -112,6 +113,10 @@ func TestAFormThatSaysItsHostGoesNowhereElse(t *testing.T) {
 			case c.held != "":
 				if !errors.As(err, &held) || held.Origin != c.held {
 					t.Fatalf("the step answered %v, want a send held for %s", err, c.held)
+				}
+			case c.unsaid:
+				if err == nil || !strings.Contains(err.Error(), browser.CodeFormUnsaid) {
+					t.Fatalf("the step answered %v", err)
 				}
 			case c.stays:
 				if err != nil || !strings.HasPrefix(p.URL, "https://shop.example/p") {

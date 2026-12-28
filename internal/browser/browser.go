@@ -255,6 +255,17 @@ type Control struct {
 	// provider's button), that the control places an order or pays. A
 	// fact in no language; the words are the fallback.
 	PlacesOrder bool `json:"places_order,omitempty"`
+	// OrderWords: PlacesOrder rests on a word alone, in the address its form
+	// goes to or in its own attributes. A worker that doesn't tell them apart
+	// leaves it out, and the control counts as one that pays.
+	OrderWords bool `json:"order_words,omitempty"`
+	// MayOrder is what a step that presses it has to say (MayOrder), in the
+	// read that a taf gets of the hosted browser (Shown). The worker never
+	// sends it.
+	MayOrder string `json:"may_place_an_order,omitempty"`
+	// SavedWay goes with MayOrder where what asks is a saved way to pay on the
+	// page (SavedWay).
+	SavedWay bool `json:"saved_way_to_pay,omitempty"`
 	// Form is what a click on this control sends (FormMark), when it's a
 	// form's submit and its form takes a mark.
 	Form *FormMark `json:"form,omitempty"`
@@ -272,6 +283,8 @@ type Link struct {
 	Ref   string `json:"ref"`
 	Label string `json:"label"`
 	URL   string `json:"url"`
+	// MayOrder is as a control's.
+	MayOrder string `json:"may_place_an_order,omitempty"`
 }
 
 // Checkout is a checkout page as read: the lines, the total and the
@@ -412,6 +425,14 @@ type Step struct {
 	// a step that submits a form says it: a click on a control that submits,
 	// or Enter. Left out, the step runs as before.
 	Form json.RawMessage `json:"form,omitempty"`
+	// MayOrder says that the press may place an order, with the total the page
+	// shows: MayOrder's own words for it, exactly, or Matches refuses the step.
+	// Such a step runs only on its person's yes to this very call, as the call's
+	// last (planque's browseAct).
+	MayOrder string `json:"may_place_an_order,omitempty"`
+	// SavedWay says that a saved way to pay is on the page, as the read has it
+	// beside MayOrder.
+	SavedWay bool `json:"saved_way_to_pay,omitempty"`
 	// Yes is planque's own word that the call's person approved what Form
 	// sends (FormYes): never read from a call, nor written into one.
 	Yes *FormYes `json:"-"`
@@ -489,6 +510,10 @@ func (s Step) Check() error {
 		return errors.New("key goes with press")
 	case s.Press != "" && !slices.Contains(PressKeys, s.Key):
 		return errors.New("press names its key: Enter, Escape, ArrowDown or ArrowUp")
+	case s.MayOrder != "" && s.Click == "" && s.Key != "Enter" && !s.Keys:
+		return errors.New("may_place_an_order goes with a click, or Enter")
+	case s.SavedWay && s.MayOrder == "":
+		return errors.New("saved_way_to_pay goes with may_place_an_order")
 	case s.Select != "" && s.Option == "":
 		return errors.New("select names the option to pick")
 	case len(s.Value) > 4096:
@@ -506,7 +531,7 @@ func (s Step) Check() error {
 // nothing else in the step: no value, label, keys, submits, link or form.
 func (s Step) checkSaved() error {
 	switch {
-	case s.Value != "" || s.Option != "" || s.Key != "" || s.Keys || s.Label != "" || s.Submits || s.To != "" || len(s.Form) > 0:
+	case s.Value != "" || s.Option != "" || s.Key != "" || s.Keys || s.Label != "" || s.Submits || s.To != "" || s.MayOrder != "" || s.SavedWay || len(s.Form) > 0:
 		return errors.New("a saved step is only saved: [{ref, part}], with no value, label or other key: the value stays on the owner's phone")
 	case len(s.Saved) < 1 || len(s.Saved) > 2:
 		return errors.New("saved names one or two fields")
@@ -741,6 +766,8 @@ const (
 	CodeHeldSend         = "held_send"           // a step's page tried to send (a request that isn't a GET or HEAD, or one with a body): it was held, never sent
 	CodeUnfenced         = "worker_unfenced"     // the browser worker isn't known to hold a step's sends (FenceContract), so no step runs on it
 	CodeNotVisible       = "not_visible"         // the step's element is hidden, or something else is on top of it where the act would land
+	CodeMayOrder         = "may_place_an_order"  // the press may place an order, and its step doesn't say so as the page shows it, or nobody approved this very press
+	CodeFormUnsaid       = "form_unsaid"         // the step's form also sends what the page has in fields that no step of the call wrote, so its person wasn't shown it
 	CodeConsentWall      = "consent_wall"        // the step's element sits in a consent banner, or one is on top of it where the act would land: the person answers it
 )
 
@@ -762,6 +789,8 @@ const ReasonSettling = "settling"
 type StepRefusedError struct {
 	Code string
 	Wall string
+	// Refs are the fields that a CodeFormUnsaid is about.
+	Refs []string
 }
 
 func (e *StepRefusedError) Error() string { return "the page refused the step: " + e.Code }
@@ -852,6 +881,7 @@ func Mask(p Page, maxText int) Page {
 		for i, l := range p.Links {
 			l.URL = maskAddress(l.URL)
 			l.Label = MaskShown(l.Label, "")
+			l.MayOrder = ""
 			out.Links[i] = l
 		}
 	}
@@ -860,6 +890,7 @@ func Mask(p Page, maxText int) Page {
 		for i, c := range p.Controls {
 			c.Label = MaskShown(c.Label, "")
 			c.Form, c.Sends = maskForm(c.Form), ""
+			c.MayOrder, c.SavedWay = "", false
 			out.Controls[i] = c
 		}
 	}
@@ -1152,6 +1183,91 @@ var payWords = regexp.MustCompile(`(?i)\b(` +
 // the page, or its words say so.
 func Pays(c Control) bool { return c.PlacesOrder || payWords.MatchString(c.Label) }
 
+// paysByFact says a control pays by what it is (a card field in its form, the
+// page's own data, a payment provider's button), and by no word.
+func paysByFact(c Control) bool { return c.PlacesOrder && !c.OrderWords }
+
+// paysHere says p takes a payment by a fact, so nothing on it is pressed but
+// by browse_pay.
+func paysHere(p Page) bool {
+	return p.PaymentFrame || slices.ContainsFunc(p.Fields, func(f Field) bool { return f.Kind == "card" }) ||
+		slices.ContainsFunc(p.Controls, paysByFact)
+}
+
+// NoTotal is MayOrder's word for a page that shows no total planque can read.
+const NoTotal = "no total on the page"
+
+// Shown is p as a taf in the hosted browser reads it: masked, and each control
+// and link with what a step that presses it has to say (MayOrder).
+func Shown(p Page, maxText int) Page {
+	out := Mask(p, maxText)
+	for i, l := range p.Links {
+		out.Links[i].MayOrder = MayOrder(p, Step{Click: l.Ref})
+	}
+	for i, c := range p.Controls {
+		press := Step{Click: c.Ref}
+		out.Controls[i].MayOrder, out.Controls[i].SavedWay = MayOrder(p, press), SavedWay(p, press)
+	}
+	return out
+}
+
+// MayOrder is what step has to say in may_place_an_order: the total p shows,
+// or that it shows none, where the press may place an order and nothing tells
+// for certain. That's so where the page shows an order's total, where a word on
+// the control or in its form's address says so, and for a submit beside a saved
+// way to pay. "" for any other step. An address page with its summary and a
+// one-page order by invoice look alike, so neither is refused and neither goes
+// without its person.
+func MayOrder(p Page, step Step) string {
+	switch {
+	case !orderMarked(p, step) && !SavedWay(p, step):
+		return ""
+	case p.Checkout == nil || p.Checkout.Total == "":
+		return NoTotal
+	}
+	return strings.TrimSpace(p.Checkout.Total + " " + p.Checkout.Currency)
+}
+
+// SavedWay says step submits on a page that shows a saved way to pay, and
+// neither a total nor a word says that it orders: its person is asked, and
+// told of it.
+func SavedWay(p Page, step Step) bool {
+	return SavedMethodShown(p) && presses(p, step) && Submitting(p, step) && !orderMarked(p, step)
+}
+
+// MayPay says step is refused by the rule of a browser that can't tell a word
+// from a fact (OrderFactsContract), and of the owner's own Chrome: a press on a
+// page with a total or anything that a word marks, or on such a thing itself.
+func MayPay(p Page, step Step) bool {
+	return presses(p, step) && (Payment(p) || orderMarked(p, step))
+}
+
+// orderMarked says step presses something on a page that shows an order's total,
+// or something that a word marks as placing one.
+func orderMarked(p Page, step Step) bool {
+	return presses(p, step) && (p.Checkout != nil || orderWord(p, step.Ref()))
+}
+
+// presses says step clicks a ref the page has, or enters on it.
+func presses(p Page, step Step) bool {
+	return (step.Click != "" || enters(p, step)) && hasRef(p, step.Ref())
+}
+
+// payStep says step on p is a pay: the page takes one by a fact, or the press
+// may place an order beside a saved way to pay, which needs no card field.
+func payStep(p Page, step Step) bool {
+	return paysHere(p) || SavedMethodShown(p) && (p.Checkout != nil || orderWord(p, step.Ref()))
+}
+
+// orderWord says a word marks what ref names as placing an order: a control, a
+// link, or a field on a page with such a control, since Enter there presses its
+// form's own submit, whichever that is.
+func orderWord(p Page, ref string) bool {
+	return slices.ContainsFunc(p.Fields, func(f Field) bool { return f.Ref == ref }) && slices.ContainsFunc(p.Controls, Pays) ||
+		slices.ContainsFunc(p.Controls, func(c Control) bool { return c.Ref == ref && Pays(c) }) ||
+		slices.ContainsFunc(p.Links, func(l Link) bool { return l.Ref == ref && Pays(Control{Label: l.Label}) })
+}
+
 // Pictured says a picture of p may be taken (the threat model's T3.2): not
 // on a page that pays, and not while a card, password or code field holds
 // anything.
@@ -1188,11 +1304,12 @@ func Payment(p Page) bool {
 
 // Refuse says why step may not run on p: its code and words, or "" when
 // it may. A fill or select of a secret field, a click that pays, any
-// click on a control of a checkout or payment page (labelled or not,
-// submitting or not: a button's effect can't be read from outside), Enter
-// there (pressed, or a line break typed key by key into a one-line field), and a
-// ref the page doesn't have are refused. A link is followed unless its words
-// say pay, or it stays on a checkout or payment page.
+// click on a control of a payment page (labelled or not, submitting or not: a
+// button's effect can't be read from outside), Enter there (pressed, or a line
+// break typed key by key into a one-line field), and a ref the page doesn't
+// have are refused, and no link is followed there. A page pays by a fact
+// (payStep), and a word or a total alone refuses nothing: such a press has to
+// say what it may do (MayOrder), and its person is asked.
 func Refuse(p Page, step Step) (code, why string) {
 	ref := step.Ref()
 	switch {
@@ -1216,8 +1333,8 @@ func Refuse(p Page, step Step) (code, why string) {
 					return CodePaymentStep, "a key on " + quote(f.Label) + " would enter card details; the taf never types those, and a card made for the order is entered by the pay"
 				case Secret(f):
 					return CodeSecretField, "a key on " + quote(f.Label) + " would enter a password or a code; the taf never types those"
-				case step.Key == "Enter" && (p.Checkout != nil || Payment(p)):
-					return CodePaymentStep, "Enter on a checkout or payment page may place the order; only browse_pay may"
+				case step.Key == "Enter" && payStep(p, step):
+					return CodePaymentStep, "Enter on a payment page may place the order; only browse_pay may"
 				}
 				return "", ""
 			}
@@ -1236,10 +1353,10 @@ func Refuse(p Page, step Step) (code, why string) {
 				continue
 			}
 			switch {
-			case Pays(c):
+			case paysByFact(c), orderWord(p, ref) && payStep(p, step):
 				return CodePaymentStep, "clicking " + quote(c.Label) + " would pay or place an order; only browse_pay may"
-			case p.Checkout != nil || Payment(p):
-				return CodePaymentStep, "on a checkout or payment page the taf clicks no control (" + quote(c.Label) + "); only browse_pay may"
+			case payStep(p, step):
+				return CodePaymentStep, "on a payment page the taf clicks no control (" + quote(c.Label) + "); only browse_pay may"
 			}
 			return "", ""
 		}
@@ -1252,11 +1369,8 @@ func Refuse(p Page, step Step) (code, why string) {
 			// that says pay is refused. On a checkout or payment page no link
 			// is followed at all: neither its address nor its words can prove
 			// that following it places no order (a GET to /place-order).
-			switch {
-			case Pays(Control{Label: l.Label}):
-				return CodePaymentStep, "the link " + quote(l.Label) + " would pay or place an order; only browse_pay may"
-			case p.Checkout != nil || Payment(p):
-				return CodePaymentStep, "on a checkout or payment page the taf follows no link (" + quote(l.Label) + "): it may place the order; only browse_pay may"
+			if payStep(p, step) {
+				return CodePaymentStep, "on a payment page the taf follows no link (" + quote(l.Label) + "): it may place the order; only browse_pay may"
 			}
 			return "", ""
 		}
@@ -1271,10 +1385,10 @@ func Refuse(p Page, step Step) (code, why string) {
 			return CodePaymentStep, "typing into " + quote(f.Label) + " would enter card details; the taf never types those, and a card made for the order is entered by the pay"
 		case Secret(f):
 			return CodeSecretField, "typing into " + quote(f.Label) + " would enter a password or a code; the taf never types those"
-		case step.Keys && f.Kind != "textarea" && strings.ContainsAny(step.Value, "\r\n") && (p.Checkout != nil || Payment(p)):
+		case step.Keys && f.Kind != "textarea" && strings.ContainsAny(step.Value, "\r\n") && payStep(p, step):
 			// A line break typed key by key into a one-line field is an Enter
 			// there: refused where a pressed Enter is.
-			return CodePaymentStep, "a line break typed into " + quote(f.Label) + " is Enter: on a checkout or payment page it may place the order; only browse_pay may"
+			return CodePaymentStep, "a line break typed into " + quote(f.Label) + " is Enter: on a payment page it may place the order; only browse_pay may"
 		}
 		return "", ""
 	}
@@ -1299,6 +1413,16 @@ func Matches(p Page, step Step) (code, why string) {
 			return CodeFormMismatch, "back and a scroll send no form: form goes with the act that submits one"
 		}
 		return "", ""
+	}
+	if want, saved := MayOrder(p, step), SavedWay(p, step); step.MayOrder != want || step.SavedWay != saved {
+		if want == "" {
+			return CodeLabelMismatch, ref + " isn't one that may place an order on this page: leave may_place_an_order and saved_way_to_pay out"
+		}
+		also := ""
+		if saved {
+			also = " and saved_way_to_pay: true"
+		}
+		return CodeMayOrder, fmt.Sprintf("%s may place an order, so its person is asked about this press each time: say may_place_an_order: %q%s in the step", ref, want, also)
 	}
 	label := func(kind, want string) (string, string) {
 		if sameWords(step.Label, want) {

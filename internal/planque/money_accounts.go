@@ -25,11 +25,15 @@ var moneyAccounts = []struct {
 	{"Alpaca", nil, []string{"alpaca.markets"}},
 	{"Brex", nil, []string{"brex.com", "brexapis.com"}},
 	{"Coinbase", []string{"coinbase_agents_mcp", "coinbase_wallet_mcp"}, []string{"coinbase.com"}},
+	{"Dwolla", nil, []string{"dwolla.com"}},
 	{"Mastercard Open Finance", nil, []string{"finicity.com"}},
 	{"Mercury", []string{"mercury_mcp"}, []string{"mercury.com"}},
 	{"Plaid", []string{"plaid_mcp"}, []string{"plaid.com"}},
 	{"Qonto", nil, []string{"qonto.com"}},
 	{"Ramp", []string{"ramp_mcp"}, []string{"ramp.com"}},
+	// The name of a firm that kept people's deposits, and of others: it stands here until it's read which of them the managed
+	// connector lists.
+	{"Synapse", nil, []string{"synapsefi.com"}},
 	{"Wise", nil, []string{"wise.com", "transferwise.com"}},
 }
 
