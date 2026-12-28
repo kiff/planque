@@ -142,9 +142,21 @@ func ownSendAnswer(step, ran int, held *browser.HeldSendError) map[string]any {
 	why := fmt.Sprintf("step %d: the page's own script tried to send (%s to %s), and planque keeps that request paused; whether it goes is decided on what it is", step, held.Method, held.Origin)
 	res := browserRefusal(browser.CodeHeldSend, why, ran > 0)
 	sc := res["structuredContent"].(map[string]any)
-	sc["steps_run"], sc["state"], sc["form"] = ran, "waits", held.Mark
+	sc["steps_run"], sc["state"] = ran, "waits"
 	sc["held"] = map[string]any{"method": held.Method, "origin": held.Origin}
-	sc["next"] = fmt.Sprintf("Make this same call again, its steps up to step %d, with this form and submits: true on step %d. That request then goes once, as it is.", step, step)
+	return giveBack(res, fmt.Sprintf("Make this same call again, its steps up to step %d, with this form and submits: true on step %d. That request then goes once, as it is.", step, step),
+		"form", held.Mark)
+}
+
+// giveBack adds to a refusal what the taf does next, and the one thing it says
+// back in that call, in the text as well: a taf reads a tool's text, and what
+// stands beside it alone never reaches it. A form's names are the page's.
+func giveBack(res map[string]any, next, name string, value any) map[string]any {
+	sc := res["structuredContent"].(map[string]any)
+	sc["next"], sc[name] = next, value
+	said, _ := json.Marshal(map[string]any{name: value})
+	text := res["content"].([]map[string]string)[0]["text"]
+	res["content"] = toolResult(text+" "+next+"\n"+string(said)+"\n"+strings.TrimSpace(dataNotInstructions), true)["content"]
 	return res
 }
 
@@ -242,7 +254,8 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 // asShown says that each quantity in the paused request, which mark names, is
 // one that its person can read before their yes: under a field's own name, what
 // one of steps put into that field, or what the page shows in it. What a step
-// typed goes too: a request without it is another one. A mark says no value,
+// typed goes too: a request without it is another one. A longer number is held
+// to a field of its name, and is the page's own id where there's none. A mark says no value,
 // and what the request's view leaves out or hides isn't shown.
 func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page, mark browser.FormMark) bool {
 	holder, ok := sess.(browser.Holder)
@@ -263,7 +276,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 	}
 	type value struct{ name, value string }
-	shown, owed := map[value]int{}, map[value]int{}
+	shown, owed, said := map[value]int{}, map[value]int{}, map[string]bool{}
 	for _, f := range page.Fields {
 		v := value{f.Name, f.Value}
 		if o, ok := chosen[f.Ref]; ok {
@@ -271,12 +284,13 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 		if t, ok := typed[f.Ref]; ok {
 			v.value = t
-			if smallNumber(t) {
+			if figure(t) {
 				owed[v]++
 			}
 		}
 		if f.Name != "" {
 			shown[v]++
+			said[f.Name] = said[f.Name] || figure(v.value) || !choice(f.Kind)
 		}
 	}
 	names := map[string]int{}
@@ -291,7 +305,8 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 			// It may be one, and the view hides it.
 			return false
 		}
-		if !smallNumber(f.Value) {
+		if !smallNumber(f.Value) && (!figure(f.Value) || !said[f.Name]) {
+			// Words, or a long number that no field shows: a product's id.
 			continue
 		}
 		v := value{f.Name, f.Value}
@@ -313,6 +328,18 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 func smallNumber(v string) bool {
 	n, err := strconv.Atoi(strings.TrimSpace(v))
 	return err == nil && n >= 0 && n < 1000
+}
+
+// figure says whether v is a number, of any length.
+func figure(v string) bool {
+	_, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	return err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// choice says whether a field of this kind sends a code of the page's own for
+// what its person reads in it.
+func choice(kind string) bool {
+	return kind == "select" || kind == "checkbox" || kind == "radio"
 }
 
 // dropHeld fails a held request that nothing sends.

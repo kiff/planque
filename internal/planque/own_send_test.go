@@ -40,8 +40,25 @@ func (e *browserEnv) told(g *Grant, at time.Time) map[string]any {
 	if len(e.b.Arrived) != 0 {
 		e.t.Fatalf("it went before anything was decided: %q", e.b.Arrived)
 	}
-	again["steps"].([]map[string]any)[0]["form"] = sc["form"]
+	if next, _ := sc["next"].(string); next == "" || !strings.Contains(out, next) {
+		e.t.Fatalf("the text doesn't say what the taf does next: %s", out)
+	}
+	again["steps"].([]map[string]any)[0]["form"] = givenBack(e.t, out)["form"]
 	return again
+}
+
+// givenBack is what a refusal's text hands the taf for its next call, read from
+// the text alone, as a taf gets it.
+func givenBack(t *testing.T, text string) map[string]any {
+	t.Helper()
+	for line := range strings.Lines(text) {
+		var out map[string]any
+		if json.Unmarshal([]byte(line), &out) == nil && len(out) == 1 {
+			return out
+		}
+	}
+	t.Fatalf("the text hands the taf nothing for its next call: %s", text)
+	return nil
 }
 
 // yes is the call on its person's yes, given at at.
@@ -240,6 +257,18 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 		"under a name that no field has":        {"", []browser.HeldField{other("count", "1")}, false},
 		"one that the view hides":               {"", []browser.HeldField{{Name: "qty", Masked: true, Length: 2}}, false},
 		"one that the view leaves out":          {"", nil, false},
+		"a thousand where one was typed":        {"1", []browser.HeldField{qty("1000")}, false},
+		"999 where one was typed":               {"1", []browser.HeldField{qty("999")}, false},
+		"a thousand, written another way":       {"1", []browser.HeldField{qty("1e3")}, false},
+		"longer than any whole number":          {"1", []browser.HeldField{qty("1" + strings.Repeat("0", 400))}, false},
+		"a thousand as it was typed":            {"1000", []browser.HeldField{qty("1000")}, true},
+		"999 as it was typed":                   {"999", []browser.HeldField{qty("999")}, true},
+		"ten thousand where a thousand was":     {"1000", []browser.HeldField{qty("10000")}, false},
+		"a thousand typed and not sent":         {"1000", []browser.HeldField{other("id", "70417")}, false},
+		"a thousand where the page shows one":   {"", []browser.HeldField{qty("1000")}, false},
+		"beside a product's id":                 {"2", []browser.HeldField{qty("2"), other("id", "70417")}, true},
+		"beside the code of a choice":           {"2", []browser.HeldField{qty("2"), other("colour", "44712")}, true},
+		"another number than a choice shows":    {"2", []browser.HeldField{qty("2"), other("pack", "1000")}, false},
 	} {
 		names := map[string]int{}
 		for _, f := range c.sent {
@@ -252,7 +281,8 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 			t.Run(name+", "+when, func(t *testing.T) {
 				e, g := newHandEnv(t)
 				e.b.Pages = map[string]browser.Page{item: {URL: item, Title: "A pen",
-					Fields:   []browser.Field{{Ref: "f1", Label: "Quantity", Name: "qty", Value: "1"}, {Ref: "f2", Label: "In stock", Name: "stock", Value: "20"}},
+					Fields: []browser.Field{{Ref: "f1", Label: "Quantity", Name: "qty", Value: "1"}, {Ref: "f2", Label: "In stock", Name: "stock", Value: "20"},
+						{Ref: "f3", Label: "Colour", Name: "colour", Kind: "select", Value: "blue"}, {Ref: "f4", Label: "Pack", Name: "pack", Kind: "select", Value: "1"}},
 					Controls: []browser.Control{{Ref: "c1", Label: "Add to cart"}}},
 					cart: {URL: cart, Title: "Your cart"}}
 				mark := &browser.FormMark{Method: "post", Action: cart, Enctype: "application/x-www-form-urlencoded", Fields: names}
@@ -283,5 +313,18 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A send that's handed to its person gives the taf the hand it reads the
+// answer with, in the text too.
+func TestAHandedSendSaysItsHandInTheText(t *testing.T) {
+	e, g := sendEnv(t)
+	out, sc := e.actSend(g)
+	if sc["state"] != "handed" || sc["hand"] == nil {
+		t.Fatalf("not handed: %s %v", out, sc)
+	}
+	if next, _ := sc["next"].(string); next == "" || !strings.Contains(out, next) || givenBack(t, out)["hand"] != sc["hand"] {
+		t.Fatalf("the text doesn't say the hand and what the taf does next: %s", out)
 	}
 }
