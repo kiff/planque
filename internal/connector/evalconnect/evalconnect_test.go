@@ -165,7 +165,7 @@ func TestTheConnectorRunsAWriteWhoseOutcomeComesAsASignedEvent(t *testing.T) {
 	}
 	// A tool changed since its approval: nothing sent.
 	changed := reply
-	changed.Name = "Send a reply, now"
+	changed.InputSchema = json.RawMessage(`{"type":"object","properties":{}}`)
 	if _, err := c.Execute(ctx, id, auth.Account, changed, json.RawMessage(`{"ticket":"T-3001","body":"Thanks"}`), live); !errors.Is(err, connector.ErrChanged) {
 		t.Fatalf("changed: %v", err)
 	}

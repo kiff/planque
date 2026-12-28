@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/jcs"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/store"
@@ -29,6 +31,9 @@ type Pause struct {
 	// Kind is why in a code, which the person's words are built from: Why is
 	// English for the log and for Coach, and names the tool.
 	Kind string `json:"kind,omitempty"`
+	// Field is which part of the definition differed, for the log and whoever looks into it. Empty on a pause made before it
+	// was kept, which may rest on no change at all (endFalsePause).
+	Field string `json:"field,omitempty"`
 }
 
 const (
@@ -42,6 +47,60 @@ func pausedRefusal(g *Grant) (code, why string) {
 		return "", ""
 	}
 	return CodeOperationChanged, g.Paused.Why + "; disconnect it and connect again to approve its current definition"
+}
+
+// endFalsePause ends a pause of g that rests on no change: until each party's word had a field of its own, a managed tool's
+// definition was held to be changed wherever KIFF's class wasn't the provider's read-only tag, and its whole connection was
+// paused for good. The paused tool is read again, once. Where those two words are all that differs, there's nothing for its
+// owner to approve, and the connection goes on. Any other pause stands, also one whose vendor changed the tool back; what
+// can't be read, or kept, leaves it for the next call.
+func (s *Server) endFalsePause(ctx context.Context, g *Grant) {
+	if g.Paused == nil || g.Paused.Field != "" || g.Request.Connector == nil {
+		return
+	}
+	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == g.Paused.Tool && t.Connector != nil })
+	if i < 0 {
+		return
+	}
+	p, err := s.provider(g)
+	if err != nil {
+		return
+	}
+	approved := *g.Tools[i].Connector
+	current, err := p.Tool(ctx, approved.Slug, approved.Version)
+	if err != nil {
+		return
+	}
+	was, now := *g.Paused, s.now()
+	var changed *connector.ChangedError
+	switch err := connector.Changed(approved, current); {
+	case errors.As(err, &changed):
+		g.Paused.Field = changed.Field
+	case err != nil:
+		return
+	case approved.ReadOnly == current.Tagged:
+		g.Paused.Field = "changed_back"
+	default:
+		g.Paused = nil
+		g.event(now, "goes on: "+was.Tool+" is what was approved, and nothing had changed")
+	}
+	err = s.saveGrant(ctx, g)
+	if errors.Is(err, store.ErrCondition) {
+		// Another call on this connection looked at it first: what it kept counts, and is kept once.
+		var kept *Grant
+		if kept, err = s.loadGrant(ctx, g.Tenant, g.ID); err == nil {
+			*g = *kept
+			return
+		}
+	}
+	if err != nil {
+		g.Paused = &was
+		s.log().WarnContext(ctx, "a pause looked at again wasn't kept", slog.String("grant", g.ID), logerr.Err(err))
+		return
+	}
+	if g.Paused == nil {
+		s.log().InfoContext(ctx, "pause ended: the tool never changed", slog.String("grant", g.ID), slog.String("tool", was.Tool))
+	}
 }
 
 // vendorSchemaSHA256 is the canonical hash of a tool's input schema as the
@@ -91,17 +150,17 @@ func (s *Server) checkDefinitions(ctx context.Context, g *Grant) (code, why stri
 	for i, t := range g.Tools {
 		schema, ok := current[t.Tool]
 		if !ok {
-			return s.pauseGrant(ctx, g, t.Name, pauseGone, vendorName(g)+" no longer lists "+t.Tool)
+			return s.pauseGrant(ctx, g, t.Name, pauseGone, "tool", vendorName(g)+" no longer lists "+t.Tool)
 		}
 		sum := vendorSchemaSHA256(schema)
 		switch {
 		case sum == "":
 			// A schema that isn't JSON: changed from what was approved, which was.
-			return s.pauseGrant(ctx, g, t.Name, pauseChanged, vendorName(g)+" changed "+t.Tool+" since you approved it")
+			return s.pauseGrant(ctx, g, t.Name, pauseChanged, "input_schema", vendorName(g)+" changed "+t.Tool+" since you approved it")
 		case t.VendorSchemaSHA256 == "":
 			g.Tools[i].VendorSchemaSHA256 = sum
 		case t.VendorSchemaSHA256 != sum:
-			return s.pauseGrant(ctx, g, t.Name, pauseChanged, vendorName(g)+" changed "+t.Tool+" since you approved it")
+			return s.pauseGrant(ctx, g, t.Name, pauseChanged, "input_schema", vendorName(g)+" changed "+t.Tool+" since you approved it")
 		}
 	}
 	g.DefinitionsReadAt = now
@@ -149,7 +208,7 @@ func (s *Server) keepDefinitionsAfter(ctx context.Context, mine *Grant, now time
 				return pausedRefusal(mine)
 			}
 			s.log().ErrorContext(ctx, "definitions differ between two reads at once", slog.String("grant", mine.ID), slog.String("tool", t.Tool))
-			return s.pauseGrant(ctx, mine, t.Name, pauseChanged, vendorName(mine)+" changed "+t.Tool+" since you approved it")
+			return s.pauseGrant(ctx, mine, t.Name, pauseChanged, "input_schema", vendorName(mine)+" changed "+t.Tool+" since you approved it")
 		}
 	}
 	if stored.Paused != nil {
@@ -170,13 +229,13 @@ func (s *Server) keepDefinitionsAfter(ctx context.Context, mine *Grant, now time
 
 // pauseGrant pauses g for tool, says why on the grant and in the log, and
 // refuses the call that noticed it.
-func (s *Server) pauseGrant(ctx context.Context, g *Grant, tool, kind, why string) (code, reason string) {
+func (s *Server) pauseGrant(ctx context.Context, g *Grant, tool, kind, field, why string) (code, reason string) {
 	now := s.now()
-	g.Paused = &Pause{Tool: tool, At: now.UTC(), Why: why, Kind: kind}
+	g.Paused = &Pause{Tool: tool, At: now.UTC(), Why: why, Kind: kind, Field: field}
 	g.event(now, "paused: "+why+"; nothing is sent until the owner connects again and approves its current definition")
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().ErrorContext(ctx, "pause not kept", slog.String("grant", g.ID), logerr.Err(err))
 	}
-	s.log().WarnContext(ctx, "grant paused: an approved tool changed at the vendor", slog.String("grant", g.ID), slog.String("tool", tool))
+	s.log().WarnContext(ctx, "grant paused: an approved tool changed at the vendor", slog.String("grant", g.ID), slog.String("tool", tool), slog.String("field", field))
 	return pausedRefusal(g)
 }

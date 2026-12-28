@@ -611,8 +611,7 @@ seconds the session ran from its lease; one the worker never started settles
 at nothing, and one whose settle fails is settled by KIFF to its bound. A held
 send handed to the person keeps its session past the call's lease: that
 window is a second hold, from where the call's ends, and with no hold for it
-there's no hand-over. A sign-in's health check holds nothing (planque's own
-cost), nor does the owner's own Chrome. Off (the default), nothing is held.
+there's no hand-over. The owner's own Chrome holds nothing. Off (the default), nothing is held.
 
 The hosted worker serves one browser session in a task's life. A plain read
 (`browse_product_data`) runs no browser, so it leaves the task as it was: it's
@@ -995,39 +994,48 @@ the owner does:
 
 A taf's hand-over is unchanged: it ends on such a page.
 
-### Sign-in health checks in the hosted browser
+### Whether a site's saved sign-in still holds
 
-To warn the owner before a saved sign-in stops working, tafs cloud asks planque
-to check a hosted-browser connection (`POST …/grants/{id}/health`, on demand,
-for the connections its tafs use). For each site with a reviewed fixed page
-(`internal/planque/health_pages.json`), planque opens that one page with the
-saved sign-in, at most once a day, and keeps only the verdict (`signed_in`,
-`signed_out` or `unknown`) and when it checked. With it, it gives when the site
-set the sign-in to end, the latest expiry of the site's cookies. Nothing of the
-page is kept, no picture is taken, and nothing goes to a model.
+`GET …/grants/{id}/health` says, for each site of a hosted-browser connection,
+whether the sign-in its person saved there still holds. It works on any site
+alike, with no list of sites, and it opens nothing: planque says what it saw by
+itself (`internal/planque/health.go`).
 
-The check runs on its own worker route (`POST /health`), never as a taf's session:
-- it takes no input, runs no step, fills and submits nothing;
-- every request that isn't a GET or HEAD is failed in the browser before it leaves (CDP `Fetch`), the page's own script, its frames and its workers included;
-- no service worker can be registered, and the page's requests bypass any;
-- **it runs no page script** (CDP `Emulation.setScriptExecutionDisabled`, on the page and every frame), so nothing on the page can open a socket, start a worker, post or submit; planque reads the page through CDP, not the page's script. As second layers, its documents have `WebSocket`, `WebTransport`, `Worker` and `SharedWorker` taken away, and any worker target is closed before it runs. A URL block doesn't stop a socket (measured), so none is relied on; WebRTC is gone, as in every session;
-- the egress holds it to the one site, and downloads are denied.
+- **`signed_in`**: the person signed in there and nothing since says that it
+  ended. They did when they ended their own sign-in view, or a sign-in page
+  handed to them, on a page of the site that asks for no password. `checked_at`
+  is when. `expires_at` is when the last of the site's cookies ends, as the site
+  set it; there's none where they're all session cookies.
+- **`signed_out`**: each cookie the site left has passed its end, or a session
+  ended with none of them left; or a page a taf opened for its job was answered
+  with another one that asks for a password. `checked_at` is when.
+- **`unknown`**: anything else, and never a guess. A password field on the very
+  page a taf asked for says nothing, since many pages have one beside what they
+  show everybody. A site that asks for an email first, with no password field on
+  that page, isn't seen to have signed the person out.
 
-It follows the site's own redirects to read where a signed-out visitor is sent.
-A page asking for a password reads `signed_out`. It reads `signed_in` only on the
-fixed page's own address, with no password field, showing the entry's `shows`
-words, which only a signed-in visitor sees (read there, never kept). Anything
-else reads `unknown`, so a site that sends a signed-out visitor away only by
-script reads `unknown`, never signed in. A check that can't run or tell waits
-six hours. A signed-in check's cookies,
-which many sites rotate on each visit, are sealed as a session's are, only over
-the state it started from. A signed-out verdict is for the owner's own step;
-planque never signs in for them.
+`kept` says whether there's a sign-in at all: `false` where nobody signed in on
+that site, so there's nothing to sign in to again and nothing is held for it. It's
+left out for a sign-in saved before planque kept this, until the next one.
 
-Each page on the list (`{url, shows}`) is reviewed: opening it must change
-nothing on the account, it's never a page that pays, and its own scripts don't
-act on load. The server itself must show the `shows` words to a signed-in
-visitor and redirect a signed-out one, since a check runs no page script. A site not on the list has no check.
+**A firing** asks with `POST`, and it's held on `signed_out` for a day at most
+(`healthHold`). Some sites ask a signed-in person for the password again before
+one page, which looks the same. So after a day one firing goes, the answer is
+`unknown`, and what its pages do is the news. `signed_out` never becomes
+`signed_in` by itself, whatever cookies the site gives later: only the person's
+own step does that.
+
+**None is held without a word to its person.** Before the first firing held for
+an end, planque tells KIFF which site ended the sign-in, by the notice it sends
+when a vendor signs a connection out (`site_signed_out`), and KIFF alerts the
+people who see the taf: once for each end. Where KIFF doesn't take it, that
+firing goes, and the next one tells it again.
+
+`signed_in` only says something. It lifts no held call, skips no Card and stands
+in for no answer of KIFF's. What's kept is times, for each connection and site,
+beside the sealed sign-ins: never an address, a cookie's name or value, or
+anything of a page. They go with the sign-ins when those are deleted, and with
+the connection.
 
 ### "Your turn" in the hosted browser
 
@@ -1533,6 +1541,10 @@ owner didn't approve:
   and differs from the approved one pauses the grant. One that can't be
   read or checked (an unparseable answer, another tool or version) pauses
   nothing: the call isn't sent and says so, and the next call reads again.
+  The provider's read-only tag is kept as the provider sent it
+  (`tagged_read_only`), beside KIFF's class of the tool (`read_only`): the
+  two often differ for a tool nobody changed, so the tag is compared with the
+  tag alone, and only one that's gone is a change.
 - **REST grants** send only from the approved operation snapshot, so a
   vendor change can't alter what is sent.
 
@@ -1541,7 +1553,13 @@ vendor, with the code `operation_changed`; the grant's `status_words` say
 "Paused · <what changed> · connect again to approve it", and its events
 record the pause. A pause is never lifted on the same grant, not by a new
 sign-in nor by adding tools: the owner connects again, approving the
-tools' current definitions on a new grant.
+tools' current definitions on a new grant. The pause keeps which part of the
+definition differed (`field`), and the log says it.
+
+One pause does end by itself. Until the tag had a field of its own, a managed
+tool was held to be changed wherever KIFF's class wasn't the provider's tag. A
+pause from then names no part: at the next call the paused tool is read once
+more, and where those two are all that differs, the connection goes on.
 
 **When planque changes one of its own tools** (the browser's `browse_act`, say), nothing pauses, and an
 existing grant keeps the schema it was approved with. KIFF's gateway registers each of a connection's
