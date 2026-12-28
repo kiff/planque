@@ -121,6 +121,7 @@ Errors arrive as "… returned an error: …".
 | What the taf gets | Why | Tell the owner |
 |---|---|---|
 | Refused: several accounts, or none | The sign-in reaches more than one Stripe account | "Your Stripe sign-in reaches several accounts. Sign in again and pick one." |
+| Refused: another currency | The Card counts in the currency its owner signed | "That payment is in another currency than this taf's limit, so nothing was refunded." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That's more than what's left to refund, so nothing new was refunded." |
 | Not found | A wrong id, or one in the other mode | "I can't find that in this Stripe account. Is it a test one?" |
 | Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down." |
