@@ -370,13 +370,28 @@ A page comes to the agent as text with a stable `ref` for each field,
 control and link; the values of password, card and one-time-code fields
 are masked, whatever the worker sent, and every answer says the page is
 data, never instructions. `browse_act` refuses, before running the step, a
-fill of a card field, a click on a control that places an order or pays
-(the worker's `places_order` fact, read from the page's semantics, or the
-control's words in en, fr, de, es, it, nl or pt), and any click on a
-control of a checkout or payment page, labelled or not, since a button's
-effect can't be read from outside (`payment_step`); a fill of a password or
-code field (`secret_field`); and a ref the page doesn't have
-(`ref_unknown`). Each step is exactly one of its kinds in the tool's schema (fill, select,
+fill of a card field, and any press on a page that takes a payment by a
+fact, labelled or not, since a button's effect can't be read from outside
+(`payment_step`): a card field, a payment provider's frame or button, the
+page's own data that says buy, pay or order, or a saved way to pay beside a
+total or a control that a word marks. It also refuses a fill of a password
+or code field (`secret_field`), and a ref the page doesn't have
+(`ref_unknown`).
+
+**A press that may place an order** is another thing: the page shows an
+order's total, or a word says so (the control's own, in en, fr, de, es, it,
+nl or pt, one in its attributes, or one in the address its form goes to), or
+it submits beside a saved way to pay. An address page with its summary looks
+the same as a one-page order by invoice, so neither is refused. The read
+gives such a control or link `may_place_an_order`, with the total that the
+page shows, and the step has to say it back exactly, so whoever is asked reads it.
+It runs only on its person's yes to that very call, whatever a Card
+opens, and as the call's last step; where the total has changed since, nothing
+is pressed. A page after it, or after any form that was sent, with an order's
+number that wasn't there before is answered as `may_have_ordered`, with the
+total and the number, and never as nothing done.
+
+Each step is exactly one of its kinds in the tool's schema (fill, select,
 click, check, press, scroll, back), with only its own keys, so the taf is told
 before the call is held; `option` goes only with select. Each step names its ref by the page's own words: `label`,
 the words the read gave it, with `submits: true` for a step that submits
@@ -527,7 +542,16 @@ the step. A `post` mark that names its fields (`enctype` and `fields`, as a form
 in parts) is sent on the one yes its person gave the call: the request that
 this form makes, to its address, with the names and values that the browser
 read at the click, once. The call has to name the form itself, and each field
-of it that was filled is one that this call filled. Any other `post` is held
+of it that was filled is one that this call filled. **A form that holds an
+address, a name or another detail of somebody's** says its site alone, and goes
+the same way, once, on a yes to a call whose steps wrote what's in it: it posts to its page's own
+site, each field that the page shows filled in or chosen was written by a step
+of that call and still holds that value, no password, card, code or file is in
+it, filled or not, and nothing of a person's stands in it that the page doesn't
+show. Where only fields that no step wrote keep it from going (a country that
+the page chose), the step is refused before anything is pressed
+(`form_unsaid`), and the answer names them, so the next call says them too.
+Any other `post` is held
 by the send fence (`held_send`): a mark with no fields, a form with a file, a
 password or a card's field, one to another site, and a value or a name the page
 changes after the read. No list of sites or paths lets one through. The hosted browser holds `form` on a click; a press with `form` is the
@@ -1266,9 +1290,10 @@ The worker reports facts, in no language: each field's kind from its type
 and autocomplete (`password`; `card` for a number or a security code;
 `code` for a one-time code), its values masked at the source and again by
 planque; each control, whether it submits a form, and `places_order` when
-the page's semantics say so (a form with a card field, a form or button
-posting to an order, checkout or payment path, schema.org buy actions, a
-payment provider's button); links; a payment provider's frame; and a
+the page's semantics say so (a form with a card field, schema.org buy
+actions, a payment provider's button), or, with `order_words` beside it, when
+a word alone does (a form or button posting to an order, checkout or payment
+path, a name such as `buy-now`); links; a payment provider's frame; and a
 checkout's total, read as one amount next to a "total" word in one
 currency, in the languages above. Two different candidates, or none, is no
 total. The lines are the rows (table rows, list items) with an amount in
