@@ -73,18 +73,8 @@ func TestStripesGuideSaysWhatAnInvoicesLineNeeds(t *testing.T) {
 	if !strings.Contains(strings.Join(strings.Fields(text), " "), "`currency` fixed), its `unit_lookup` `GetInvoicesInvoice` by `invoice`, at `currency`.") {
 		t.Fatal("the guide doesn't name the read that says a line's currency")
 	}
-}
-
-// Somebody who sends their invoices themselves was asked in how many days a customer pays, with the guide just read: it
-// named the field and no value. What they'd never think to say has its usual value there, in the taf's instructions and
-// never fixed, so another number is a sentence and no new yes. What only they know is still asked.
-func TestStripesGuideGivesTheDaysAnInvoiceTakes(t *testing.T) {
-	text, _, _ := guides.Adapted("stripe")
-	text = strings.Join(strings.Fields(text), " ")
-	for _, says := range []string{"`days_until_due` is 30 unless they gave another number", "in the taf's instructions, told, never asked and never fixed.", "A currency they didn't say is asked."} {
-		if !strings.Contains(text, says) {
-			t.Errorf("the guide doesn't say %q", says)
-		}
+	if !strings.Contains(text, "A currency they didn't say is asked.") {
+		t.Error("the guide doesn't have a currency asked that nobody said")
 	}
 }
 

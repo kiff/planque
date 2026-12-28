@@ -91,8 +91,7 @@ and `PostCustomers`; `PostInvoices` (`customer`, `days_until_due`, `collection_m
 `send_invoice`, `auto_advance` to false); `PostInvoiceitems` (`customer`, `invoice`, `amount`, `description`, `currency` fixed),
 its `unit_lookup` `GetInvoicesInvoice` by `invoice`, at `currency`.
 
-**`days_until_due` is 30 unless they gave another number:** in the taf's instructions, told, never asked and never
-fixed. A currency they didn't say is asked.
+A currency they didn't say is asked.
 
 **The line with its sum, finalizing and sending ask,** on a key and on a sign-in alike.
 
@@ -122,7 +121,6 @@ Errors arrive as "… returned an error: …".
 | What the taf gets | Why | Tell the owner |
 |---|---|---|
 | Refused: several accounts, or none | The sign-in reaches more than one Stripe account | "Your Stripe sign-in reaches several accounts. Sign in again and pick one." |
-| Refused: another currency | The Card caps refunds in euros | "That payment isn't in euros. Refund it in Stripe directly." |
 | Refused: more than was paid, or already refunded | Stripe checks what's left to refund | "That's more than what's left to refund, so nothing new was refunded." |
 | Not found | A wrong id, or one in the other mode | "I can't find that in this Stripe account. Is it a test one?" |
 | Too many calls (429) | Over Stripe's rate | "Stripe asked us to slow down." |
