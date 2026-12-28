@@ -134,6 +134,43 @@ func TestAnotherSiteOpenedAfterAnActAsksItsOwn(t *testing.T) {
 	}
 }
 
+// What was typed on one site never goes to the next one by itself: what the
+// first page sends there as it goes comes once the second is open, where
+// nobody did anything yet. The second page's own request still goes.
+func TestAPageThatGoesSendsNothingToTheNextSite(t *testing.T) {
+	const to = "'https://other.example/order'"
+	for how, send := range map[string]string{
+		"fetch":     "fetch(" + to + ", {method: 'POST', mode: 'no-cors', body: n.value})",
+		"keepalive": "fetch(" + to + ", {method: 'POST', mode: 'no-cors', keepalive: true, body: n.value})",
+		"xhr":       "const x = new XMLHttpRequest(); x.open('POST', " + to + "); x.send(n.value)",
+		"beacon":    "navigator.sendBeacon(" + to + ", n.value)",
+	} {
+		for _, when := range []string{"pagehide", "visibilitychange", "unload"} {
+			t.Run(how+" at "+when, func(t *testing.T) {
+				r := newFenceRigOn(t, worker(t))
+				on := "window"
+				if when == "visibilitychange" {
+					on = "document"
+				}
+				r.page.Store(asksByPost("/figure?after=0") + `<script>
+if (location.host === 'shop.example') ` + on + `.addEventListener('` + when + `', () => { ` + send + ` })</script>`)
+				p := r.open(t, "https://shop.example/p")
+				if _, err := r.sess.Do(context.Background(), browser.Step{Fill: refFor(t, p, "Name"), Value: "Ana"}); err != nil {
+					t.Fatal(err)
+				}
+				p = r.open(t, "https://other.example/p")
+				time.Sleep(300 * time.Millisecond)
+				if got := r.sent("other.example /order"); got != 0 {
+					t.Fatalf("what was typed on the first site arrived at the second %d times", got)
+				}
+				if got := r.sent("other.example /figure"); got != 1 || !strings.Contains(p.Text, "5.0921") || p.Short {
+					t.Fatalf("the second site's own POST went %d times, %q, short %v", got, p.Text, p.Short)
+				}
+			})
+		}
+	}
+}
+
 // A POST to another site, one from a frame, a beacon and a form's submit are
 // the fence's from the start.
 func TestOnlyThePagesOwnScriptAsksItsOwnSite(t *testing.T) {
@@ -225,9 +262,18 @@ func TestWhichRequestIsThePagesOwn(t *testing.T) {
 	post := func(to string) requestPaused {
 		p := requestPaused{ResourceType: "Fetch", FrameID: "tab"}
 		p.Request.Method, p.Request.URL = "POST", to
+		p.Request.Headers = map[string]string{"Origin": "https://www.shop.example"}
 		return p
 	}
 	const page, to = "https://www.shop.example/p", "https://api.shop.example/rows"
+	from := func(origin string) bool {
+		p := post(to)
+		p.Request.Headers = map[string]string{"origin": origin}
+		return on(page, "shop.example", "other.example").pagesOwn(p)
+	}
+	if !from("https://api.shop.example") {
+		t.Fatal("a request from another host of the page's site isn't its own")
+	}
 	if s := on(page, "shop.example"); !s.pagesOwn(post(to)) {
 		t.Fatal("the page's own request isn't its own")
 	}
@@ -239,10 +285,18 @@ func TestWhichRequestIsThePagesOwn(t *testing.T) {
 		"another site": func() bool {
 			return on(page, "shop.example", "other.example").pagesOwn(post("https://other.example/rows"))
 		},
-		"a host off the list": func() bool { return on(page, "www.shop.example").pagesOwn(post(to)) },
-		"a payment host":      func() bool { return on("https://checkout.stripe.com/p").pagesOwn(post("https://api.stripe.com/rows")) },
-		"a health check":      func() bool { s := on(page, "shop.example"); s.health = true; return s.pagesOwn(post(to)) },
-		"no page yet":         func() bool { return on("about:blank", "shop.example").pagesOwn(post(to)) },
+		"a host off the list":           func() bool { return on(page, "www.shop.example").pagesOwn(post(to)) },
+		"a payment host":                func() bool { return on("https://checkout.stripe.com/p").pagesOwn(post("https://api.stripe.com/rows")) },
+		"a health check":                func() bool { s := on(page, "shop.example"); s.health = true; return s.pagesOwn(post(to)) },
+		"from another site's page":      func() bool { return from("https://other.example") },
+		"from the site's plain address": func() bool { return from("http://www.shop.example") },
+		"from a page with no origin":    func() bool { return from("null") },
+		"from nobody it names": func() bool {
+			p := post(to)
+			p.Request.Headers = map[string]string{"Referer": page}
+			return on(page, "shop.example").pagesOwn(p)
+		},
+		"no page yet": func() bool { return on("about:blank", "shop.example").pagesOwn(post(to)) },
 		"a frame's": func() bool {
 			p := post(to)
 			p.FrameID = "frame"

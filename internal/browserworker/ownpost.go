@@ -30,6 +30,9 @@ import (
 //   - It's the main page's script, asking its page's own site over the same
 //     scheme, one of the session's sites and never a payment host. A frame's,
 //     a worker's, a beacon and a request to another site are the fence's.
+//   - The page that asks is told by the request's own Origin, which no script
+//     can write, and not by the page that's open: what a page sends as it goes
+//     comes once the next one is there, in the same frame.
 //   - A form's submit, or any other POST that opens a page, is a send
 //     whenever it comes.
 func (s *session) pagesOwn(p requestPaused) bool {
@@ -50,12 +53,34 @@ func (s *session) asksOwnSite(p requestPaused, page *url.URL) bool {
 	if p.ResourceType != "XHR" && p.ResourceType != "Fetch" || p.FrameID == "" || p.FrameID != s.target {
 		return false
 	}
+	if from := askerOf(p.Request.Headers); from == nil || !sameSite(from, page) {
+		return false
+	}
 	u, err := url.Parse(p.Request.URL)
-	if err != nil || u.Scheme != page.Scheme || siteOf(u) != siteOf(page) {
+	if err != nil || !sameSite(u, page) {
 		return false
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	return (s.fence.anyHost || listed(host, s.fence.sites)) && !listed(host, paymentHosts)
+}
+
+// askerOf is the origin a request says it's from, or nil for one that says
+// none, or that its page has none ("null").
+func askerOf(headers map[string]string) *url.URL {
+	for k, v := range headers {
+		if strings.EqualFold(k, "Origin") {
+			if u, err := url.Parse(v); err == nil && u.Host != "" {
+				return u
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// sameSite: a is on b's site, over the same scheme.
+func sameSite(a, b *url.URL) bool {
+	return a.Scheme == b.Scheme && siteOf(a) == siteOf(b)
 }
 
 // siteOf is the site an address is on: its registrable domain, or its host
