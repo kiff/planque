@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -217,7 +219,7 @@ func ownSendGone(p permit.Permit, ran int) map[string]any {
 // names (own_send.go), by its digest, or one that is no more than the form
 // that the step said. held is then no longer open. sent is false for any
 // other, and it stays held.
-func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own bool, said browser.Step, held *browser.HeldSendError) (page browser.Page, sent bool, err error) {
+func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, approved bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, err error) {
 	if held.Hold == "" || held.Digest == "" {
 		return browser.Page{}, false, nil
 	}
@@ -227,8 +229,43 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 		}
 	} else if mark, whole := wholeMark(said); !whole || held.Mark == nil || !sameSend(mark, *held.Mark) {
 		return browser.Page{}, false, nil
+	} else if approved && !asShown(ctx, sess, a.Steps, page) {
+		return browser.Page{}, false, nil
 	}
 	return letGo(ctx, sess, held.Hold, held.Digest)
+}
+
+// asShown says that each quantity in the paused request is one that its person
+// read before their yes: a step of theirs typed it, or it stands in a field of
+// the page. A mark says no value, and every other one is the page's own.
+func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page) bool {
+	holder, ok := sess.(browser.Holder)
+	if !ok {
+		return false
+	}
+	view, err := holder.Held(ctx)
+	if err != nil {
+		return false
+	}
+	typed, shown := map[string]string{}, map[string]bool{}
+	for _, st := range steps {
+		if st.Fill != "" {
+			typed[st.Fill] = st.Value
+		}
+	}
+	for _, f := range page.Fields {
+		if v, ok := typed[f.Ref]; ok {
+			shown[v] = true
+			continue
+		}
+		shown[f.Value] = true
+	}
+	for _, f := range slices.Concat(view.Fields, view.Query) {
+		if n, err := strconv.Atoi(f.Value); err == nil && n >= 0 && n < 1000 && !shown[f.Value] {
+			return false
+		}
+	}
+	return true
 }
 
 // dropHeld fails a held request that nothing sends.

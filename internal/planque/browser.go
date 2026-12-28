@@ -2172,7 +2172,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			if held.Hold == "" && held.Unshown == "" {
 				s.heldFromSession(ctx, g, sess, held, stepAt)
 			}
-			switch went, sent, goErr := s.goesNow(ctx, sess, a, own, said[i], held); {
+			switch went, sent, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "", page, said[i], held); {
 			case sent && goErr != nil:
 				return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, page.URL, i+1, ran, goErr)
 			case sent:

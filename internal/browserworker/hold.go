@@ -13,8 +13,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,18 +166,41 @@ func (s *session) secretsFor(ctx context.Context, sid string, p requestPaused) (
 }
 
 // heldDigest is the request's digest: SHA-256 over the method, the origin,
-// the path and query, and the body's own SHA-256, each length-prefixed so no
-// two requests share one.
-func heldDigest(method, origin, pathQuery string, body []byte) string {
-	sum := sha256.Sum256(body)
+// the path and query, and bodySum, each length-prefixed so no two requests
+// share one.
+func heldDigest(method, origin, pathQuery, body string) string {
+	return prefixed(strings.ToUpper(method), origin, pathQuery, body)
+}
+
+// prefixed is the SHA-256 of parts, each with its length before it.
+func prefixed(parts ...string) string {
 	d := sha256.New()
-	for _, part := range []string{strings.ToUpper(method), origin, pathQuery, hex.EncodeToString(sum[:])} {
+	for _, part := range parts {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
 		d.Write(n[:])
 		d.Write([]byte(part))
 	}
 	return hex.EncodeToString(d.Sum(nil))
+}
+
+// bodySum is a body's own SHA-256: of its bytes, or, for one in parts, of each
+// part in its order, its headers and its value. The browser writes a new
+// boundary between them each time, so the same form sent anew has other bytes
+// and says the same.
+func bodySum(headers map[string]string, body []byte) string {
+	if parts, ok := bodyParts(string(body), boundaryOf(headers)); ok {
+		all := []string{"parts"}
+		for _, p := range parts {
+			for _, k := range slices.Sorted(maps.Keys(p.header)) {
+				all = append(all, k, prefixed(p.header[k]...))
+			}
+			all = append(all, "", p.value)
+		}
+		return prefixed(all...)
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
 
 // pausedBody is the paused request's body as the browser will send it, or
@@ -524,7 +549,7 @@ func (s *session) hold(ctx context.Context, sid string, p requestPaused, h *brow
 		pathQuery += "?" + u.RawQuery
 	}
 	kept := &sendHold{id: "hs_" + rand.Text(), sid: sid, req: p, body: body, origin: sendOrigin(u), path: path, at: time.Now(), secret: map[string]bool{}}
-	kept.digest = heldDigest(p.Request.Method, kept.origin, pathQuery, body)
+	kept.digest = heldDigest(p.Request.Method, kept.origin, pathQuery, bodySum(p.Request.Headers, body))
 	for _, n := range sec.Secret {
 		kept.secret[strings.ToLower(n)] = true
 	}

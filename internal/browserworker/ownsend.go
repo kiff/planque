@@ -115,18 +115,37 @@ func sentAs(p requestPaused) string {
 	return ""
 }
 
-// multipartPairs is a body in parts as its fields, or false for one that isn't
-// whole or has a file in it.
-func multipartPairs(body, bound string) ([]heldPair, bool) {
-	if bound == "" || !strings.HasSuffix(body, "--"+bound+"--\r\n") {
+// bodyPart is one part of a body in parts: its headers, and its value.
+type bodyPart struct {
+	name, value string
+	header      map[string][]string
+}
+
+// boundaryOf is what stands between the parts of a body in parts, "" for any
+// other body.
+func boundaryOf(headers map[string]string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, "Content-Type") {
+			if mt, params, err := mime.ParseMediaType(v); err == nil && mt == browser.FormMultipart {
+				return params["boundary"]
+			}
+		}
+	}
+	return ""
+}
+
+// bodyParts are a body's parts, or false for one that isn't whole, has more in
+// it than its parts, or has a file in it.
+func bodyParts(body, bound string) ([]bodyPart, bool) {
+	if bound == "" || !strings.HasPrefix(body, "--"+bound+"\r\n") || !strings.HasSuffix(body, "--"+bound+"--\r\n") {
 		return nil, false
 	}
-	var pairs []heldPair
+	var parts []bodyPart
 	r := multipart.NewReader(strings.NewReader(body), bound)
 	for {
 		part, err := r.NextRawPart()
 		if errors.Is(err, io.EOF) {
-			return pairs, fieldsFit(pairs)
+			return parts, true
 		}
 		if err != nil || part.FormName() == "" || part.FileName() != "" {
 			return nil, false
@@ -135,8 +154,18 @@ func multipartPairs(body, bound string) ([]heldPair, bool) {
 		if err != nil {
 			return nil, false
 		}
-		pairs = append(pairs, heldPair{strings.ReplaceAll(part.FormName(), "%22", `"`), string(value)})
+		parts = append(parts, bodyPart{strings.ReplaceAll(part.FormName(), "%22", `"`), string(value), part.Header})
 	}
+}
+
+// multipartPairs is a body in parts as its fields.
+func multipartPairs(body, bound string) ([]heldPair, bool) {
+	parts, ok := bodyParts(body, bound)
+	var pairs []heldPair
+	for _, p := range parts {
+		pairs = append(pairs, heldPair{p.name, p.value})
+	}
+	return pairs, ok && fieldsFit(pairs)
 }
 
 // keepOwn has frame's isolated world keep what stands in its markup now, and

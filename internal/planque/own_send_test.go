@@ -148,3 +148,46 @@ func TestOneOfTwoCallsMaySendAScriptsRequest(t *testing.T) {
 		t.Fatalf("the first may send it: %v; the second: %v", first, second)
 	}
 }
+
+// A page whose script sends the very form that the step said: it goes in the
+// same call, with no second question, where its quantity is the one that was
+// read before the yes, and in no other case.
+func TestAScriptThatSendsTheFormAsShownGoesOnTheOneYes(t *testing.T) {
+	const item, cart = "https://shop.example/pen", "https://shop.example/cart"
+	mark := func() *browser.FormMark {
+		return &browser.FormMark{Method: "post", Action: cart, Enctype: "application/x-www-form-urlencoded", Fields: map[string]int{"qty": 1}}
+	}
+	other := mark()
+	other.Fields["note"] = 1
+	for name, c := range map[string]struct {
+		qty      string
+		sent     *browser.FormMark
+		approval string
+		goes     bool
+	}{
+		"as it was shown":                       {"2", mark(), "exc_cart", true},
+		"another quantity than was shown":       {"20", mark(), "exc_cart", false},
+		"a field more than was shown":           {"2", other, "exc_cart", false},
+		"by the Card alone, on its form's mark": {"20", mark(), "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, g := newHandEnv(t)
+			e.b.Pages = map[string]browser.Page{item: {URL: item, Title: "A pen",
+				Fields:   []browser.Field{{Ref: "f1", Label: "Quantity", Value: "1"}},
+				Controls: []browser.Control{{Ref: "c1", Label: "Add to cart", Submits: true, Form: mark()}}},
+				cart: {URL: cart, Title: "Your cart"}}
+			e.b.Holds = map[string]*fakes.HeldRequest{"c1": {Method: "POST", Origin: "https://shop.example", Path: "/cart", Body: "qty=" + c.qty,
+				Fields: []browser.HeldField{{Name: "qty", Value: c.qty}}, After: cart, Mark: c.sent}}
+			out, sc := e.call(g, browseOpen, map[string]any{"url": item})
+			if code(sc) != "" {
+				t.Fatalf("open: %s", out)
+			}
+			out, sc = e.callOn(g, "run_a", c.approval, time.Now(), browseAct, map[string]any{"url": item, "read": sc["read"],
+				"steps": []map[string]any{{"fill": "f1", "value": "2", "label": "Quantity"},
+					{"click": "c1", "label": "Add to cart", "submits": true, "form": formOf(sc["page"].(map[string]any), "c1")}}})
+			if went := len(e.b.Arrived) == 1; went != c.goes || c.goes != (code(sc) == "") {
+				t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
+			}
+		})
+	}
+}

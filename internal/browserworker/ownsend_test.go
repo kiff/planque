@@ -151,3 +151,32 @@ func TestATextTypedOnAnEarlierPageIsntThePagesOwn(t *testing.T) {
 		t.Fatalf("the mark is %+v", *got.Mark)
 	}
 }
+
+// The browser writes a new boundary each time, and a late yes compares two
+// requests: the same form in parts has one digest, and another value, name,
+// order or header has another.
+func TestABodyInPartsHasOneDigest(t *testing.T) {
+	sum := func(bound string, parts ...string) string {
+		body := ""
+		for _, p := range parts {
+			body += "--" + bound + "\r\n" + p + "\r\n"
+		}
+		return bodySum(map[string]string{"Content-Type": "multipart/form-data; boundary=" + bound}, []byte(body+"--"+bound+"--\r\n"))
+	}
+	const id, qty = "Content-Disposition: form-data; name=\"id\"\r\n\r\n7", "Content-Disposition: form-data; name=\"qty\"\r\n\r\n2"
+	want := sum("one", id, qty)
+	if got := sum("two", id, qty); got != want {
+		t.Error("another boundary gave another digest")
+	}
+	for name, parts := range map[string][]string{
+		"another value":  {id, qty + "0"},
+		"another order":  {qty, id},
+		"a part more":    {id, qty, qty},
+		"a part less":    {id},
+		"another header": {id, "Content-Type: text/plain\r\n" + qty},
+	} {
+		if sum("one", parts...) == want {
+			t.Errorf("%s has the same digest", name)
+		}
+	}
+}
