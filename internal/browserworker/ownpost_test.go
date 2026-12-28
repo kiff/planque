@@ -179,3 +179,71 @@ func TestSiteOf(t *testing.T) {
 		}
 	}
 }
+
+// Which of a page's requests are its own: each case but the first differs
+// from it in one thing.
+func TestWhichRequestIsThePagesOwn(t *testing.T) {
+	on := func(page string, sites ...string) *session {
+		s := &session{target: "tab", c: &chrome{}}
+		s.fence.init(sites, nil, false)
+		s.c.acts.arrived(tabPage{ID: "tab", URL: page})
+		return s
+	}
+	post := func(to string) requestPaused {
+		p := requestPaused{ResourceType: "Fetch", FrameID: "tab"}
+		p.Request.Method, p.Request.URL = "POST", to
+		return p
+	}
+	const page, to = "https://www.shop.example/p", "https://api.shop.example/rows"
+	if s := on(page, "shop.example"); !s.pagesOwn(post(to)) {
+		t.Fatal("the page's own request isn't its own")
+	}
+	if s := on(page); !s.pagesOwn(post(to)) {
+		t.Fatal("the page's own request isn't its own in a session with no list of sites")
+	}
+	for name, own := range map[string]func() bool{
+		"no scheme of the page's": func() bool { return on(page, "shop.example").pagesOwn(post("http://api.shop.example/rows")) },
+		"another site": func() bool {
+			return on(page, "shop.example", "other.example").pagesOwn(post("https://other.example/rows"))
+		},
+		"a host off the list": func() bool { return on(page, "www.shop.example").pagesOwn(post(to)) },
+		"a payment host":      func() bool { return on("https://checkout.stripe.com/p").pagesOwn(post("https://api.stripe.com/rows")) },
+		"a health check":      func() bool { s := on(page, "shop.example"); s.health = true; return s.pagesOwn(post(to)) },
+		"no page yet":         func() bool { return on("about:blank", "shop.example").pagesOwn(post(to)) },
+		"a frame's": func() bool {
+			p := post(to)
+			p.FrameID = "frame"
+			return on(page, "shop.example").pagesOwn(p)
+		},
+		"a page's load": func() bool {
+			p := post(to)
+			p.ResourceType = "Document"
+			return on(page, "shop.example").pagesOwn(p)
+		},
+		"a beacon": func() bool {
+			p := post(to)
+			p.ResourceType = "Ping"
+			return on(page, "shop.example").pagesOwn(p)
+		},
+		"another verb": func() bool {
+			p := post(to)
+			p.Request.Method = "DELETE"
+			return on(page, "shop.example").pagesOwn(p)
+		},
+	} {
+		if own() {
+			t.Errorf("%s counts as the page's own", name)
+		}
+	}
+}
+
+// A view act opens or folds a part of the page, and it's an act there: what
+// the page asks its site for by a POST after it is held.
+func TestAViewActIsAnActOnItsSite(t *testing.T) {
+	r := newViewRig(t)
+	r.act(t, `<ul><li><span>Pens</span></li></ul><button id="t" type="button" aria-expanded="false" aria-controls="more" onclick="more.hidden = false; setTimeout(() => fetch('/rows', {method: 'POST', body: 'x'}), 600)">Show more</button><ul id="more" hidden><li>More</li></ul>`, "#t", "")
+	time.Sleep(time.Second)
+	if n := r.shopSends.Load(); n != 0 {
+		t.Fatalf("a POST after a view act went on: %d", n)
+	}
+}
