@@ -130,3 +130,31 @@ func TestAYesSendsNoAddressWithMoreThanItsStepsSay(t *testing.T) {
 		}
 	}
 }
+
+// Invariant: the read says of each press that places an order whether a fact says so or a word alone
+func TestTheReadTellsAnOrdersFactFromItsWord(t *testing.T) {
+	r := newFormRig(t)
+	for name, c := range map[string]struct {
+		html          string
+		places, words bool
+	}{
+		"its form goes to /order":           {`<form method="post" action="/order"><button>Weiter</button></form>`, true, true},
+		"its button goes to /checkout/next": {`<form method="post" action="/a"><button formaction="/checkout/next">Weiter</button></form>`, true, true},
+		"its own attribute":                 {`<button data-testid="place-order">Weiter</button>`, true, true},
+		"a card in its form":                {`<form method="post" action="/order"><input name="n" autocomplete="cc-number"><button>Weiter</button></form>`, true, false},
+		"the page's own data":               {`<div itemscope itemtype="https://schema.org/BuyAction"><button>Weiter</button></div>`, true, false},
+		"a payment provider's button":       {`<div data-stripe="x"><button data-testid="place-order">Weiter</button></div>`, true, false},
+		"nothing says so":                   {`<form method="post" action="/a"><button>Weiter</button></form>`, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r.page.Store(c.html)
+			p, err := r.sess.Open(t.Context(), "https://shop.example/p")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := find(p.Controls, "Weiter"); b == nil || b.PlacesOrder != c.places || b.OrderWords != c.words {
+				t.Errorf("the read says %+v", b)
+			}
+		})
+	}
+}

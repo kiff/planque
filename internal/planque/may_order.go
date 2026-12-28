@@ -24,9 +24,6 @@ func (s *Server) asksOfOrders(ctx context.Context, sess browser.Session) bool {
 	if chromeSess(sess) {
 		return false
 	}
-	if _, reads := s.Browser.(contractReader); !reads {
-		return true
-	}
 	state, n := s.workerState(ctx)
 	return state == workerCurrent && n >= browser.OrderFactsContract
 }
