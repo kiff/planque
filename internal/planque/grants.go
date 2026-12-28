@@ -2142,7 +2142,9 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 		}
 		ask.already.add(refused)
 		ask.already.add(sentWhereNobodySaid(g, req.Tools, req.PersonWrote))
-		ask.already.add(unsaidWhoItReaches(g, req.Tools, req.GaveAddress, openAsServed(g.Request.Connector.Toolkit, req.OpenTo)))
+		if req.PersonWrote != nil || req.GaveAddress { // an agent that says what its person wrote, and so knows open_to
+			ask.already.add(unsaidWhoItReaches(g, req.Tools, req.GaveAddress, openAsServed(g.Request.Connector.Toolkit, req.OpenTo)))
+		}
 	}
 	// Chosen from the catalog planque's served rule gives now, never one kept
 	// under an earlier rule.
