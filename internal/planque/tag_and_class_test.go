@@ -105,3 +105,28 @@ func TestAReadOnlyTagThatsGoneIsAChange(t *testing.T) {
 		t.Fatalf("the pause: %+v", g.Paused)
 	}
 }
+
+// Two calls at once on such a connection both go on, and the pause ends once.
+func TestTwoCallsAtOnceEndAPauseOnce(t *testing.T) {
+	ctx := context.Background()
+	e, f := newConnectorFixture(t)
+	g := connectConnector(t, e, f)
+	f.replyTags = `["readOnlyHint"]`
+	g.Paused = &Pause{Tool: "reply_ticket", Why: "a pause from before", Kind: pauseChanged}
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	first, err1 := e.s.loadGrant(ctx, tenant, g.ID)
+	second, err2 := e.s.loadGrant(ctx, tenant, g.ID)
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	a, b := replyOn(e, first, "op_first"), replyOn(e, second, "op_second")
+	if f.executions != 2 {
+		t.Fatalf("called %d times: %s\n%s", f.executions, a, b)
+	}
+	kept, _ := e.s.loadGrant(ctx, tenant, g.ID)
+	if n := strings.Count(mustJSONString(kept.Events), "goes on: "); kept.Paused != nil || n != 1 {
+		t.Fatalf("paused %+v, ended %d times", kept.Paused, n)
+	}
+}

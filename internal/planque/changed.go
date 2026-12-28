@@ -84,7 +84,16 @@ func (s *Server) endFalsePause(ctx context.Context, g *Grant) {
 		g.Paused = nil
 		g.event(now, "goes on: "+was.Tool+" is what was approved, and nothing had changed")
 	}
-	if err := s.saveGrant(ctx, g); err != nil {
+	err = s.saveGrant(ctx, g)
+	if errors.Is(err, store.ErrCondition) {
+		// Another call on this connection looked at it first: what it kept counts, and is kept once.
+		var kept *Grant
+		if kept, err = s.loadGrant(ctx, g.Tenant, g.ID); err == nil {
+			*g = *kept
+			return
+		}
+	}
+	if err != nil {
 		g.Paused = &was
 		s.log().WarnContext(ctx, "a pause looked at again wasn't kept", slog.String("grant", g.ID), logerr.Err(err))
 		return
