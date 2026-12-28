@@ -38,7 +38,6 @@ The one global lease becomes **one lease per site**, in planque's store.
 - **One session can't hold a site for long.** A session's site leases last exactly as long as its own lease on the account's browser, which planque already bounds by kind:
   - a taf's call: its deadline plus 30 seconds, at most 5 minutes;
   - the owner's sign-in view, or a send handed to the person: 10 minutes;
-  - a sign-in's health check: 1 minute (`healthLease`, `internal/planque/health.go`).
   - So no session holds any site past 10 minutes, and a call's session (most of them) about a minute. A session that ends sooner frees its sites at once.
   - A browser connection lists at most 20 sites, so that's the most one session can hold.
   - The lease is taken before the call's pages are known (a step acts on the page the session restores, not on an address in the call), so the bound is the hold time, not a count of sites.
@@ -206,7 +205,6 @@ The one global lease becomes **one lease per site**, in planque's store.
   - **The tests:**
     - an account with no credits and N sessions asking leaves the desired count unchanged, and none of them is in line;
     - an account whose credits cover one session, with N sessions asking at once, adds exactly one to the waiting count. The other N−1 are refused in the credit words, and none of them is in line.
-- **A sign-in's health check** (a 1-minute lease, at most once a day for each connection and site, `internal/planque/health.go`) is planque's own cost, like the spare. It takes no hold and is never refused for credits, so an account with none still hears that a saved sign-in is about to stop working.
 - A session that started is never stopped for credits mid-page. What happens to the taf's next step when credits run out is tafs cloud's half (the account's card limit).
 - **The count, here:** a session costs from its lease to its close, in whole seconds, because that's the time its task is held. A session that never hands back is counted to its lease's end, the most it could have held, which is also what its hold covered. **A hold that's never settled** (planque stops mid-session, so no close comes) settles to its full hold at its bound, the lease's end: never to zero, and never kept open past it.
 - **Rounded once per run** (the owner's rate: 1 credit a minute, rounded up once per run with its AI credits). Each hold of a taf's call names the kiff/agents run KIFF signed on the call's permit (`run`), and a hand-over's later hold names the same run, so KIFF counts the run's browser seconds together and rounds them once with its AI credits: 20 calls of 5 s in one run use 2 credits, not 20. A session in no run (a sign-in view, a call whose permit names none) names none and is rounded on its own. The holds stay one a call: they only reserve.

@@ -309,28 +309,6 @@ func TestMoreSitesThanTheMostAreRefusedWithNoneTaken(t *testing.T) {
 	}
 }
 
-// A health check leases the site it checks: while another account's
-// session holds that site, the check doesn't run beside it.
-func TestAHealthCheckWaitsForItsSitesLease(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	// The checker stamps each host it loads in res: a stamp is a check that ran.
-	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract}, res: browser.Pace{}, loads: []string{"ran.example"}}
-	s := warmServer(c, &now)
-	held := siteSession(t, s, "t_a", []string{"mail.example"}, nil, now.Add(time.Minute))
-	g := &Grant{ID: "g_b", Tenant: "t_b"}
-	rec := s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
-	if c.res["ran.example"] != 0 || rec.Verdict != browser.HealthUnknown {
-		t.Fatalf("the check ran beside the session on its site: %v %+v", c.res, rec)
-	}
-	// On another site, the same check runs.
-	rec = s.runHealth(ctx, g, "shop.example", HealthPage{URL: "https://shop.example/account", Shows: "Orders"}, []byte(`{"cookies":[]}`), 0)
-	if c.res["ran.example"] == 0 {
-		t.Fatalf("a check on a free site didn't run: %+v", rec)
-	}
-	s.dropBrowserLease(ctx, held)
-}
-
 // A sign-in view leases its grant's sites: while another account's session
 // holds one, the view isn't opened, and no session starts.
 func TestASignInViewWaitsForItsGrantsSites(t *testing.T) {

@@ -154,21 +154,6 @@ func TestBrowserHoldsAreOffUntilSwitchedOn(t *testing.T) {
 	}
 }
 
-// A sign-in's health check is planque's own cost: it takes no hold, and an
-// account with no credits still hears that its sign-in is about to stop.
-func TestASignInHealthCheckHoldsNoCredits(t *testing.T) {
-	e, g := healthEnv(t)
-	e.s.BrowserHolds = true
-	e.kiff.BrowserCredits = map[string]int64{}
-	e.signIn(g, time.Now().Add(20*24*time.Hour))
-	if st, out := e.health(g, "POST"); st != 200 || len(e.b.Checks) != 1 {
-		t.Fatalf("a health check with no credits: %d %v", st, out)
-	}
-	if holds := e.kiff.BrowserHoldsMade(); len(holds) != 0 {
-		t.Fatalf("a health check held credits: %+v", holds)
-	}
-}
-
 // A held send handed to the person keeps the call's session past its lease:
 // the added window is a second hold, from where the call's ends, and both
 // settle once when the session ends, from the view's kept record (the key

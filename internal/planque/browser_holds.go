@@ -31,8 +31,7 @@ import (
 //     lease (send_hand.go): the added window is a second hold, and a
 //     hand-over KIFF won't hold isn't made.
 //
-// A sign-in's health check (takeBrowserSlot) and the owner's own Chrome hold
-// nothing.
+// The owner's own Chrome holds nothing.
 
 const (
 	// browserHoldWait is how long planque waits for KIFF's hold: KIFF waits

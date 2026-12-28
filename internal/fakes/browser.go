@@ -162,10 +162,6 @@ type Browser struct {
 	// the focus would put it: the text is added to its value, so the next
 	// look shows it. Empty: typing fills no field.
 	TypeInto string
-	// Checks are the sign-in health checks run, in order; HealthDown makes
-	// the next ones fail as a worker that couldn't start would.
-	Checks     []browser.HealthCheck
-	HealthDown bool
 	// held are the open sessions by id, for Resume.
 	held        map[string]*browserSession
 	seq         int
@@ -603,7 +599,7 @@ func (s *browserSession) Do(_ context.Context, step browser.Step) (browser.Page,
 	case ShopCheckout + "#apply":
 		next = ShopCheckout
 	case ShopLogin + "#signin":
-		s.state = []byte(`{"cookies":[{"name":"session","value":"signed-in"}]}`)
+		s.state = []byte(`{"cookies":[{"name":"session","value":"signed-in","domain":"shop.example"}]}`)
 		next = ShopItem
 	case ShopSearch + "#go":
 		next = ShopResults
@@ -802,7 +798,7 @@ func (s *browserSession) Input(ctx context.Context, in browser.Input) error {
 	case "key":
 		s.b.mu.Lock()
 		if s.page.URL == ShopLogin && in.Key == "Enter" && s.typedPassword {
-			s.state = []byte(`{"cookies":[{"name":"session","value":"signed-in"}]}`)
+			s.state = []byte(`{"cookies":[{"name":"session","value":"signed-in","domain":"shop.example"}]}`)
 			p, _ := s.b.page(ShopItem)
 			s.page = p
 		}
@@ -902,27 +898,6 @@ func (b *Browser) StepsJSON() string {
 	defer b.mu.Unlock()
 	raw, _ := json.Marshal(b.Steps)
 	return string(raw)
-}
-
-// Health is a sign-in health check on the shop: signed in when the state
-// holds the shop's sign-in ("signed-in"), which comes back rotated
-// ("signed-in-rotated", as a site that renews it on each visit), signed out
-// otherwise. Nothing is clicked or sent.
-func (b *Browser) Health(_ context.Context, check browser.HealthCheck) (browser.HealthResult, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.HealthDown || b.Down {
-		return browser.HealthResult{}, errors.New("the browser worker is down")
-	}
-	b.Checks = append(b.Checks, check)
-	if !strings.Contains(string(check.State), "signed-in") {
-		return browser.HealthResult{Verdict: browser.HealthSignedOut}, nil
-	}
-	rotated := strings.Replace(string(check.State), "signed-in", "signed-in-rotated", 1)
-	if strings.Contains(string(check.State), "signed-in-rotated") {
-		rotated = string(check.State)
-	}
-	return browser.HealthResult{Verdict: browser.HealthSignedIn, State: []byte(rotated)}, nil
 }
 
 // ReadPage answers the structured read the fake was given (Browser.Tree,

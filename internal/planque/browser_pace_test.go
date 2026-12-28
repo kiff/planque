@@ -313,62 +313,6 @@ func TestOnlyACloseAnswerWritesThePace(t *testing.T) {
 	}
 }
 
-// pacedChecker is a worker that runs health checks with a pace.
-type pacedChecker struct {
-	pacedWorker
-	got browser.Pace
-	res browser.Pace
-	// loads are the hosts the check loads a page on: each is stamped in
-	// its pace when the check runs, as a worker does, after planque sent it.
-	loads []string
-}
-
-func (c *pacedChecker) Health(_ context.Context, chk browser.HealthCheck) (browser.HealthResult, error) {
-	c.got = chk.Pace
-	for _, host := range c.loads {
-		c.res[host] = time.Now().UnixMilli()
-	}
-	return browser.HealthResult{Verdict: browser.HealthUnknown, Pace: c.res}, nil
-}
-
-// A sign-in health check opens a page in a task as a session does: it takes
-// the warm browser's lease, starts with the pace of its own site (and no
-// other host), and hands its own on, checked against the one page it
-// opened.
-func TestAHealthCheckTakesAndHandsOnThePace(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	last := time.Now().Add(-time.Second).UnixMilli()
-	c := &pacedChecker{pacedWorker: pacedWorker{contract: browser.PaceContract, closes: browser.Pace{"shop.example": last, "mail.example": last}}}
-	s := warmServer(c, &now)
-	a, _, _ := s.takeBrowserLease(ctx, "t_a", []string{"lease-a.example"}, now.Add(time.Minute))
-	sess, _ := s.startHosted(ctx, c, a, browser.Start{Grant: "g_a", Sites: []string{"shop.example", "mail.example"}})
-	if _, err := s.closeHosted(ctx, sess, a, nil); err != nil {
-		t.Fatal(err)
-	}
-	s.dropBrowserLease(ctx, a)
-
-	g := &Grant{ID: "g_b", Tenant: "t_b"}
-	c.res, c.loads = browser.Pace{"shop.example": last}, []string{"mail.example"}
-	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
-	if c.got["mail.example"] != last || len(c.got) != 1 {
-		t.Fatalf("the check started with %v, not the last session's pace for its own site alone", c.got)
-	}
-	rec := paceRecord(t, s)
-	if rec.Pace["mail.example"] != c.res["mail.example"] || rec.Pace["shop.example"] != last {
-		t.Fatalf("the slots after a check: %+v", rec)
-	}
-	if site, end := siteRecord(t, s, "mail.example"); site.Taken || site.Lost != 0 || end != 0 {
-		t.Fatalf("the check's site after it: %+v until %d", site, end)
-	}
-	// A check whose pace leaves out the page it opened: that host is lost.
-	c.res, c.loads = browser.Pace{"shop.example": last}, nil
-	s.runHealth(ctx, g, "mail.example", HealthPage{URL: "https://mail.example/account", Shows: "Inbox"}, []byte(`{"cookies":[]}`), 0)
-	if got := paceRecord(t, s).Pace["mail.example"]; got < time.Now().Add(browserPaceSpare-2*time.Second).UnixMilli() {
-		t.Fatalf("a check's own page left out of its pace wasn't counted lost: %d", got)
-	}
-}
-
 // readWorker is a worker task over HTTP that spaces only page loads, as the
 // real one does: an open, and a step that moves to another host. Reads,
 // view acts and steps that stay on the host move no host's last page.
