@@ -4,6 +4,7 @@
 package profile
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kiff/planque/internal/jcs"
@@ -367,7 +369,7 @@ func (p Profile) Validate() error {
 	return nil
 }
 
-// faults is everything wrong with what p holds: of an operation, its first fault.
+// faults is everything wrong with what p holds, each fault at its own field.
 func (p Profile) faults() []fault {
 	var all []fault
 	wrong := func(at string, err error) { all = append(all, fault{at: at, err: err}) }
@@ -412,123 +414,120 @@ func (p Profile) faults() []fault {
 		wrong("operations", fmt.Errorf("profile: 1 to %d operations", MaxOperations))
 		return all
 	}
-	byTool, named := map[string]Operation{}, true
+	byTool := map[string]Operation{}
 	for i, o := range p.Operations {
-		at := listed("operations", i, o.Tool)
+		at := listed("operations", i, o.Tool) + ".tool"
 		if !toolName.MatchString(o.Tool) {
-			named = false
 			wrong(at, fmt.Errorf("profile: operation tool %q: letters, digits, _ . - only", o.Tool))
 		} else if _, dup := byTool[o.Tool]; dup {
-			named = false
 			wrong(at, fmt.Errorf("profile: operation %s is named twice", o.Tool))
 		}
 		byTool[o.Tool] = o
 	}
-	if !named {
-		return all // an operation's own fault is said by its name
-	}
 	for i, o := range p.Operations {
-		if err := p.validateOp(o, byTool); err != nil {
-			wrong(listed("operations", i, o.Tool), fmt.Errorf("profile: operation %s: %w", o.Tool, err))
+		at := listed("operations", i, o.Tool)
+		for _, f := range p.opFaults(o, byTool) {
+			wrong(at+"."+f.at, fmt.Errorf("profile: operation %s: %w", cmp.Or(o.Tool, strconv.Itoa(i+1)), f.err))
 		}
 	}
 	return all
 }
 
-func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
+// opFaults is what's wrong with o, each fault at its own field: nobody puts one right to be told of the next.
+func (p Profile) opFaults(o Operation, byTool map[string]Operation) []fault {
+	var all []fault
+	wrong := func(at string, err error) { all = append(all, fault{at: at, err: err}) }
 	if strings.TrimSpace(o.Title) == "" || len(o.Title) > 80 {
-		return errors.New("title says what it does, 1 to 80 characters")
+		wrong("title", errors.New("title says what it does, 1 to 80 characters"))
 	}
 	if o.Claim != "" && (!claimKind.MatchString(o.Claim) || o.Resource == nil) {
-		return errors.New("claim is a lowercase kind of action (letters and _, up to 32) on an operation with a resource")
+		wrong("claim", errors.New("claim is a lowercase kind of action (letters and _, up to 32) on an operation with a resource"))
 	}
 	if r := o.ClaimRelated; r != nil && (o.Kind != "write" || r.Kind != "refund" || !pathExpr.MatchString(r.Path)) {
-		return errors.New(`claim_related is {kind: "refund", path} on a write: the dotted path of the related charge in its amount lookup's read`)
+		wrong("claim_related", errors.New(`claim_related is {kind: "refund", path} on a write: the dotted path of the related charge in its amount lookup's read`))
 	}
 	if o.CardMayBuy && !checkoutBlockPay(p, o) {
-		return errors.New("card_may_buy is only on the reviewed browser entry's pay, held for its owner by ask_each_call")
+		wrong("card_may_buy", errors.New("card_may_buy is only on the reviewed browser entry's pay, held for its owner by ask_each_call"))
 	}
 	switch o.Kind {
 	case "read":
 		if o.Effect != "" || o.Amount != nil || o.VerifyRead != nil || o.Marker != nil || o.StatusRead != nil || o.NoEffect != nil || o.Completes != nil || o.Claim != "" || o.AskEachCall {
-			return errors.New("a read has no effect, amount, verify_read, marker, status_read, no_effect, completes, claim or ask_each_call")
+			wrong("effect", errors.New("a read has no effect, amount, verify_read, marker, status_read, no_effect, completes, claim or ask_each_call"))
 		}
 	case "write":
 		switch o.Effect {
 		case EffectDraft, EffectSends, EffectWrites, EffectRecordsMoney, EffectMovesMoney, EffectOpensPages:
 		default:
-			return errors.New("effect is none_until_approved, sends, writes, records_money, moves_money or opens_pages")
+			wrong("effect", errors.New("effect is none_until_approved, sends, writes, records_money, moves_money or opens_pages"))
 		}
 		if o.Effect == EffectOpensPages && p.Source != "catalog" {
-			return errors.New("opens_pages comes only from a catalog entry merged by review (a browser's open)")
+			wrong("effect", errors.New("opens_pages comes only from a catalog entry merged by review (a browser's open)"))
 		}
 	default:
-		return errors.New(`kind is "read" or "write"`)
+		wrong("kind", errors.New(`kind is "read" or "write"`))
 	}
 	switch o.Shape {
 	case "", "single", "batch":
 	default:
-		return errors.New(`shape is "single" or "batch"`)
+		wrong("shape", errors.New(`shape is "single" or "batch"`))
 	}
 	if r := o.Resource; r != nil {
 		if (r.Arg == "") == (r.Path == "") {
-			return errors.New("resource names its arg or its path, one of them")
+			wrong("resource", errors.New("resource names its arg or its path, one of them"))
 		}
 		if r.Path != "" && !argPath.MatchString(r.Path) {
-			return errors.New("resource.path is a dotted path in the call's arguments, names only")
+			wrong("resource.path", errors.New("resource.path is a dotted path in the call's arguments, names only"))
 		}
 		if strings.TrimSpace(r.Noun) == "" || len(r.Noun) > 40 {
-			return errors.New("resource.noun says what it is, 1 to 40 characters")
+			wrong("resource.noun", errors.New("resource.noun says what it is, 1 to 40 characters"))
 		}
 		if r.Outside != nil && o.Effect != EffectSends && o.Effect != EffectDraft {
-			return errors.New("resource.outside is only for a sends operation, or a draft (none_until_approved), true or false")
+			wrong("resource.outside", errors.New("resource.outside is only for a sends operation, or a draft (none_until_approved), true or false"))
 		}
 		if r.Only != nil && (o.Effect != EffectSends || r.Outside == nil || !*r.Outside || len(r.Only) == 0) {
-			return errors.New("resource.only is who a message can reach, on a sends operation that says outside: true")
+			wrong("resource.only", errors.New("resource.only is who a message can reach, on a sends operation that says outside: true"))
 		}
 	}
-	if o.Money() != (o.Amount != nil) {
-		if o.Money() {
-			return errors.New("a money operation says where its amount is (amount)")
-		}
-		return errors.New("only records_money or moves_money has an amount")
+	if o.Kind == "write" && o.Money() && o.Amount == nil {
+		wrong("amount", errors.New("a money operation says where its amount is (amount)"))
+	}
+	if o.Kind == "write" && !o.Money() && o.Amount != nil {
+		wrong("amount", errors.New("only records_money or moves_money has an amount"))
 	}
 	if a := o.Amount; a != nil {
-		if err := validateAmount(*a, byTool, checkoutBlockPay(p, o)); err != nil {
-			return err
-		}
+		all = append(all, amountFaults(*a, byTool, checkoutBlockPay(p, o))...)
 	}
 	if v := o.VerifyRead; v != nil {
 		if err := readOf(v.Tool, v.Args, byTool); err != nil {
-			return fmt.Errorf("verify_read: %w", err)
+			wrong("verify_read", fmt.Errorf("verify_read: %w", err))
 		}
 		if (v.AmountPath == "") == (v.DoneWhen == nil) {
-			return errors.New("verify_read gives amount_path or done_when, one of them")
+			wrong("verify_read", errors.New("verify_read gives amount_path or done_when, one of them"))
 		}
 		if v.AmountPath != "" && !o.Money() {
-			return errors.New("verify_read.amount_path is for a money operation")
+			wrong("verify_read.amount_path", errors.New("verify_read.amount_path is for a money operation"))
 		}
 		if v.AmountPath != "" && !pathExpr.MatchString(v.AmountPath) {
-			return errors.New("verify_read.amount_path is a dotted path")
+			wrong("verify_read.amount_path", errors.New("verify_read.amount_path is a dotted path"))
 		}
 		if d := v.DoneWhen; d != nil && (!pathExpr.MatchString(d.Path) || d.Equals == "") {
-			return errors.New("verify_read.done_when is a dotted path and the value it equals")
+			wrong("verify_read.done_when", errors.New("verify_read.done_when is a dotted path and the value it equals"))
 		}
 	}
 	if m := o.Marker; m != nil && !pathExpr.MatchString(m.Field) {
-		return errors.New("marker.field is a dotted path")
+		wrong("marker", errors.New("marker.field is a dotted path"))
 	}
 	if s := o.StatusRead; s != nil {
 		if s.None != "" {
 			if s.Tool != "" || s.Match != "" || len(s.Args) > 0 {
-				return errors.New("status_read none quotes the vendor's docs, and names no read")
+				wrong("status_read", errors.New("status_read none quotes the vendor's docs, and names no read"))
 			}
 		} else {
 			if err := readOf(s.Tool, s.Args, byTool); err != nil {
-				return fmt.Errorf("status_read: %w", err)
+				wrong("status_read", fmt.Errorf("status_read: %w", err))
 			}
 			if !pathExpr.MatchString(s.Match) {
-				return errors.New("status_read.match is the result path compared with the operation id")
+				wrong("status_read.match", errors.New("status_read.match is the result path compared with the operation id"))
 			}
 		}
 	}
@@ -537,61 +536,62 @@ func (p Profile) validateOp(o Operation, byTool map[string]Operation) error {
 		// may establish no effect. Timeouts, redirects and server errors
 		// cannot establish it.
 		if p.Source != "catalog" {
-			return errors.New("no_effect comes only from a catalog entry merged by review (reviewed catalog only)")
-		}
-		if len(n.Statuses) == 0 || len(n.Statuses) > maxNoEffectStatuses || !strings.HasPrefix(n.Docs, "https://") {
-			return errors.New("no_effect lists its statuses and the vendor's docs (an https link)")
+			wrong("no_effect", errors.New("no_effect comes only from a catalog entry merged by review (reviewed catalog only)"))
+		} else if len(n.Statuses) == 0 || len(n.Statuses) > maxNoEffectStatuses || !strings.HasPrefix(n.Docs, "https://") {
+			wrong("no_effect", errors.New("no_effect lists its statuses and the vendor's docs (an https link)"))
 		}
 		for _, s := range n.Statuses {
 			if s < 400 || s > 499 || s == 408 {
-				return fmt.Errorf("no_effect: %d can't mean nothing happened (unknown outcome)", s)
+				wrong("no_effect", fmt.Errorf("no_effect: %d can't mean nothing happened (unknown outcome)", s))
 			}
 		}
 	}
 	for _, a := range o.RequiredArguments {
 		if !toolName.MatchString(a) {
-			return fmt.Errorf("required_arguments: %q isn't an argument name", a)
+			wrong("required_arguments", fmt.Errorf("required_arguments: %q isn't an argument name", a))
 		}
 	}
 	if u := o.RecordURL; u != "" {
 		if p.Source != "catalog" {
-			return errors.New("record_url comes only from a catalog entry merged by review (reviewed catalog only)")
-		}
-		if err := checkRecordURL(u); err != nil {
-			return fmt.Errorf("record_url: %w", err)
+			wrong("record_url", errors.New("record_url comes only from a catalog entry merged by review (reviewed catalog only)"))
+		} else if err := checkRecordURL(u); err != nil {
+			wrong("record_url", fmt.Errorf("record_url: %w", err))
 		}
 	}
 	if l := o.LabelRead; l != nil {
 		if o.Resource == nil {
-			return errors.New("label_read names the resource's own name, so the operation needs a resource")
+			wrong("label_read", errors.New("label_read names the resource's own name, so the operation needs a resource"))
 		}
 		if err := readOf(l.Tool, l.Args, byTool); err != nil {
-			return fmt.Errorf("label_read: %w", err)
+			wrong("label_read", fmt.Errorf("label_read: %w", err))
 		}
 		if !pathExpr.MatchString(l.Path) {
-			return errors.New("label_read.path is a dotted path")
+			wrong("label_read.path", errors.New("label_read.path is a dotted path"))
 		}
 	}
 	if c := o.Case; c != nil {
 		if err := validateCase(o, *c, byTool); err != nil {
-			return fmt.Errorf("case: %w", err)
+			wrong("case", fmt.Errorf("case: %w", err))
 		}
 	}
 	if c := o.Completes; c != nil {
-		switch {
-		case !eventSlug.MatchString(c.Event):
-			return errors.New("completes.event is the app's event slug")
-		case !pathExpr.MatchString(c.Key):
-			return errors.New("completes.key is a dotted path in the call's result")
-		case !pathExpr.MatchString(c.EventKey):
-			return errors.New("completes.event_key is a dotted path in the event's payload")
-		case c.TimeoutS < MinTimeout || c.TimeoutS > MaxTimeout:
-			return fmt.Errorf("completes.timeout_s is %d to %d seconds", MinTimeout, MaxTimeout)
-		case strings.TrimSpace(c.Words) == "" || len(c.Words) > 160 || strings.ContainsAny(c.Words, "\n\r"):
-			return errors.New("completes.words say what the wait is, on one line, at most 160 characters")
+		if !eventSlug.MatchString(c.Event) {
+			wrong("completes.event", errors.New("completes.event is the app's event slug"))
+		}
+		if !pathExpr.MatchString(c.Key) {
+			wrong("completes.key", errors.New("completes.key is a dotted path in the call's result"))
+		}
+		if !pathExpr.MatchString(c.EventKey) {
+			wrong("completes.event_key", errors.New("completes.event_key is a dotted path in the event's payload"))
+		}
+		if c.TimeoutS < MinTimeout || c.TimeoutS > MaxTimeout {
+			wrong("completes.timeout_s", fmt.Errorf("completes.timeout_s is %d to %d seconds", MinTimeout, MaxTimeout))
+		}
+		if strings.TrimSpace(c.Words) == "" || len(c.Words) > 160 || strings.ContainsAny(c.Words, "\n\r") {
+			wrong("completes.words", errors.New("completes.words say what the wait is, on one line, at most 160 characters"))
 		}
 	}
-	return nil
+	return all
 }
 
 // checkRecordURL accepts an https address at a host, with no credentials in
@@ -659,25 +659,28 @@ func checkoutBlockPay(p Profile, o Operation) bool {
 // minor units at EUR's scale.
 const WholeAmount = `, such as {"from":"argument","arg":"amount","format":"integer_minor","scale":2,"unit":"EUR"}`
 
-func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) error {
+func amountFaults(a Amount, byTool map[string]Operation, browserPay bool) []fault {
+	var all []fault
+	wrong := func(at string, err error) { all = append(all, fault{at: at, err: err}) }
 	switch a.From {
 	case "argument":
 		if a.Arg == "" || a.Path != "" || a.Read != nil {
-			return errors.New("an amount from an argument names only its arg")
+			wrong("amount", errors.New("an amount from an argument names only its arg"))
 		}
 	case "path":
 		if a.Path == "" || a.Arg != "" || a.Read != nil || !argPath.MatchString(a.Path) {
-			return errors.New("an amount from a path names only its dotted path in the call's arguments, names only")
+			wrong("amount", errors.New("an amount from a path names only its dotted path in the call's arguments, names only"))
 		}
 	case "read":
 		if a.Read == nil || a.Arg != "" || a.Path != "" {
-			return errors.New("an amount from a read names only its read")
+			wrong("amount", errors.New("an amount from a read names only its read"))
+			break
 		}
 		if err := readOf(a.Read.Tool, a.Read.Args, byTool); err != nil {
-			return fmt.Errorf("amount.read: %w", err)
+			wrong("amount.read", fmt.Errorf("amount.read: %w", err))
 		}
 		if !pathExpr.MatchString(a.Read.Path) {
-			return errors.New("amount.read.path is a dotted path")
+			wrong("amount.read", errors.New("amount.read.path is a dotted path"))
 		}
 	case "checkout_block":
 		// The connection server's signed block for the pay says the amount,
@@ -685,49 +688,47 @@ func validateAmount(a Amount, byTool map[string]Operation, browserPay bool) erro
 		e, iso := ISOExponent(a.Unit)
 		switch {
 		case !browserPay:
-			return errors.New("an amount from a checkout block is only a reviewed browser's pay's (browse_pay, moves_money, ask_each_call)")
+			wrong("amount", errors.New("an amount from a checkout block is only a reviewed browser's pay's (browse_pay, moves_money, ask_each_call)"))
 		case a.Arg != "" || a.Path != "" || a.Read != nil || a.UnitRead != nil:
-			return errors.New("an amount from a checkout block names no arg, path, read or unit_read")
+			wrong("amount", errors.New("an amount from a checkout block names no arg, path, read or unit_read"))
 		case a.Format != "integer_minor" || !iso || a.Scale != e:
-			return errors.New("an amount from a checkout block is integer_minor at its unit's ISO 4217 exponent")
+			wrong("amount", errors.New("an amount from a checkout block is integer_minor at its unit's ISO 4217 exponent"))
 		}
 	default:
-		return errors.New(`amount.from is "argument", "path", "read" or "checkout_block"` + WholeAmount)
+		wrong("amount.from", errors.New(`amount.from is "argument", "path", "read" or "checkout_block"`+WholeAmount))
 	}
 	switch a.Format {
 	case "integer_minor", "decimal_string":
 	default:
-		return errors.New(`amount.format is "integer_minor" or "decimal_string"` + WholeAmount)
+		wrong("amount.format", errors.New(`amount.format is "integer_minor" or "decimal_string"`+WholeAmount))
 	}
 	if a.Scale < 0 || a.Scale > maxScale {
-		return fmt.Errorf("amount.scale is 0 to %d", maxScale)
+		wrong("amount.scale", fmt.Errorf("amount.scale is 0 to %d", maxScale))
 	}
 	if (a.Unit == "") == (a.UnitRead == nil) {
-		return errors.New("amount gives its unit or its unit_read, one of them" + WholeAmount)
+		wrong("amount.unit", errors.New("amount gives its unit or its unit_read, one of them"+WholeAmount))
 	}
-	if a.Unit != "" && !unitCode.MatchString(a.Unit) {
-		return errors.New("amount.unit is an ISO 4217 code, such as EUR")
-	}
-	if a.Unit != "" {
+	if exp, iso := ISOExponent(a.Unit); a.Unit != "" {
 		// The scale is the currency's own minor unit: JPY at 2 would count 800
 		// yen as 8, and the owner's limits would hold 100 times what they read.
-		exp, iso := ISOExponent(a.Unit)
-		if !iso {
-			return fmt.Errorf("amount.unit %s isn't an ISO 4217 currency code, such as EUR", a.Unit)
-		}
-		if a.Scale != exp {
-			return fmt.Errorf("amount.scale for %s is %d, its minor unit", a.Unit, exp)
+		switch {
+		case !unitCode.MatchString(a.Unit):
+			wrong("amount.unit", errors.New("amount.unit is an ISO 4217 code, such as EUR"))
+		case !iso:
+			wrong("amount.unit", fmt.Errorf("amount.unit %s isn't an ISO 4217 currency code, such as EUR", a.Unit))
+		case a.Scale != exp:
+			wrong("amount.scale", fmt.Errorf("amount.scale for %s is %d, its minor unit", a.Unit, exp))
 		}
 	}
 	if r := a.UnitRead; r != nil {
 		if err := readOf(r.Tool, r.Args, byTool); err != nil {
-			return fmt.Errorf("amount.unit_read: %w", err)
+			wrong("amount.unit_read", fmt.Errorf("amount.unit_read: %w", err))
 		}
 		if !pathExpr.MatchString(r.Path) {
-			return errors.New("amount.unit_read.path is a dotted path")
+			wrong("amount.unit_read", errors.New("amount.unit_read.path is a dotted path"))
 		}
 	}
-	return nil
+	return all
 }
 
 // NarrowedParams is where a broad tool narrowed to one operation takes the
@@ -869,6 +870,6 @@ func kindOf(t reflect.Type) string {
 	case reflect.Bool:
 		return "true or false"
 	default:
-		return "a number"
+		return "a whole number"
 	}
 }

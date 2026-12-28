@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kiff/planque/internal/openapi"
@@ -185,7 +186,17 @@ func eachOnce(errs []error) string {
 			said = append(said, err.Error())
 		}
 	}
-	return strings.Join(said, "; ")
+	all, left := "", len(said)
+	for _, one := range said {
+		if len(one) > maxFaultWords/8 {
+			one = strings.ToValidUTF8(one[:maxFaultWords/8], "") + "…" // a name of its sender's, as long as they like
+		}
+		if len(all)+len(one) > maxFaultWords/2 {
+			return all + "; and " + strconv.Itoa(left) + " more"
+		}
+		all, left = strings.TrimPrefix(all+"; "+one, "; "), left-1
+	}
+	return all
 }
 
 // operationOf is where snap has the operation, or -1.

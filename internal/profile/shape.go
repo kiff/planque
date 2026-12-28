@@ -104,8 +104,8 @@ func Faults(raw []byte) []error {
 		var p Profile
 		_ = json.Unmarshal(raw, &p) // what's of the wrong kind is said already, and the rest is read
 		for _, f := range p.faults() {
-			if !slices.ContainsFunc(r.kinds, func(k fault) bool { return k.at == f.at || strings.HasPrefix(k.at, f.at+".") }) {
-				all = append(all, errors.New(strings.TrimPrefix(f.err.Error(), "profile: ")))
+			if !slices.ContainsFunc(r.kinds, func(k fault) bool { return inside(k.at, f.at) || inside(f.at, k.at) }) {
+				all = append(all, errors.New(strings.TrimSuffix(strings.TrimPrefix(f.err.Error(), "profile: "), WholeAmount)))
 			}
 		}
 	}
@@ -126,6 +126,9 @@ type fault struct {
 	at, says string
 	err      error
 }
+
+// inside says the field at is the field of, or one in it.
+func inside(at, of string) bool { return at == of || strings.HasPrefix(at, of+".") }
 
 // object is v held against t's fields, as encoding/json reads them: a name in any letter case.
 func (r *read) object(v any, t reflect.Type, at string) {
