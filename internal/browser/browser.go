@@ -565,7 +565,7 @@ type Start struct {
 type HeldSendError struct {
 	Method string
 	Origin string
-	// Passed: a send a reviewed row let through went during the same step,
+	// Passed: the form its person approved went during the same step,
 	// so the step did send something.
 	Passed bool
 	// Hold and Digest name the send kept paused for the person (held.go):
