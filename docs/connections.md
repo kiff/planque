@@ -1025,6 +1025,12 @@ one page, which looks the same. So after a day one firing goes, the answer is
 `signed_in` by itself, whatever cookies the site gives later: only the person's
 own step does that.
 
+**None is held without a word to its person.** Before the first firing held for
+an end, planque tells KIFF which site ended the sign-in, by the notice it sends
+when a vendor signs a connection out (`site_signed_out`), and KIFF alerts the
+people who see the taf: once for each end. Where KIFF doesn't take it, that
+firing goes, and the next one tells it again.
+
 `signed_in` only says something. It lifts no held call, skips no Card and stands
 in for no answer of KIFF's. What's kept is times, for each connection and site,
 beside the sealed sign-ins: never an address, a cookie's name or value, or

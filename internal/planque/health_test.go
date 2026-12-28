@@ -202,6 +202,53 @@ func TestAPageSentToTheSignInSaysSignedOut(t *testing.T) {
 	}
 }
 
+// A firing is held only once KIFF has taken the news for the people who see
+// the taf: which site, once for each end, however it was seen to end. Where
+// KIFF doesn't take it the firing goes, and the next one tells it again. A
+// read tells nobody.
+func TestAFiringIsHeldOnlyOnceItsPersonIsTold(t *testing.T) {
+	for name, end := range map[string]func(e *browserEnv, g *Grant, at time.Time){
+		"a page sent to the sign-in": func(e *browserEnv, g *Grant, at time.Time) {
+			e.signIn(g, at.Add(90*24*time.Hour))
+			e.stopClock(at.Add(time.Hour))
+			e.sendsToSignIn(fakes.ShopItem, true)
+			e.opens(g)
+		},
+		"its cookies' end": func(e *browserEnv, g *Grant, at time.Time) {
+			e.signIn(g, at.Add(time.Hour))
+			e.stopClock(at.Add(time.Hour))
+		},
+	} {
+		e, g := healthEnv(t)
+		at := time.Now().Truncate(time.Second)
+		e.stopClock(at)
+		end(e, g, at)
+		if got := e.says(g, "GET"); got != "signed_out true" || len(e.kiff.SignedOutSeen()) != 0 {
+			t.Fatalf("%s, a read: %s, %v", name, got, e.kiff.SignedOutSeen())
+		}
+		e.kiff.SetSignedOutDown(true)
+		if got := e.says(g, "POST"); got != "unknown true" {
+			t.Fatalf("%s, held with nobody told: %s", name, got)
+		}
+		e.kiff.SetSignedOutDown(false)
+		for range 2 {
+			if got := e.says(g, "POST"); got != "signed_out true" {
+				t.Fatalf("%s, told: %s", name, got)
+			}
+		}
+		want := kiff.SignedOut{Grant: g.ID, Agent: g.Request.Agent, Vendor: "shop.example", Reason: siteSignedOut, SignedOutAt: at.Add(time.Hour).UTC().Format(time.RFC3339)}
+		if got := e.kiff.SignedOutSeen(); len(got) != 1 || got[0] != want {
+			t.Fatalf("%s, KIFF was told %v, want %v once", name, got, want)
+		}
+		// The next end is news again.
+		e.signIn(g, at.Add(2*time.Hour))
+		e.stopClock(at.Add(3 * time.Hour))
+		if got := e.says(g, "POST"); got != "signed_out true" || len(e.kiff.SignedOutSeen()) != 2 {
+			t.Fatalf("%s, its next end: %s, %v", name, got, e.kiff.SignedOutSeen())
+		}
+	}
+}
+
 // What says that a site sent a taf to its sign-in, on two unrelated sites:
 // another page than the one asked for, with a password field on it.
 func TestWhatSendsATafToASignIn(t *testing.T) {

@@ -29,6 +29,10 @@ import (
 // anything of a page. A signed-out verdict is for the owner's own step
 // ("Your turn"); planque never signs in.
 
+// siteSignedOut is the reason KIFF is told: a site's saved sign-in ended, in
+// the hosted browser.
+const siteSignedOut = "site_signed_out"
+
 // healthHold is how long a page sent on to a sign-in holds a taf's firings.
 // Some sites ask a signed-in person for the password again before one page,
 // which looks the same: after this, a firing goes and its run finds out.
@@ -142,6 +146,8 @@ type healthRecord struct {
 	// LetGo: a firing went once healthHold had passed. Nobody knows since
 	// whether the sign-in holds, until a page says so again.
 	LetGo bool `json:"let_go,omitempty"`
+	// ToldFor is the end KIFF was last told of, so a person hears of one once.
+	ToldFor time.Time `json:"told_for,omitzero"`
 }
 
 // healthSite is one site's answer. Kept says whether the person has signed
@@ -209,8 +215,8 @@ func (s *Server) grantHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 // siteHealth is one site's answer from what's kept. For a firing, a sign-in
-// seen to have ended more than healthHold ago is unknown: the run goes, and
-// what its pages do is the news.
+// seen to have ended more than healthHold ago is unknown, and so is one
+// nobody could be told of: the run goes, and what its pages do is the news.
 func (s *Server) siteHealth(ctx context.Context, g *Grant, site string, rec browserStateRecord, firing bool) healthSite {
 	out := healthSite{Site: site, Verdict: healthUnknown}
 	yes, no := true, false
@@ -228,7 +234,7 @@ func (s *Server) siteHealth(ctx context.Context, g *Grant, site string, rec brow
 	}
 	now := s.now().UTC()
 	seen := func(verdict string, at time.Time) healthSite {
-		if verdict == healthSignedOut && firing && !now.Before(at.Add(healthHold)) {
+		if verdict == healthSignedOut && firing && (!now.Before(at.Add(healthHold)) || !s.heldIsTold(ctx, g, site, at)) {
 			return out
 		}
 		out.Verdict, out.CheckedAt = verdict, &at
@@ -262,6 +268,36 @@ func (s *Server) siteHealth(ctx context.Context, g *Grant, site string, rec brow
 		}
 	}
 	return seen(healthSignedOut, sent.SignedOutAt)
+}
+
+// heldIsTold says that KIFF has taken the news of g's sign-in at site, ended
+// at at, for the people who see the taf: told now, unless it was before. A
+// run held without a word is a job lost, so none is held where it's false.
+func (s *Server) heldIsTold(ctx context.Context, g *Grant, site string, at time.Time) bool {
+	ctx = context.WithoutCancel(ctx)
+	var rec healthRecord
+	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skHealth(g.ID, site), &rec)
+	ver := it.Ver
+	cond := store.Cond{Ver: &ver}
+	switch {
+	case errors.Is(err, errNotFound):
+		it, cond = store.Item{PK: tenantPK(g.Tenant), SK: skHealth(g.ID, site)}, store.Cond{NotExists: true}
+	case err != nil:
+		s.log().WarnContext(ctx, "sign-in health not read", slog.String("grant", g.ID), slog.String("site", site), logerr.Err(err))
+		return false
+	case rec.ToldFor.Equal(at):
+		return true
+	}
+	if err := s.tellKIFF(ctx, g, site, siteSignedOut, at); err != nil {
+		s.log().WarnContext(ctx, "a site's sign-out not told to KIFF, so no run is held", slog.String("grant", g.ID), slog.String("site", site), logerr.Err(err))
+		return false
+	}
+	it.Ver++
+	rec.ToldFor = at
+	if err := putDoc(ctx, s.KV, it, rec, cond); err != nil && !errors.Is(err, store.ErrCondition) {
+		s.log().WarnContext(ctx, "sign-in health not kept", slog.String("grant", g.ID), slog.String("site", site), logerr.Err(err))
+	}
+	return true
 }
 
 // noteSentToSignIn keeps that a page a taf opened at asked was sent on to a

@@ -277,7 +277,7 @@ type SignedOut struct {
 	Grant       string `json:"grant"`
 	Agent       string `json:"agent"`
 	Vendor      string `json:"vendor"`
-	Reason      string `json:"reason"` // refresh_refused | no_refresh_token
+	Reason      string `json:"reason"` // refresh_refused | no_refresh_token | site_signed_out
 	SignedOutAt string `json:"signed_out_at"`
 }
 
