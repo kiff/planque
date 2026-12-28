@@ -22,13 +22,7 @@ import (
 
 // Invariant: a yes that comes after the browser has gone sends what its person was shown, once, or nothing: planque, its worker and Chromium run together, on a page whose own script sends what stands in it
 func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
-	if _, err := browserworker.ChromePath(""); err != nil {
-		// In CI it must run, so a green run is this test's pass, never a skip.
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			t.Fatal("no Chromium in CI: ", err)
-		}
-		t.Skip(err)
-	}
+	needsChromium(t)
 	// mail is a mail being written, in a plain form.
 	mail := func(above, text, copyTo, loose string) string {
 		return `<!doctype html><title>Mail</title>` + above + `<input type=hidden id=folder value="` + loose + `">` +
@@ -53,36 +47,10 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 		"the page is another by now": {`<!doctype html><title>Mail</title><p>You're signed out</p>`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var mu sync.Mutex
-			page, got := shown, []string(nil)
-			shop := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				defer mu.Unlock()
-				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-				switch {
-				case r.URL.Path == "/robots.txt" || r.URL.Path == "/favicon.ico":
-					http.NotFound(rw, r)
-				case r.Method == http.MethodPost:
-					raw, _ := io.ReadAll(r.Body)
-					body, _ := url.QueryUnescape(string(raw))
-					got = append(got, body)
-					_, _ = rw.Write([]byte(`<!doctype html><title>Mail</title><p>It's sent</p>`))
-				default:
-					_, _ = rw.Write([]byte(page))
-				}
-			}))
-			defer shop.Close()
-			local := &browserworker.Local{Options: browserworker.Options{AllowLocal: true, NavigateWait: 20 * time.Second,
-				Map: map[string]string{"shop.example:443": strings.TrimPrefix(shop.URL, "https://")},
-				Resolve: func(context.Context, string) ([]netip.Addr, error) {
-					return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-				}}}
-			sum := sha256.Sum256([]byte("worker-key"))
-			api := httptest.NewServer((&browserworker.Server{Local: local, KeySHA256: hex.EncodeToString(sum[:]), Idle: time.Minute}).Handler())
-			defer api.Close()
+			shop := newRealShop(t, shown)
 
 			e := newBrowserEnv(t)
-			e.s.Browser = &browser.Client{URL: api.URL, Key: "worker-key"}
+			e.s.Browser = shop.browser
 			g := e.connect()
 			asked := time.Now()
 			out, sc := e.callAt(g, "", asked, browseOpen, map[string]any{"url": "https://shop.example/mail"})
@@ -95,16 +63,13 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 				return map[string]any{"url": "https://shop.example/mail", "read": sc["read"], "steps": []map[string]any{{"click": send, "label": "Send", "submits": true, "form": formOf(at, send)}}}
 			}
 
-			mu.Lock()
-			page = c.later
-			mu.Unlock()
+			shop.serve(c.later)
 			// The yes, eight minutes on: the browser it was asked on is gone.
 			late := asked.Add(8 * time.Minute)
 			back := e.clock(func() time.Time { return late })
 			defer back()
 			out, sc = e.callOn(g, "", "exc_late", late, browseAct, act())
-			mu.Lock()
-			defer mu.Unlock()
+			got := shop.arrived()
 			if c.sends == "" {
 				// The page that writes into its form reads as it did: the form's
 				// own hold stops that one as it's sent.
@@ -118,4 +83,117 @@ func TestALateYesOnTheRealWorkerSendsWhatWasShown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: a quantity that a page's own script sends goes on a yes only where it's what the step typed into its field: planque, its worker and Chromium run together
+func TestAScriptsQuantityOnTheRealWorkerIsTheOneThatWasTyped(t *testing.T) {
+	needsChromium(t)
+	const at = "https://shop.example/pen"
+	// A shop's page with a stock of 20 beside the quantity, whose script sends body.
+	pen := func(body string) string {
+		return `<!doctype html><title>A pen</title><input name=qty aria-label=Quantity value=1><input name=stock aria-label="In stock" value=20>` +
+			`<button type=button onclick="const q = document.querySelector('[name=qty]').value; fetch('/cart', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: ` + body + `})">Add to cart</button>`
+	}
+	for name, c := range map[string]struct {
+		body  string
+		sends []string
+	}{
+		"as it was typed":          {`'qty=' + q`, []string{"qty=2"}},
+		"ten times what was typed": {`'qty=' + q * 10`, nil},
+	} {
+		for when, later := range map[string]time.Duration{"soon": time.Minute, "late": 3 * time.Hour} {
+			t.Run(name+", "+when, func(t *testing.T) {
+				shop := newRealShop(t, pen(c.body))
+				e, g := newHandEnv(t)
+				e.s.Browser = shop.browser
+				asked := time.Now()
+				out, sc := e.callAt(g, "run_a", asked, browseOpen, map[string]any{"url": at})
+				if code(sc) != "" {
+					t.Fatalf("open: %s", out)
+				}
+				page := sc["page"].(map[string]any)
+				steps := []map[string]any{{"fill": refByLabel(page, "fields", "Quantity"), "value": "2", "label": "Quantity"},
+					{"click": refByLabel(page, "controls", "Add to cart"), "label": "Add to cart", "submits": true}}
+				args := map[string]any{"url": at, "read": sc["read"], "steps": steps}
+				out, sc = e.callAt(g, "run_a", asked, browseAct, args)
+				if waits := sc["state"] == "waits"; code(sc) != browser.CodeHeldSend || waits != (c.sends != nil) || len(shop.arrived()) != 0 {
+					t.Fatalf("before the yes: %s %v, arrived %q", out, sc, shop.arrived())
+				}
+				steps[1]["form"] = map[string]any{"method": "post", "action": "https://shop.example/cart", "enctype": "application/x-www-form-urlencoded", "fields": map[string]int{"qty": 1}}
+				yes := asked.Add(later)
+				defer e.clock(func() time.Time { return yes })()
+				out, sc = e.callOn(g, "run_a", "exc_cart", yes, browseAct, args)
+				if got := shop.arrived(); !slices.Equal(got, c.sends) {
+					t.Fatalf("after the yes: sent %q, want %q: %s %v", got, c.sends, out, sc)
+				}
+			})
+		}
+	}
+}
+
+// needsChromium skips a test where there's none, but in CI, where it must run:
+// a green run is the test's pass, never a skip.
+func needsChromium(t *testing.T) {
+	t.Helper()
+	if _, err := browserworker.ChromePath(""); err != nil {
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal("no Chromium in CI: ", err)
+		}
+		t.Skip(err)
+	}
+}
+
+// realShop is https://shop.example as the real worker opens it: it serves one
+// page, and keeps the body of each POST that arrives.
+type realShop struct {
+	browser *browser.Client
+	mu      sync.Mutex
+	page    string
+	got     []string
+}
+
+func newRealShop(t *testing.T, page string) *realShop {
+	t.Helper()
+	s := &realShop{page: page}
+	shop := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch {
+		case r.URL.Path == "/robots.txt" || r.URL.Path == "/favicon.ico":
+			http.NotFound(rw, r)
+		case r.Method == http.MethodPost:
+			raw, _ := io.ReadAll(r.Body)
+			body, _ := url.QueryUnescape(string(raw))
+			s.got = append(s.got, body)
+			_, _ = rw.Write([]byte(`<!doctype html><title>Sent</title><p>It's sent</p>`))
+		default:
+			_, _ = rw.Write([]byte(s.page))
+		}
+	}))
+	t.Cleanup(shop.Close)
+	local := &browserworker.Local{Options: browserworker.Options{AllowLocal: true, NavigateWait: 20 * time.Second,
+		Map: map[string]string{"shop.example:443": strings.TrimPrefix(shop.URL, "https://")},
+		Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		}}}
+	sum := sha256.Sum256([]byte("worker-key"))
+	api := httptest.NewServer((&browserworker.Server{Local: local, KeySHA256: hex.EncodeToString(sum[:]), Idle: time.Minute}).Handler())
+	t.Cleanup(api.Close)
+	s.browser = &browser.Client{URL: api.URL, Key: "worker-key"}
+	return s
+}
+
+// serve makes page what the shop shows from now on.
+func (s *realShop) serve(page string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.page = page
+}
+
+// arrived is each POST's body, in order.
+func (s *realShop) arrived() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.got)
 }
