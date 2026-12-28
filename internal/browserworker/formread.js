@@ -56,7 +56,7 @@
   };
   const fieldsOf = form => [...form.elements].map(el => {
     const f = {tag: el.tagName, type: lower(el.type), name: el.name || '', ref: el.dataset ? el.dataset.planqueRef || '' : '',
-      disabled: el.matches(':disabled'), datalist: !!el.closest('datalist')};
+      disabled: el.matches(':disabled'), datalist: !!el.closest('datalist'), autocomplete: lower(el.getAttribute('autocomplete'))};
     if (el.tagName === 'SELECT') {
       f.chosen = [...el.options].map(o => o.selected && !o.disabled ? o.value : null);
       f.options = [...el.options].map(o => ({value: o.value, text: o.textContent.trim(), disabled: o.disabled}));
@@ -89,7 +89,7 @@
   if (!Array.isArray(was) || now.length !== was.length) return JSON.stringify({why: 'the form has other fields than the read'});
   for (let i = 0; i < now.length; i++) {
     const a = now[i], b = was[i];
-    if (!b || a.tag !== b.tag || a.type !== b.type || a.name !== b.name || a.ref !== b.ref || a.disabled !== b.disabled || a.datalist !== b.datalist || !!a.dirname !== !!b.dirname || JSON.stringify(a.options) !== JSON.stringify(b.options)) {
+    if (!b || a.tag !== b.tag || a.type !== b.type || a.name !== b.name || a.ref !== b.ref || a.disabled !== b.disabled || a.datalist !== b.datalist || a.autocomplete !== b.autocomplete || !!a.dirname !== !!b.dirname || JSON.stringify(a.options) !== JSON.stringify(b.options)) {
       return JSON.stringify({why: 'a field is not the one the read found'});
     }
     if (a.value !== b.value || a.checked !== b.checked || JSON.stringify(a.chosen) !== JSON.stringify(b.chosen)) {
