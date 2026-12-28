@@ -1,0 +1,1 @@
+- **A page's address keeps what it says after its `#`.** Where a part there had a name like a sign-in's code, everything after the `#` was left out, so a taf couldn't tell which region, tab or filter a page showed, or open the same one again. Each part is read by itself now: one that reads as a key stays hidden, and the others stay.

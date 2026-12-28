@@ -1089,7 +1089,12 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// planque answered to this grant, swapped in before any check; any other
 	// masked address is refused, never opened as written.
 	if real, ok := s.unmaskURL(ctx, g, a.URL); !ok {
-		return OpNotSent, browserRefusal(CodeMaskedAddress, "this address has a masked part planque didn't answer to this connection in the last hour: pass the address from a recent read", false)
+		says := "this address has a masked part planque didn't answer to this connection in the last hour: pass the address from a recent read"
+		if base, _, _ := strings.Cut(a.URL, "#"); !isMasked(base) {
+			// Only what stands after its # is masked, so the page itself opens without it, showing what it shows to anyone.
+			says += ", or this one without what stands after its #, and then see which place or filter the page shows"
+		}
+		return OpNotSent, browserRefusal(CodeMaskedAddress, says, false)
 	} else {
 		a.URL = real
 	}

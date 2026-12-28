@@ -161,14 +161,13 @@ var credentialParams = regexp.MustCompile(`(?i)^(token|access_token|id_token|ref
 // client_secret, code_verifier, SAMLResponse), beside the exact names above: the extension's mask.js matches the same.
 var credentialInName = regexp.MustCompile(`(?i)((?:^|[_-])key(?:$|[_-])|magic|bearer|refresh|hmac|hash|token|secret|passw(or)?d|jwt|api[_-]?key|auth[_-]?(key|code)|private[_-]?key|verifier|ticket|saml|credential|nonce|login[_-]?hash|signature|session|otp)`)
 
-// credentialFragment is a fragment that carries a token.
-var credentialFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
+// credentialInFragment is a sign-in's token or code among a fragment's parameters (maskFragmentPairs).
+var credentialInFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
 
 // MaskURL is a link's address with any user info removed, each credential
 // parameter's value masked, in the query and in a fragment that holds
-// parameters (`#/reset?key=…`, `#state=…`), a plain fragment's pieces that read as keys masked (`#<key>`,
-// `#!<id>!<key>`), and a fragment carrying a token
-// dropped; "" when it isn't https. The extension's maskURL answers the same,
+// parameters (`#/reset?key=…`, `#state=…`, `#access_token=…`), and a plain fragment's pieces that read as keys masked
+// (`#<key>`, `#!<id>!<key>`); "" when it isn't https. The extension's maskURL answers the same,
 // case for case (testdata/url-mask.json, a copy of kiff/tafs's
 // vectors/url-mask.json), but for a host that isn't ASCII, which the
 // browser writes in punycode: masked the same, written differently.
@@ -200,54 +199,83 @@ func MaskURL(raw string) string {
 		u.RawQuery = maskQuery(u.RawQuery)
 	}
 	out := u.String()
-	// A fragment route (#/reset/<key>, #!/reset/<key>, #reset/<key>?x=…) is masked as a path, and its query as a query.
-	route, query, routed := strings.Cut(frag, "?")
-	// A whole key comes first: its = padding or a / in it would otherwise send it down the parameter or route path.
-	if hasFrag && frag != "" && !credentialFragment.MatchString(frag) && fragmentWholeKey(route) {
-		out += "#" + url.PathEscape(maskedValue)
-		if routed {
-			out += "?" + maskQuery(query)
-		}
-		return out
-	}
-	isRoute := strings.Contains(route, "/") && !strings.Contains(route, "=")
-	if isRoute {
-		if bang, ok := strings.CutPrefix(route, "!"); ok {
-			route = "!" + maskPath(bang)
-		} else {
-			route = maskPath(route)
-		}
-	} else if !strings.Contains(route, "=") {
-		// A plain fragment (no route, no parameters): each piece between ! or & that reads as a key is masked whole, so a file
-		// share's #<key> or #!<id>!<key> never reaches the taf, and #reviews stays.
-		var b strings.Builder
-		start := 0
-		for i := 0; i <= len(route); i++ {
-			if i < len(route) && route[i] != '!' && route[i] != '&' {
-				continue
-			}
-			if p := route[start:i]; fragmentKey(p) {
-				b.WriteString(url.PathEscape(maskedValue))
-			} else {
-				b.WriteString(p)
-			}
-			if i < len(route) {
-				b.WriteByte(route[i])
-			}
-			start = i + 1
-		}
-		route = b.String()
-	}
-	switch {
-	case !hasFrag || frag == "" || credentialFragment.MatchString(frag):
-	case routed:
-		out += "#" + route + "?" + maskQuery(query)
-	case strings.Contains(frag, "=") && !isRoute:
-		out += "#" + maskQuery(frag)
-	default:
-		out += "#" + route
+	if hasFrag && frag != "" {
+		out += "#" + maskFragment(frag)
 	}
 	return out
+}
+
+// maskFragment is what stands after an address's #, read value by value as the rest of the address is: a route
+// (#/reset/<key>, #!/reset/<key>) as a path, parameters (#state=…, and after a ? of its own) as a query, and a plain
+// piece that reads as a key (a file share's #<key>, #!<id>!<key>) masked whole, so #reviews and #area_type=offices stay.
+// A sign-in's token or code comes back here more than in a query, so a name that only ends in one is hidden too.
+func maskFragment(frag string) string {
+	route, query, routed := strings.Cut(frag, "?")
+	switch {
+	case fragmentWholeKey(route):
+		// A whole key comes first: its = padding or a / in it would otherwise send it down the parameter or route path.
+		route = url.PathEscape(maskedValue)
+	case strings.Contains(route, "="):
+		route = maskFragmentPairs(route)
+	default:
+		route = maskPlace(route)
+	}
+	if routed {
+		route += "?" + maskFragmentPairs(query)
+	}
+	return route
+}
+
+// maskFragmentPairs is maskQuery on a fragment's parameters, where a name can stand at a route's end (#/cb/code=…), a
+// piece with no value can be a route, and each pair with a token or a code in it has its value masked.
+func maskFragmentPairs(raw string) string {
+	var b strings.Builder
+	for raw != "" {
+		pair, sep := raw, ""
+		if end := strings.IndexAny(raw, "&;"); end >= 0 {
+			pair, sep = raw[:end], raw[end:end+1]
+		}
+		raw = raw[len(pair)+len(sep):]
+		masked := maskQuery(pair)
+		if credentialInFragment.MatchString(pair) {
+			name, _, _ := strings.Cut(pair, "=")
+			masked = name + "=" + url.QueryEscape(maskedValue)
+		}
+		name, value, valued := strings.Cut(masked, "=")
+		b.WriteString(maskPlace(name))
+		if valued {
+			b.WriteString("=" + value)
+		}
+		b.WriteString(sep)
+	}
+	return b.String()
+}
+
+// maskPlace is a fragment's piece that holds no value: a path where it has a /, and else each part between ! or &.
+func maskPlace(piece string) string {
+	if strings.Contains(piece, "/") {
+		if bang, ok := strings.CutPrefix(piece, "!"); ok {
+			return "!" + maskPath(bang)
+		}
+		return maskPath(piece)
+	}
+	var b strings.Builder
+	start := 0
+	for i := 0; i <= len(piece); i++ {
+		if i < len(piece) && piece[i] != '!' && piece[i] != '&' {
+			continue
+		}
+		if p := piece[start:i]; fragmentKey(p) {
+			b.WriteString(url.PathEscape(maskedValue))
+		} else {
+			b.WriteString(p)
+		}
+		if i < len(piece) {
+			b.WriteByte(piece[i])
+		}
+		start = i + 1
+	}
+	return b.String()
 }
 
 // A path segment that reads as a key is masked whole: 32 or more hex characters; 32 or more base64url characters with a

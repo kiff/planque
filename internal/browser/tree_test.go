@@ -103,7 +103,7 @@ func TestATreeIsDecodedStrictly(t *testing.T) {
 	}
 	b, _ := json.Marshal(tree)
 	out := string(b)
-	for _, never := range []string{"Anna Schmidt", "under a dropped node", "my private message", "4242 4242", "abc123", "u:p@", "access_token", "stray", "javascript", "sideways", "selected", `"e5"`, `"e6"`} {
+	for _, never := range []string{"Anna Schmidt", "under a dropped node", "my private message", "4242 4242", "abc123", "u:p@", "=zz", "stray", "javascript", "sideways", "selected", `"e5"`, `"e6"`} {
 		if strings.Contains(out, never) {
 			t.Errorf("the decoded tree holds %q: %s", never, out)
 		}
@@ -111,7 +111,7 @@ func TestATreeIsDecodedStrictly(t *testing.T) {
 	link := findRef(tree, "e1.1.1")
 	text := findRef(tree, "e1.1t0")
 	sel := findRef(tree, "e3")
-	if link == nil || link[2].Act != ViewLink || link[2].URL != "https://shop.example/p/1?token=%5Bmasked%5D&q=tv" {
+	if link == nil || link[2].Act != ViewLink || link[2].URL != "https://shop.example/p/1?token=%5Bmasked%5D&q=tv#access_token=%5Bmasked%5D" {
 		t.Fatalf("the link: %+v", link)
 	}
 	if text == nil || text[2].Act != "" || text[2].Name != "Saved card •••• 4242" {
