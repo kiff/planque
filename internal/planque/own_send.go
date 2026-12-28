@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
@@ -254,9 +256,11 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 // asShown says that each quantity in the paused request, which mark names, is
 // one that its person can read before their yes: under a field's own name, what
 // one of steps put into that field, or what the page shows in it. What a step
-// typed goes too: a request without it is another one. A longer number is held
-// to a field of its name, and is the page's own id where there's none. A mark says no value,
-// and what the request's view leaves out or hides isn't shown.
+// typed goes too: a request without it is another one. Where a field shows a
+// number, nothing goes under its name but what it shows, however that's
+// written: a site's server may read 1,000 in "1,000" and 20 in "20 pcs". A
+// long number under a name that no field has is the page's own id. A mark says
+// no value, and what the request's view leaves out or hides isn't shown.
 func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page, mark browser.FormMark) bool {
 	holder, ok := sess.(browser.Holder)
 	if !ok {
@@ -276,7 +280,10 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 	}
 	type value struct{ name, value string }
-	shown, owed, said := map[value]int{}, map[value]int{}, map[string]bool{}
+	shown, owed := map[value]int{}, map[value]int{}
+	// said is each name that a field shows, and counts those where it shows a
+	// number.
+	said, counts := map[string]bool{}, map[string]bool{}
 	for _, f := range page.Fields {
 		v := value{f.Name, f.Value}
 		if o, ok := chosen[f.Ref]; ok {
@@ -291,6 +298,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		if f.Name != "" {
 			shown[v]++
 			said[f.Name] = said[f.Name] || figure(v.value) || !choice(f.Kind)
+			counts[f.Name] = counts[f.Name] || !choice(f.Kind) && (f.Kind == "number" || numbered(v.value))
 		}
 	}
 	names := map[string]int{}
@@ -305,8 +313,9 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 			// It may be one, and the view hides it.
 			return false
 		}
-		if !smallNumber(f.Value) && (!figure(f.Value) || !said[f.Name]) {
-			// Words, or a long number that no field shows: a product's id.
+		if !counts[f.Name] && !smallNumber(f.Value) && (!numbered(f.Value) || !said[f.Name]) {
+			// Words where no number is shown, or a long number that no field
+			// shows: a product's id.
 			continue
 		}
 		v := value{f.Name, f.Value}
@@ -334,6 +343,13 @@ func smallNumber(v string) bool {
 func figure(v string) bool {
 	_, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	return err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// numbered says whether v begins with a number, in any script's digits: what a
+// field shows is a number to its person as "1,000" and "20 pcs" too.
+func numbered(v string) bool {
+	r, _ := utf8.DecodeRuneInString(strings.TrimLeft(v, " \t\n\u00a0+-.,"))
+	return unicode.IsNumber(r)
 }
 
 // choice says whether a field of this kind sends a code of the page's own for
