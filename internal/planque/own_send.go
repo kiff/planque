@@ -136,9 +136,7 @@ func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, ca
 	if !ok {
 		return false
 	}
-	if mark.Counts = counts; !browser.FormFields(mark) {
-		return false
-	}
+	mark.Counts = counts
 	held.Mark = &mark
 	last := said[len(said)-1]
 	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")},
