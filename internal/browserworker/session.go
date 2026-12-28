@@ -587,7 +587,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 		}
 		return browser.Page{}, errors.New("the page couldn't be opened: " + navError(nav.ErrorText))
 	}
-	if err := s.settle(ctx); err != nil {
+	if err := s.ready(ctx); err != nil {
 		return browser.Page{}, err
 	}
 	// The read keeps a new document's forms, as a held click compares them
@@ -693,7 +693,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 			break
 		}
 		// The frame moved on under the script: read it again once settled.
-		if err := s.settle(ctx); err != nil {
+		if err := s.ready(ctx); err != nil {
 			return browser.Page{}, err
 		}
 	}
@@ -742,13 +742,6 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	}
 	return m, nil
 }
-
-// stepQuiet is how long a step's page asks for nothing before the step
-// ends, at most stepQuietMost after it settled (fence.go).
-const (
-	stepQuiet     = 400 * time.Millisecond
-	stepQuietMost = 3 * time.Second
-)
 
 // Do runs one step on the open page and returns the page after.
 func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, error) {
@@ -870,12 +863,11 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		_, _, _ = s.c.waitEvent(navCtx, s.sid, "Page.frameStartedNavigating", before)
 		cancelWait()
 	}
-	if err := s.settle(waitCtx); err != nil {
+	// What the click set off once its page was complete (a read, then a post)
+	// still meets the step's watch, and is on the page that's read.
+	if err := s.ready(waitCtx); err != nil {
 		return fail(err)
 	}
-	// What the click set off once its page settled (a read, then a post)
-	// still meets the step's watch.
-	s.fence.quiet(waitCtx, stepQuiet, stepQuietMost)
 	// The step's page tried to send: nothing left the browser, and the step
 	// says what was held.
 	if held := heldSend(); held != nil {

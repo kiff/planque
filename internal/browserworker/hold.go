@@ -554,6 +554,7 @@ func (s *session) hold(ctx context.Context, sid string, p requestPaused, h *brow
 		kept.secret[strings.ToLower(n)] = true
 	}
 	mark := s.markOf(ctx, sid, p, u, pairs, query)
+	s.c.waits(sid, p.NetworkID, false)
 	s.holds.mu.Lock()
 	s.holds.h = kept
 	// Past the window, the request is failed: nothing waits paused for ever.
@@ -698,8 +699,7 @@ func (s *session) Release(ctx context.Context, hold, digest string) (browser.Pag
 	// The page after: what the released request brought, read as any page.
 	ctx, cancel := context.WithTimeout(ctx, s.wait)
 	defer cancel()
-	_ = s.settle(ctx)
-	s.fence.quiet(ctx, stepQuiet, stepQuietMost)
+	_ = s.ready(ctx)
 	return s.page(ctx)
 }
 
@@ -728,7 +728,10 @@ func (s *session) releaseHeld(ctx context.Context, hold, digest string) error {
 	h.timer.Stop()
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	// The page waits for its answer again (drawn.go).
+	s.c.waits(h.sid, h.req.NetworkID, true)
 	if err := s.proceed(cctx, h.sid, h.req, s.rest.now()); err != nil {
+		s.c.waits(h.sid, h.req.NetworkID, false)
 		// The page stopped waiting (a navigation, its own timeout, a closed
 		// frame), or robots.txt refused the page: nothing was sent.
 		s.log().Info("a held send couldn't be released: nothing was sent", slog.String("origin", h.origin), logerr.Err(err))

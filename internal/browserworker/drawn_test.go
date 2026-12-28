@@ -26,7 +26,7 @@ func TestAPageIsReadOnceItsScriptHasDrawnIt(t *testing.T) {
 	r := newFenceRigOn(t, worker(t))
 	for _, tc := range []struct{ name, html string }{
 		{"an answer that comes at once", late(0)},
-		{"an answer that takes longer than the page is still", late(3 * stepQuiet)},
+		{"an answer that takes longer than the page is still", late(3 * pageQuiet)},
 		{"a figure asked for once another came", `<p>Rate</p><p id=v></p><script>
 addEventListener('load', async () => { await (await fetch('/figure?after=600')).text(); v.textContent = await (await fetch('/figure?after=600')).text() })</script>`},
 	} {
@@ -51,10 +51,10 @@ func TestAPageThatNeverGoesQuietIsReadAtTheLimit(t *testing.T) {
 		name, html  string
 		least, most time.Duration
 	}{
-		{"nothing to ask for", `<p>Rate 5.0921</p>`, 0, stepQuietMost - 500*time.Millisecond},
-		{"it asks again and again", `<p>Rate 5.0921</p><script>setInterval(() => fetch('/figure?after=0'), 100)</script>`, stepQuietMost, stepQuietMost + 3*time.Second},
-		{"an answer that never comes", `<p>Rate 5.0921</p><script>addEventListener('load', () => fetch('/figure?after=9000'))</script>`, stepQuietMost, stepQuietMost + 3*time.Second},
-		{"a stream that stays open", `<p>Rate 5.0921</p><script>addEventListener('load', () => new EventSource('/figure?after=9000'))</script>`, 0, stepQuietMost - 500*time.Millisecond},
+		{"nothing to ask for", `<p>Rate 5.0921</p>`, 0, pageQuietMost - 500*time.Millisecond},
+		{"it asks again and again", `<p>Rate 5.0921</p><script>setInterval(() => fetch('/figure?after=0'), 100)</script>`, pageQuietMost, pageQuietMost + 3*time.Second},
+		{"an answer that never comes", `<p>Rate 5.0921</p><script>addEventListener('load', () => fetch('/figure?after=9000'))</script>`, pageQuietMost, pageQuietMost + 3*time.Second},
+		{"a stream that stays open", `<p>Rate 5.0921</p><script>addEventListener('load', () => new EventSource('/figure?after=9000'))</script>`, 0, pageQuietMost - 500*time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r.page.Store(tc.html)

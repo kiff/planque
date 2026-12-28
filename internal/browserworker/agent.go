@@ -113,7 +113,6 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		s.abortAtRest(sid, p.RequestID)
 		return
 	}
-	s.fence.seen()
 	// A click that says what its form sends (formhold.go): the tab's pages
 	// are held to that mark while it runs.
 	why := ""

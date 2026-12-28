@@ -136,7 +136,7 @@ func (s *session) treeCall(ctx context.Context, fn string, args ...any) (json.Ra
 		}
 		// The document moved on under the call: a new world for the new one.
 		s.tree.ctx = 0
-		if err := s.settle(ctx); err != nil {
+		if err := s.ready(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -160,6 +160,9 @@ func (s *session) ReadPage(ctx context.Context, r browser.TreeRequest) (json.Raw
 	if r.MaxElements > 0 {
 		opts["max"] = r.MaxElements
 	}
+	// What's still on its way is on the page that's read. A document that
+	// never completes is read as it stands.
+	s.c.quiet(ctx, pageQuiet, pageQuietMost)
 	if r.Query != "" {
 		return s.treeCall(ctx, "find", r.Query, map[string]any{"sites": s.sites})
 	}
@@ -242,7 +245,7 @@ func (s *session) View(ctx context.Context, v browser.ViewRequest) (json.RawMess
 	}
 	// The page's handlers, or the navigation, run their course.
 	time.Sleep(300 * time.Millisecond)
-	if err := s.settle(ctx); err != nil {
+	if err := s.ready(ctx); err != nil {
 		return nil, err
 	}
 	if s.tree.sent.Load() {

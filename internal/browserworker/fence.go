@@ -1,7 +1,6 @@
 package browserworker
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"sync"
@@ -47,13 +46,10 @@ type sendFence struct {
 	// (unix ns); 0 once an act arms the fence.
 	openUntil atomic.Int64
 	acting    atomic.Bool
-	// last is when the session's page last asked for anything (unix ns),
-	// for a step's quiet wait.
-	last   atomic.Int64
-	mu     sync.Mutex
-	held   *browser.HeldSendError
-	passed bool     // the step's approved form went
-	hosts  []string // the sites and page hosts a held send fails a step for
+	mu        sync.Mutex
+	held      *browser.HeldSendError
+	passed    bool     // the step's approved form went
+	hosts     []string // the sites and page hosts a held send fails a step for
 	// anyHost is a session with no sites: its proxy reaches any public
 	// host, so a send to any host fails a step.
 	anyHost bool
@@ -119,9 +115,6 @@ func (f *sendFence) armed() bool {
 	until := f.openUntil.Load()
 	return until == 0 || time.Now().UnixNano() >= until
 }
-
-// seen notes that the page asked for something now.
-func (f *sendFence) seen() { f.last.Store(time.Now().UnixNano()) }
 
 // step starts a step's watch; the function it returns ends it and gives
 // what the step tried to send, or nil.
@@ -201,24 +194,6 @@ func (f *sendFence) decided(h *browser.HeldSendError, hold, digest, unshown stri
 	if f.deciding != nil {
 		close(f.deciding)
 		f.deciding = nil
-	}
-}
-
-// quiet waits, within a step, until the page has asked for nothing for
-// still, or for at most most: what a click sets off after its page settles
-// (a token read, then the post) still meets the step's watch.
-func (f *sendFence) quiet(ctx context.Context, still, most time.Duration) {
-	end := time.Now().Add(most)
-	for {
-		left := still - time.Since(time.Unix(0, f.last.Load()))
-		if left <= 0 || !time.Now().Before(end) {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(min(left, time.Until(end))):
-		}
 	}
 }
 
