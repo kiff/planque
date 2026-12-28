@@ -59,3 +59,30 @@ func TestWhoDecidedAPurchaseIsWhatKIFFSigned(t *testing.T) {
 		t.Errorf("another purchase under it: %v", err)
 	}
 }
+
+// Invariant: a call is a purchase's own step only where KIFF signed that word
+// Category: money
+// Attack: a caller leaves the word out, or writes it into a permit
+// Refused: read only from the signed permit, and one that was changed doesn't check
+func TestAPurchasesOwnStepIsWhatKIFFSigned(t *testing.T) {
+	k := fakes.NewKIFF()
+	const aud = "https://planque.test/mcp/t1/g1"
+	args := json.RawMessage(`{"url":"https://shop.example"}`)
+	v := &permit.Verifier{Keys: oneKey{k.Key.Public().(ed25519.PublicKey)}, Issuer: k.Issuer}
+	want := permit.Want{Audience: aud, Tenant: "t1", Tool: "browse_act", Args: args}
+	for _, buys := range []bool{true, false} {
+		raw := k.Mint(fakes.Permit{Audience: aud, Tenant: "t1", Tool: "browse_act", Sub: "agt_1", Op: "tc-1", Args: args, ToBuy: buys})
+		if p, err := v.Verify(t.Context(), raw, want); err != nil || p.ToBuy != buys {
+			t.Errorf("signed %v: %+v, %v", buys, p, err)
+		}
+		if !buys {
+			continue
+		}
+		parts := strings.Split(raw, ".")
+		claims, _ := base64.RawURLEncoding.DecodeString(parts[1])
+		parts[1] = base64.RawURLEncoding.EncodeToString([]byte(strings.Replace(string(claims), `"to_buy":true`, `"to_buy":false`, 1)))
+		if _, err := v.Verify(t.Context(), strings.Join(parts, "."), want); !errors.Is(err, permit.ErrSignature) {
+			t.Errorf("the word taken out of a signed permit: %v", err)
+		}
+	}
+}

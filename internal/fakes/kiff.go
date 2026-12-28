@@ -975,6 +975,8 @@ type Permit struct {
 	Approval string
 	// DecidedBy is what KIFF signs of a purchase its Card decided (claim "decided_by"); "" for none.
 	DecidedBy string
+	// ToBuy is what KIFF signs of a purchase's own step that its Card let go (claim "to_buy", true or not there).
+	ToBuy bool
 	// Settled is what KIFF signs of earlier pays (claim "settled_pays": a list, each its op and outcome); nil for none.
 	Settled any
 	// Run is the kiff/agents run the call was made in (claim "run"), as
@@ -1033,13 +1035,16 @@ func (k *KIFF) Mint(p Permit) string {
 	if p.Does != "" {
 		claims["authorization_details"].([]map[string]string)[0]["does"] = p.Does
 	}
-	if p.Pins != nil || p.Settled != nil {
+	if p.Pins != nil || p.Settled != nil || p.ToBuy {
 		detail := map[string]any{}
 		for k, v := range claims["authorization_details"].([]map[string]string)[0] {
 			detail[k] = v
 		}
 		if p.Pins != nil {
 			detail["pins"] = p.Pins
+		}
+		if p.ToBuy {
+			detail["to_buy"] = true
 		}
 		if p.Settled != nil {
 			detail["settled_pays"] = p.Settled

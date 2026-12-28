@@ -586,7 +586,11 @@ it, in the address, or on a page that holds a filled card or one-time code
 field: that request is its person's to see and send. The answer after it has the
 numbers under `sent`, and tells the taf to read the cart. Where a Card let the
 step go with nobody asked, a number that no field showed is told there too, and
-never one that may be a card's or a one-time code. A quantity is any whole number under 1,000. And where a field shows a
+never one that may be a card's or a one-time code. **A purchase's own step says
+its number first,** as on a yes, though nobody is asked: its permit has
+`to_buy: true`, which KIFF signs only where a Card that buys by itself let the
+call go. Its request waits for the call that names the number, and one that
+can't be said is the person's to send. A quantity is any whole number under 1,000. And where a field shows a
 number, nothing goes under its name but what it shows, however it's written
 ("1,000", "20 pcs", another script's digits). With a whole mark the step answers
 `held_send` with `state: "waits"` and the `form`, both the form and the next step
