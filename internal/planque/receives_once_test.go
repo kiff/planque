@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/profile"
 )
 
@@ -104,6 +105,54 @@ func TestAnAddressGivenOnceIsKnownAtTheNextTaf(t *testing.T) {
 	if g, _ = e.s.loadGrant(ctx, tenant, id); g.Status != StatusConnected || len(g.Tools) != 1 {
 		t.Errorf("forgetting an address touched what was approved: %s, %d tools", g.Status, len(g.Tools))
 	}
+}
+
+// Invariant: a connection that ended keeps no address that its person said is theirs, however it ended
+// Category: disclosure
+// Attack: a person disconnects an app, or its taf ends, and the address they gave stays on its record
+// Refused: it's gone in the write that ends the connection, and with the last one nothing of it is left
+func TestAConnectionThatEndedForgetsTheirAddress(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.mails, f.accountName = true, signedInAs
+	ctx := context.Background()
+	id := listConnector(t, e, f)
+	g, _ := e.s.loadGrant(ctx, tenant, id)
+	g.Status, g.ReceivesAt, g.SaidTheirs = StatusConnected, theirMail, theirMail
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	beside, failing := siblingOf(t, e, g, "grt_beside", "The sign-in's other taf"), siblingOf(t, e, g, "grt_failing", "One that fails")
+	beside.Request.Agent = "agt_beside"
+	if err := e.s.saveGrant(ctx, beside); err != nil {
+		t.Fatal(err)
+	}
+	forgot := func(id, status string) {
+		t.Helper()
+		if g, _ := e.s.loadGrant(ctx, tenant, id); g.Status != status || g.ReceivesAt != "" || g.SaidTheirs != "" {
+			t.Errorf("%s is %s, and keeps %q and %q", id, g.Status, g.ReceivesAt, g.SaidTheirs)
+		}
+	}
+
+	// Its person disconnects one: that one forgets, and the other goes on serving its taf.
+	if st, out := e.do("DELETE", "/v1/accounts/"+tenant+"/grants/"+id, nil, e.phone, ""); st != 200 || out["status"] != StatusDisconnected {
+		t.Fatalf("disconnected: %d %v", st, out)
+	}
+	forgot(id, StatusDisconnected)
+	if at := receivesAt(t, e, beside.ID); at != theirMail {
+		t.Fatalf("the other connection receives at %q, want %q while it stands", at, theirMail)
+	}
+
+	// The other ends with its taf, and a third by a failure.
+	e.kiff.Keys["s_owner"] = kiff.Me{TenantID: tenant, Capabilities: []string{"read", "tools.connect", "cards.manage"}}
+	if st, out := e.endAgent(tenant, "agt_beside", "s_owner", ""); st != 200 {
+		t.Fatalf("ended with its taf: %d %v", st, out)
+	}
+	forgot(beside.ID, StatusDisconnected)
+	failing.Status = StatusFailed
+	if err := e.s.saveGrant(ctx, failing); err != nil {
+		t.Fatal(err)
+	}
+	forgot(failing.ID, StatusFailed)
 }
 
 // Invariant: only the person whose sign-in it is says where their mail arrives, by a tool they approved that's fixed there

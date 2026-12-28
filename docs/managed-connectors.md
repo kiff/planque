@@ -370,7 +370,9 @@ The account-authenticated catalog endpoints include upstream discovery:
    in `person_wrote`. It's kept with the sign-in once the person whose sign-in
    it is approves a mail tool fixed to it, and every connection on that sign-in
    then has it as its `mailbox`. A fresh sign-in, which may be another
-   account's, keeps none, and `DELETE …/grants/{id}/receives-at` forgets it.
+   account's, keeps none, and `DELETE …/grants/{id}/receives-at` forgets it. A
+   connection that ends, however it ends, forgets it at once; the sign-in's
+   other connections keep it while they stand.
    Who a mail tool reaches is said each time. Where the person gave an address
    (`gave_address`, true or false, never which one), a tool that sends mail is
    fixed to somebody, or `open_to` has the agent's reason under the tool's

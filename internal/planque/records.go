@@ -860,9 +860,10 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 	}
 	// An ended grant keeps no chat (AskedIn), whichever door ended it (the
 	// owner's Disconnect, a taf's end, a chat's delete or a superseding grant),
-	// and neither does one that failed.
-	if g.Status == StatusDisconnected || g.Status == StatusFailed {
-		g.AskedIn = ""
+	// and neither does one that failed. Nor does it keep the address its person
+	// said is theirs: the sign-in's other connections do, while they stand.
+	if !g.live() {
+		g.AskedIn, g.ReceivesAt, g.SaidTheirs = "", "", ""
 	}
 	c := store.Cond{Ver: &g.ver}
 	if g.ver == 0 {
