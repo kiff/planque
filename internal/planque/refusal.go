@@ -123,7 +123,7 @@ const (
 	refSetupReadsNotRead   = "setup_reads_not_read"   // setup_reads on a tool that isn't read-only
 	refSetupReadsAlone     = "setup_reads_alone"      // setting tools that are all setup reads: they go with the taf's tools, in one approval
 	refSetupReadsLeftOut   = "setup_reads_left_out"   // a reused sign-in's first tools without the Setup reads asked with it
-	refRecipientOpenUnsaid = "recipient_open_unsaid"  // a tool that sends mail is fixed to nobody and says no reason, where the person gave an address; field = the recipient's argument
+	refRecipientOpenUnsaid = "recipient_open_unsaid"  // a tool that sends mail is fixed to nobody and says no reason; field = the recipient's argument
 	refRecipientNotSaid    = "recipient_not_said"     // a mail tool fixed to an address that the person neither wrote nor picked; field = the recipient's argument
 
 	// checkNarrowing, checkPin
