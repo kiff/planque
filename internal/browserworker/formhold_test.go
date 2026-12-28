@@ -127,3 +127,31 @@ func TestAFormIsHeldUntilItsTabHasGone(t *testing.T) {
 		}
 	}
 }
+
+// One yes is one request's: it isn't given twice, and the same send made again
+// by the page or by the server's answer has none.
+func TestAYesIsForOneRequest(t *testing.T) {
+	send := func(id string) requestPaused {
+		p := paused("POST", "https://shop.example/cart")
+		p.RequestID, p.Request.PostData, p.Request.HasPostData = id, "id=7", true
+		return p
+	}
+	var h formHold
+	if !h.arm(browser.FormMark{Method: "post", Action: "https://shop.example/cart", Enctype: browser.FormURLEncoded, Fields: map[string]int{"id": 1}}) {
+		t.Fatal("not armed")
+	}
+	h.expect(armedForm{Body: "id=7", To: "https://shop.example/cart"}, true)
+	first, again := send("r1"), send("r2")
+	if h.blocks(first, "main", "") {
+		t.Fatal("the approved send was blocked")
+	}
+	if h.owns(again) || !h.owns(first) {
+		t.Fatal("the yes isn't the first request's")
+	}
+	if h.owns(first) {
+		t.Error("a yes was given twice")
+	}
+	if h.blocks(again, "main", ""); h.owns(again) {
+		t.Error("the same send again has a yes")
+	}
+}
