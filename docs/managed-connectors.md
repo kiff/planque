@@ -275,6 +275,20 @@ The account-authenticated catalog endpoints include upstream discovery:
    by the title the taf's request gives it. KIFF's Card stays the boundary
    either way: the taf calls only the tools its Card grants. A reused sign-in
    carries its narrowing to the new grant.
+
+   **A sign-in for a taf that writes is asked for only where it brings
+   something.** One on the app's usual access may have been given less than a
+   write needs, so it isn't reused for one just like that: what the new
+   sign-in would be is worked out first. Where that's another one (Google's,
+   narrowed to the taf's tools), it's asked for. Where it's the very one that
+   stands (the same sign-in at the provider, of the same kind, for the usual
+   access), that one is taken up, and the card says "with the sign-in you
+   already have there". Never a colleague's, never one of two accounts, never
+   one that's no longer active, that was granted less than a tool needs, or
+   that the app has refused for too little access. If the app does refuse a
+   call so, the taf reads which access the action needs and that its person
+   signs in once more, through Coach, and that sign-in isn't taken up for a
+   write again.
 3. The owner's device signs `/approve` with that grant's digest. Only then
    is a scoped hosted sign-in created: `/tool_router/session` pins the approved
    config through `auth_configs`, and `/tool_router/session/{id}/link` creates

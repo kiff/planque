@@ -12,7 +12,8 @@ import (
 // 20 Nov, Google Calendar: a sign-in made for a read was reused for a taf that
 // creates events. planque said "no second sign-in", the first write came back
 // 403 "insufficient authentication scopes", and the owner signed in again
-// anyway. A sign-in on the app's usual access (the provider couldn't narrow it,
+// anyway. Where a new sign-in would ask for something else, as Google's does,
+// a sign-in on the app's usual access (the provider couldn't narrow it,
 // or reported its auth config's scopes, not the vendor's grant) isn't trusted
 // for a tool that writes: a new sign-in is asked for up front. A read it
 // covers is still reused.
@@ -21,13 +22,16 @@ import (
 // Refused: not reused for the write; the read is
 func TestAUsualAccessSignInIsntReusedForAToolThatWrites(t *testing.T) {
 	e, f := newConnectorFixture(t)
-	f.search, f.searchDescribed, f.granted = true, true, "https://www.googleapis.com/auth/spreadsheets"
+	f.managed, f.search, f.searchDescribed, f.granted = true, true, true, "https://www.googleapis.com/auth/spreadsheets"
 	f.replyScopes = []string{"https://www.googleapis.com/auth/spreadsheets"}
 	f.searchScopes = []string{"https://www.googleapis.com/auth/spreadsheets.readonly"}
 	first := connectConnector(t, e, f)
 	if !first.Request.Connector.UsualAccess {
 		t.Fatalf("the held sign-in isn't usual access: %+v", first.Request.Connector)
 	}
+	// From here the app's sign-in can be narrowed to a taf's tools, so a new one isn't the one that stands
+	// (TestASignInThatStandsIsTakenUpForATafThatWrites is where it is).
+	f.ceiling = []string{"https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/spreadsheets.readonly"}
 	entry := "/v1/accounts/" + tenant + "/catalog/connector:composio:desk_demo/grants"
 
 	st, out := e.do("POST", entry, map[string]any{"agent": "agt_reply", "tools": []string{"DESK_DEMO_REPLY"}}, nil, "k_setup")
