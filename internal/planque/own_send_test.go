@@ -492,17 +492,22 @@ func TestANumberNoPageShowsGoesOnlyAsItWasSaid(t *testing.T) {
 }
 
 // A mark names the body's fields alone, so a number in the request's address
-// can't be said: it's its person's to see and send.
+// can't be said, not even under a name that the body has too: it's its person's
+// to see and send.
 func TestANumberInTheAddressIsntSaid(t *testing.T) {
-	e, g := plainCart(t, "id=70417")
-	e.b.Holds["add"].Query = []browser.HeldField{{Name: "qty", Value: "20"}}
-	start := time.Now()
-	_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
-	args := e.addToCart()
-	args["read"] = sc["read"]
-	out, sc := e.callAt(g, "run_a", start, browseAct, args)
-	if code(sc) != browser.CodeHeldSend || sc["state"] == "waits" || sc["form"] != nil || len(e.b.Arrived) != 0 {
-		t.Fatalf("told as if its number were said: %s %v", out, sc)
+	for _, name := range []string{"qty", "id"} {
+		t.Run(name, func(t *testing.T) {
+			e, g := plainCart(t, "id=70417")
+			e.b.Holds["add"].Query = []browser.HeldField{{Name: name, Value: "20"}}
+			start := time.Now()
+			_, sc := e.callAt(g, "run_a", start, browseOpen, map[string]any{"url": fakes.ShopItem})
+			args := e.addToCart()
+			args["read"] = sc["read"]
+			out, sc := e.callAt(g, "run_a", start, browseAct, args)
+			if code(sc) != browser.CodeHeldSend || sc["state"] == "waits" || sc["form"] != nil || len(e.b.Arrived) != 0 {
+				t.Fatalf("told as if its number were said: %s %v", out, sc)
+			}
+		})
 	}
 }
 
