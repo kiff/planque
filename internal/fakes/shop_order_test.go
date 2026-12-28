@@ -187,3 +187,42 @@ func TestAnOrderIsPaidOnceWhileItsPaymentGoesOn(t *testing.T) {
 		t.Errorf("after a declined one: %d, %d paid", st, len(s.Paid))
 	}
 }
+
+// A buyer who sees a wrong street in the review goes back to what they typed, by the link that the review itself gives. A
+// visit that's over, or was never one, begins an empty form, and says nothing of anyone's.
+func TestTheReviewsWayBackShowsWhatWasTyped(t *testing.T) {
+	s, _, ask := ordering(t)
+	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	_, review, _ := ask("/order", typed())
+	_, _, page := ask(review, nil)
+	back := "/order?visit=" + strings.TrimPrefix(review, "/order/")
+	if !strings.Contains(page, `<a href="`+back+`">Change the quantity or the address</a>`) {
+		t.Fatalf("the review's way back isn't %s: %s", back, page)
+	}
+	kept := []string{`value="3"`, `value="4 quai de l&#39;Île"`, `value="Bât. B"`, `value="67000"`, `value="Strasbourg"`}
+	st, _, form := ask(back, nil)
+	if st != http.StatusOK || !strings.Contains(form, "action=/order") {
+		t.Fatalf("the way back: %d %s", st, form)
+	}
+	for _, v := range kept {
+		if !strings.Contains(form, v) {
+			t.Errorf("what was typed isn't there again, %s: %s", v, form)
+		}
+	}
+	// What's typed anew is an order of its own.
+	if _, other, _ := ask("/order", typed("city", "Lyon")); other == review {
+		t.Error("the form sent again changed the first order")
+	}
+	empty := func(why, path string) {
+		t.Helper()
+		st, _, form := ask(path, nil)
+		if st != http.StatusOK || !strings.Contains(form, `value="1"`) || strings.Contains(form, "quai") || strings.Contains(form, "67000") {
+			t.Errorf("%s: %d %s", why, st, form)
+		}
+	}
+	empty("nobody's visit", "/order?visit=nobodys")
+	empty("no visit", "/order?visit=")
+	now = now.Add(orderKeep + time.Second)
+	empty("a visit that's over", back)
+}

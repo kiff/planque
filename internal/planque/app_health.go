@@ -15,9 +15,9 @@ import (
 )
 
 // How each call ended, by app, so planque's operator learns that an app broke before a person does. One line a call says
-// the app, whether it looked or changed something, how it ended, how long it took and how long its answer is, and nothing of anyone: no account,
-// taf, connection, argument, answer or address. One row an app keeps the last hour it worked. It's all written after the
-// call, and decides nothing.
+// the app, whether it looked or changed something, how it ended, how long it took and how long its answer is, and nothing
+// of anyone: no account, taf, connection, argument, answer or address. One row an app keeps the last hour it worked. It's
+// all written after the call, and decides nothing.
 
 // How a call ended.
 const (
