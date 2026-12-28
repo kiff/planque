@@ -1054,7 +1054,10 @@ itself (`internal/planque/health.go`).
 - **`unknown`**: anything else, and never a guess. A password field on the very
   page a taf asked for says nothing, since many pages have one beside what they
   show everybody. A site that asks for an email first, with no password field on
-  that page, isn't seen to have signed the person out.
+  that page, isn't seen to have signed the person out. Nor is one whose sign-in
+  stands on a host that isn't one of the connection's sites: it reads `signed_in`
+  until its cookies say otherwise. A page of one of its sites that's answered by
+  another one's sign-in says nothing of either.
 
 `kept` says whether there's a sign-in at all: `false` where nobody signed in on
 that site, so there's nothing to sign in to again and nothing is held for it. It's

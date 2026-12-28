@@ -113,6 +113,29 @@ func TestEachCallSaysItsAppAndHowItEnded(t *testing.T) {
 	step("op_out", endSignedOut, map[string]any{"sent": false})
 }
 
+// A call's line says how long its answer is, and holds none of it.
+func TestACallsLineSaysHowLongItsAnswerIs(t *testing.T) {
+	_, f, call, lines := appHealthEnv(t)
+	f.executeBody = `{"data":{"note":"` + strings.Repeat("somebody ", 5000) + `"},"successful":true}`
+	call("op_long")
+	f.executeBody = ""
+	call("op_short")
+	got := lines()
+	if len(got) != 2 {
+		t.Fatalf("%d lines", len(got))
+	}
+	long, _ := got[0]["answer_bytes"].(float64)
+	short, _ := got[1]["answer_bytes"].(float64)
+	if long < 45000 || short <= 0 || short > 5000 {
+		t.Errorf("answers of %v and %v bytes", long, short)
+	}
+	for _, l := range got {
+		if b, _ := json.Marshal(l); strings.Contains(string(b), "somebody") {
+			t.Errorf("a line holds its answer: %.200s", b)
+		}
+	}
+}
+
 // endedLines is what e's log says of its calls from now on.
 func endedLines(e *env) func() []map[string]any {
 	var l logLines
@@ -214,8 +237,12 @@ func TestEveryWayToAnAppSaysItsStatus(t *testing.T) {
 
 // An answer planque couldn't pass on isn't right: the person got none.
 func TestAnAnswerWithheldIsNotRight(t *testing.T) {
-	e := &ending{ended: true, state: OpDone, withheld: true}
-	if end, code := e.how(toolResult("not passed on", true)); end != endByUs || code != "answer_withheld" {
+	e := &ending{ended: true, state: OpDone}
+	if end, code := e.how(unreadAnswer("Helpdesk")); end != endByUs || code != CodeAnswerWithheld {
+		t.Errorf("%s %s", end, code)
+	}
+	// The service that reaches the app said no itself: that's no refusal of planque's.
+	if end, code := e.how(noAnswer(CodeServiceRefused, "refused")); end != endByApp || code != CodeServiceRefused {
 		t.Errorf("%s %s", end, code)
 	}
 }
@@ -267,7 +294,7 @@ func TestACallsLineHoldsNothingOfAnyone(t *testing.T) {
 	call("op_1")
 	f.executeStatus, f.executeBody = 500, `{"message":"words of somebody"}`
 	call("op_2")
-	fields := []string{"time", "level", "msg", "app", "does", "end", "ms", "sent", "code", "status", "trace", "span"}
+	fields := []string{"time", "level", "msg", "app", "does", "end", "ms", "answer_bytes", "sent", "code", "status", "trace", "span"}
 	for _, l := range lines() {
 		for k := range l {
 			if !slices.Contains(fields, k) {

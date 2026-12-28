@@ -902,3 +902,17 @@ as the app sent it. The ID is stable for the connection, subscription and the
 provider's event, so a redelivery is the same event. An event whose data is
 over 64 KB is dropped and noted on the connection, never cut. Delivery,
 sealing, retries and terminal answers are as for door messages.
+
+## Who said no
+
+A call that was sent and got no answer to pass on says who said no in its `structuredContent`, in one form for each way a
+call goes out: a managed app, a person's own key, an app's own server. No app can write it: planque takes `refused_by` out of
+every app's answer first.
+
+| `refused_by` | Beside it | What happened |
+|---|---|---|
+| `app` | `status`, `code`, `whole`, `one` | The app refused. `status` is its HTTP status, 0 where it gave none. `code` is its own error code (`ErrorAccessDenied`), left out where it gave none, and never a sentence of its. Only `whole` and `one` together prove that nothing happened |
+| `connection` | `code: service_refused`, `sent: true` | The service that reaches the app said no itself |
+| `connection` | `code: answer_withheld`, `sent: true` | The app answered, and planque couldn't read the answer to take out what it holds |
+| `connection` | `code: answer_lost`, `sent: "unknown"` | No answer came |
+| `connection` | any other `code`, `sent: false` | planque sent nothing |

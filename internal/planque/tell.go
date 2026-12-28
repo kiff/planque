@@ -16,7 +16,7 @@ import (
 // pkTell holds one item per sign-out KIFF hasn't taken yet, keyed by when
 // the vendor signed the grant out (tellSK), so the scheduled sweep sends it
 // again. KIFF dedupes a resend of one sign-out, and alerts once an hour at
-// most per grant.
+// most for each sign-in: a grant's, or each of its sites'.
 const pkTell = "TELL"
 
 // tellFor is how long a sign-out is told again before planque gives up: by

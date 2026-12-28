@@ -603,5 +603,5 @@ func refusalWithout(host, app string, res any) any {
 }
 
 func unreadAnswer(vendor string) map[string]any {
-	return toolResult(vendor+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. It isn't sent again: check "+vendor+" before you make a new call.", true)
+	return noAnswer(CodeAnswerWithheld, vendor+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. It isn't sent again: check "+vendor+" before you make a new call.")
 }

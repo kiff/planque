@@ -233,7 +233,11 @@ func (c *Client) Execute(ctx context.Context, id connector.Identity, account str
 	if why == "" {
 		why = connector.Reason(result.Data)
 	}
-	return connector.Result{Data: result.Data, Refused: true, Reason: why, ByVendor: true, Status: vendorStatus(result.Data), AccountName: a.Name}, nil
+	status = vendorStatus(result.Data)
+	said, code := connector.SaysNo(result.Error)
+	inData, codeInData := connector.SaysNo(result.Data)
+	return connector.Result{Data: result.Data, Refused: true, Reason: why, ByVendor: true, Status: status, AccountName: a.Name,
+		SaidStatus: cmp.Or(status, said, inData), Code: cmp.Or(code, codeInData)}, nil
 }
 
 // vendorStatus is the vendor's HTTP status in what the provider returned with
