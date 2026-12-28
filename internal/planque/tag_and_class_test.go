@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
@@ -52,21 +53,23 @@ func TestAPauseThatRestsOnNoChangeEnds(t *testing.T) {
 	for _, c := range []struct {
 		name, tags string
 		changed    bool
+		scopes     []string
 		pause      Pause
 		ends       bool
 		field      string
 	}{
-		{"the two words alone differ", `["readOnlyHint"]`, false, Pause{Kind: pauseChanged}, true, ""},
-		{"paused before kinds were kept", `["readOnlyHint"]`, false, Pause{}, true, ""},
-		{"the tool really differs", `["readOnlyHint"]`, true, Pause{Kind: pauseChanged}, false, "input_schema"},
-		{"the vendor changed it back", `[]`, false, Pause{Kind: pauseChanged}, false, "changed_back"},
-		{"paused since, for a part it names", `["readOnlyHint"]`, false, Pause{Kind: pauseChanged, Field: "scopes"}, false, "scopes"},
+		{"the two words alone differ", `["readOnlyHint"]`, false, nil, Pause{Kind: pauseChanged}, true, ""},
+		{"paused before kinds were kept", `["readOnlyHint"]`, false, nil, Pause{}, true, ""},
+		{"its input fields differ", `["readOnlyHint"]`, true, nil, Pause{Kind: pauseChanged}, false, "input_schema"},
+		{"what it asks the vendor for differs", `["readOnlyHint"]`, false, []string{"tickets.all"}, Pause{Kind: pauseChanged}, false, "scopes"},
+		{"the vendor changed it back", `[]`, false, nil, Pause{Kind: pauseChanged}, false, "changed_back"},
+		{"paused since, for a part it names", `["readOnlyHint"]`, false, nil, Pause{Kind: pauseChanged, Field: "scopes"}, false, "scopes"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, f := newConnectorFixture(t)
 			g := connectConnector(t, e, f)
-			f.replyTags, f.changed = c.tags, c.changed
-			c.pause.Tool, c.pause.Why = "reply_ticket", "Support desk changed reply_ticket since you approved it"
+			f.replyTags, f.changed, f.replyScopes = c.tags, c.changed, c.scopes
+			c.pause.Tool, c.pause.Why, c.pause.At = "reply_ticket", "a pause from before", e.s.now().Add(-24*time.Hour).UTC()
 			g.Paused = &c.pause
 			if err := e.s.saveGrant(ctx, g); err != nil {
 				t.Fatal(err)
@@ -82,8 +85,13 @@ func TestAPauseThatRestsOnNoChangeEnds(t *testing.T) {
 			if f.executions != 0 || !strings.Contains(got, CodeOperationChanged) || kept.Paused == nil || kept.Paused.Field != c.field || strings.Contains(mustJSONString(kept.Events), "goes on: ") {
 				t.Fatalf("called %d times, paused %+v: %s", f.executions, kept.Paused, got)
 			}
+			// It's the pause that stood, and not a new one: lifted for a tool that differs, the call's own check would pause it
+			// again, and it would look the same from outside.
+			if !kept.Paused.At.Equal(c.pause.At) || kept.Paused.Why != c.pause.Why || strings.Contains(mustJSONString(kept.Events), "paused: ") {
+				t.Fatalf("the pause was lifted and made again: %+v", kept.Paused)
+			}
 			// Looked at once: a pause that stands isn't read again, whatever the provider answers next.
-			f.replyTags, f.changed = `["readOnlyHint"]`, false
+			f.replyTags, f.changed, f.replyScopes = `["readOnlyHint"]`, false, nil
 			if got := replyOn(e, kept, "op_again"); f.executions != 0 || !strings.Contains(got, CodeOperationChanged) {
 				t.Fatalf("a pause that stands was lifted later: %s", got)
 			}
