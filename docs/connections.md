@@ -688,7 +688,9 @@ planque's signed checkout block for the pay (`amount.from:
 exponent), not from a read or an argument: KIFF's gateway describes the pay
 (below), and KIFF counts the block's `total_minor` and holds the call for the
 owner. No tool is an amount lookup, so a browser pay meets no lookup check
-when it connects. A checkout in another currency, or a page that isn't a
+when it connects. A "$" is the dollar the page says, beside the amount or of
+its prices, and never US dollars for want of a word: with none said, the total
+has no currency and isn't paid. A checkout in another currency, or a page that isn't a
 checkout, gives no total, so there's nothing to describe. With the permit,
 planque opens the checkout again and reads it again. It sends nothing when the
 pay wasn't described on the checkout as last read (a new read replaces the
