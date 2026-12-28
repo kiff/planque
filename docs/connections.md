@@ -60,10 +60,6 @@ is kept. The catalog offers it nowhere. A connection from before is approved for
 nothing and has no call sent, read or write; it can be disconnected. Taking
 payments isn't this: Stripe is connected.
 
-**A system that holds patients' health information isn't connected either**
-(athenahealth and Oracle Health, in the same file): by the same ways, with the
-same code, and with a reason of its own.
-
 And whatever server lists them, the tools that approve or decline a request at a
 bank (`approve_request`, `decline_request`) are never listed, granted or called:
 that's the account holder's own act.
