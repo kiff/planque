@@ -1,0 +1,260 @@
+package planque
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
+)
+
+// A shop's cart is often filled by a script of the page, and not by a form.
+// What's judged is then the request that leaves the browser, and not the press
+// that causes it: the worker keeps the request paused and says what it is, as
+// a form's mark (browserworker/ownsend.go); the taf makes the same call again
+// with that mark on the step, KIFF decides on it, and planque lets that one
+// request go, by its id and its digest, once. Only where the mark is whole: a
+// request with a value that can't be accounted for is its person's to see and
+// send (send_hand.go).
+
+// ownSendKept is how long a request's digest is kept for a yes that comes
+// late: longer than the longest wait a Card can give a held call.
+const ownSendKept = 8 * 24 * time.Hour
+
+// ownSend is one request that a step's page tried to send by itself, as the
+// taf was told of it. None of its values is kept.
+type ownSend struct {
+	Hold   string `json:"hold"`
+	Digest string `json:"digest"`
+	// Form is what the step said of its form before, if anything.
+	Form json.RawMessage `json:"form,omitempty"`
+	// Submits is whether it said that it submits.
+	Submits bool `json:"submits,omitempty"`
+	// Before is the page that the step ran on: its address and title alone.
+	Before pageNote `json:"before"`
+}
+
+// skOwnSend is a request's key: the grant, and the call that sends it, whole:
+// its address, its steps up to the one that sends, and the mark on that one.
+func skOwnSend(grant, url string, steps []browser.Step, mark browser.FormMark) string {
+	steps = append([]browser.Step(nil), steps...)
+	last := &steps[len(steps)-1]
+	last.Form, last.Submits = nil, false
+	b, _ := json.Marshal(struct {
+		URL   string
+		Steps []browser.Step
+		Mark  browser.FormMark
+	}{url, steps, mark})
+	sum := sha256.Sum256(b)
+	return "OWNSEND#" + grant + "#" + hex.EncodeToString(sum[:])
+}
+
+// wholeMark is the mark a step says, when it says each field: never a form's
+// host alone.
+func wholeMark(st browser.Step) (browser.FormMark, bool) {
+	mark, said := browser.SaidForm(st.Form)
+	return mark, said && !mark.HostOnly() && len(mark.Fields) > 0
+}
+
+// sameSend says two marks are of one request: the same method, address, way
+// of sending and names, each as often.
+func sameSend(a, b browser.FormMark) bool {
+	return a.Method == b.Method && a.Action == b.Action && a.Enctype == b.Enctype && maps.Equal(a.Fields, b.Fields)
+}
+
+// readOwnSend finds the request a's last step names, if a call before it was
+// told of one, and puts back what the step said of its form then: the mark is
+// the request's, and the page is held to its own.
+func (s *Server) readOwnSend(ctx context.Context, g *Grant, a *browserArgs) error {
+	if len(a.Steps) == 0 {
+		return nil
+	}
+	last := len(a.Steps) - 1
+	mark, whole := wholeMark(a.Steps[last])
+	if !whole {
+		return nil
+	}
+	sk := skOwnSend(g.ID, a.URL, a.Steps, mark)
+	var own ownSend
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), sk, &own); errors.Is(err, errNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	a.own, a.ownKey = &own, sk
+	a.Steps = append([]browser.Step(nil), a.Steps...)
+	a.Steps[last].Form, a.Steps[last].Submits = own.Form, own.Submits
+	return nil
+}
+
+// claimOwnSend takes the request a names out of the store: the one call whose
+// delete finds it may send it, once.
+func (s *Server) claimOwnSend(ctx context.Context, g *Grant, a browserArgs) bool {
+	_, found, err := s.KV.Delete(ctx, tenantPK(g.Tenant), a.ownKey)
+	return err == nil && found
+}
+
+// ownSendWaits keeps what step i of the call as it was said tried to send, so
+// that the same call with its mark sends it. False where the mark isn't whole,
+// or no call can come back to this session: it's then the person's to send.
+func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, u string, said []browser.Step, held *browser.HeldSendError, page browser.Page) bool {
+	if call == nil || held.Hold == "" || held.Digest == "" || held.Mark == nil || held.Mark.HostOnly() || len(held.Mark.Fields) == 0 || !s.keepsRun(p) {
+		return false
+	}
+	last := said[len(said)-1]
+	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")}}
+	it := store.Item{PK: tenantPK(g.Tenant), SK: skOwnSend(g.ID, u, said, *held.Mark), Ver: 1, TTL: s.now().Add(ownSendKept).Unix()}
+	if err := putDoc(ctx, s.KV, it, own, store.Cond{}); err != nil {
+		s.log().WarnContext(ctx, "what a page's script would send wasn't kept", slog.String("grant", g.ID), slog.Any("error", err))
+		return false
+	}
+	call.waits = true
+	return true
+}
+
+// ownSendAnswer tells the taf what the page's script would send, and how it
+// goes.
+func ownSendAnswer(step, ran int, held *browser.HeldSendError) map[string]any {
+	why := fmt.Sprintf("step %d: the page's own script tried to send (%s to %s), and planque keeps that request paused; whether it goes is decided on what it is", step, held.Method, held.Origin)
+	res := browserRefusal(browser.CodeHeldSend, why, ran > 0)
+	sc := res["structuredContent"].(map[string]any)
+	sc["steps_run"], sc["state"], sc["form"] = ran, "waits", held.Mark
+	sc["held"] = map[string]any{"method": held.Method, "origin": held.Origin}
+	sc["next"] = fmt.Sprintf("Make this same call again, its steps up to step %d, with this form and submits: true on step %d. That request then goes once, as it is.", step, step)
+	return res
+}
+
+// letGo lets the session's paused request go, by its id and its digest. sent
+// is false where it's known that nothing left.
+func letGo(ctx context.Context, sess browser.Session, hold, digest string) (page browser.Page, sent bool, err error) {
+	holder, ok := sess.(browser.Holder)
+	if !ok {
+		return browser.Page{}, false, browser.ErrHeldGone
+	}
+	page, err = holder.Release(ctx, hold, digest)
+	for _, none := range []error{browser.ErrHeldGone, browser.ErrHeldLapsed, browser.ErrHeldMismatch, browser.ErrResting} {
+		if errors.Is(err, none) {
+			return browser.Page{}, false, err
+		}
+	}
+	return page, true, err
+}
+
+// sendOwnKept sends the request that a names and that its run's session still
+// keeps paused, on the page as it stands: nothing is opened or clicked again.
+// False where the session has it no more, and nothing was sent: the call then
+// goes the way of a late yes.
+func (s *Server) sendOwnKept(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, a *browserArgs) (string, any, bool) {
+	if !s.claimOwnSend(ctx, g, *a) {
+		// Another call has it: this one sends nothing.
+		return OpNotSent, ownSendGone(p, 0), true
+	}
+	a.ownKey = ""
+	page, sent, err := letGo(ctx, sess, a.own.Hold, a.own.Digest)
+	if !sent {
+		return "", nil, false
+	}
+	n := len(a.Steps)
+	if err != nil {
+		return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, a.own.Before.URL, n, n-1, err), true
+	}
+	g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(a.own.Digest)+")")
+	_ = s.saveGrant(ctx, g)
+	s.noteWatch(ctx, g, p.Run, sess, page, watchStep(n, n, page))
+	if res := s.stoppedAt(ctx, g, sess, page, n, n); res != nil {
+		return OpDone, res, true
+	}
+	return OpDone, s.acted(ctx, g, p, sess, browser.Page{URL: a.own.Before.URL, Title: a.own.Before.Title}, page, n, nil), true
+}
+
+// ownSendUnread answers a release whose end isn't known: the request may have
+// gone, so nothing sends it again.
+func (s *Server) ownSendUnread(ctx context.Context, g *Grant, p permit.Permit, steps []browser.Step, u string, step, ran int, err error) any {
+	s.log().WarnContext(ctx, "a page's own request was let go and its page wasn't read", slog.String("grant", g.ID), slog.String("op", p.Op), slog.Any("error", err))
+	on := make([]string, step)
+	for i := range on {
+		on[i] = u
+	}
+	s.markActUnsure(ctx, g, p.Run, steps, on, step-1)
+	res := toolResult(fmt.Sprintf("Step %d's request was let go, and the page after it couldn't be read: whether it arrived isn't known. planque will not send it again; read the page before a new call.", step), true)
+	return actUnknownData(res, step, ran, u)
+}
+
+// ownSendGone says that a yes, or an allowed call, met another page than the
+// one it was for: nothing was sent, and nobody is asked again by itself.
+func ownSendGone(p permit.Permit, ran int) map[string]any {
+	text := "Nothing was sent: the page changed since you said yes."
+	if p.Approval == "" {
+		text = "Nothing was sent: the page changed since this was read."
+	}
+	res := browserRefusal(browser.CodePageChanged, "the page changed", ran > 0)
+	res["content"] = toolResult(text, true)["content"]
+	sc := res["structuredContent"].(map[string]any)
+	sc["steps_run"], sc["say"] = ran, text
+	return res
+}
+
+// goesNow lets go, within this call, what step's page tried to send by
+// itself, where it's the very request that the call was decided on: the one it
+// names (own_send.go), by its digest, or one that is no more than the form
+// that the step said. held is then no longer open. sent is false for any
+// other, and it stays held.
+func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own bool, said browser.Step, held *browser.HeldSendError) (page browser.Page, sent bool, err error) {
+	if held.Hold == "" || held.Digest == "" {
+		return browser.Page{}, false, nil
+	}
+	if own {
+		if subtle.ConstantTimeCompare([]byte(held.Digest), []byte(a.own.Digest)) != 1 {
+			return browser.Page{}, false, nil
+		}
+	} else if mark, whole := wholeMark(said); !whole || held.Mark == nil || !sameSend(mark, *held.Mark) {
+		return browser.Page{}, false, nil
+	}
+	return letGo(ctx, sess, held.Hold, held.Digest)
+}
+
+// dropHeld fails a held request that nothing sends.
+func (s *Server) dropHeld(ctx context.Context, sess browser.Session, held *browser.HeldSendError) {
+	if holder, ok := sess.(browser.Holder); ok && held.Hold != "" {
+		if err := holder.Drop(ctx, held.Hold); err != nil {
+			s.log().WarnContext(ctx, "a request that nobody sends wasn't dropped", slog.Any("error", err))
+		}
+	}
+}
+
+// stoppedAt is the answer of a call whose step left the browser on a page
+// that ends the route: off the grant's sites, or one that refused. nil where
+// it goes on.
+func (s *Server) stoppedAt(ctx context.Context, g *Grant, sess browser.Session, page browser.Page, step, ran int) map[string]any {
+	var res map[string]any
+	if code, why := grantAllowed(g, page.URL); code != "" {
+		// A step took the browser off the grant's sites: it stops
+		// there, and the page reached is not read.
+		res = browserRefusal(code, fmt.Sprintf("after step %d, %s", step, why), true)
+	} else if page.Refused != "" && !chromeSess(sess) {
+		// The site answered a step with a refusal: the route stops there.
+		res = refusedBySite(s.recordRefused(ctx, g, page), true)
+	} else {
+		return nil
+	}
+	res["structuredContent"].(map[string]any)["steps_run"] = ran
+	return res
+}
+
+// ranOr is the state of a call that stopped after ran of its steps, with
+// nothing known to be sent by the one it stopped at.
+func ranOr(ran int) string {
+	if ran > 0 {
+		return OpDone
+	}
+	return OpNotSent
+}

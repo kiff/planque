@@ -303,7 +303,7 @@ func (s *Server) endRun(ctx context.Context, g *Grant, k *runKeep) {
 
 // keepRun keeps the call's session for its run past the call (see above),
 // answering whether it did. One it didn't keep is the caller's to end.
-func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, lease *browserLease, from int64, prev *runKeep, fence, read string) bool {
+func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, lease *browserLease, from int64, prev *runKeep, fence, read string, waits bool) bool {
 	if !s.keepsRun(p) || lease == nil {
 		return false
 	}
@@ -313,13 +313,17 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 		return false
 	}
 	// A send held for the person and not handed to them is failed by the
-	// session's close, as before; it's never kept waiting.
-	if h, ok := sess.(browser.Holder); ok {
+	// session's close, as before; it's never kept waiting. One that the run's
+	// next call may let go (own_send.go) is kept as long as it's held.
+	keep := browserRunKeep
+	if waits {
+		keep = browser.HoldWindow
+	} else if h, ok := sess.(browser.Holder); ok {
 		if _, err := h.Held(ctx); err == nil {
 			return false
 		}
 	}
-	until := s.now().Add(browserRunKeep)
+	until := s.now().Add(keep)
 	if err := kp.Keep(ctx, until); err != nil {
 		return false
 	}
