@@ -420,6 +420,11 @@ func (c *Client) Start(ctx context.Context, start Start) (Session, error) {
 	if len(start.State) > 0 {
 		in["state"] = json.RawMessage(start.State)
 	}
+	// Whose sign-in the state holds likewise: only a worker of
+	// NoSignInContract takes it.
+	if start.NoSignIn {
+		in["no_sign_in"] = true
+	}
 	// The pace only when there is one: a worker older than it refuses the
 	// field, and planque hands one only with its warm browser on.
 	if len(start.Pace) > 0 {

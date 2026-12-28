@@ -274,7 +274,7 @@ func (l *Local) start(ctx context.Context, start browser.Start, health bool) (*s
 	if s.wait == 0 {
 		s.wait = 20 * time.Second
 	}
-	if err := s.attach(ctx, start.State, start.Downloads); err != nil {
+	if err := s.attach(ctx, start.State, start.NoSignIn, start.Downloads); err != nil {
 		s.end()
 		return nil, err
 	}
@@ -367,7 +367,7 @@ type state struct {
 	Cookies []json.RawMessage `json:"cookies"`
 }
 
-func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) error {
+func (s *session) attach(ctx context.Context, kept []byte, noSignIn, allowDownloads bool) error {
 	if allowDownloads {
 		// Saved into the session's own profile, named by the browser's id
 		// for each, never opened; deleted with the profile.
@@ -478,6 +478,9 @@ func (s *session) attach(ctx context.Context, kept []byte, allowDownloads bool) 
 					delete(ck, k)
 				}
 				cookies = append(cookies, ck)
+				if domain, _ := ck["domain"].(string); !noSignIn {
+					s.c.signedIn(domain)
+				}
 			}
 			if err := s.c.call(ctx, s.sid, "Network.setCookies", map[string]any{"cookies": cookies}, nil); err != nil {
 				return fmt.Errorf("restore the sign-in: %w", err)

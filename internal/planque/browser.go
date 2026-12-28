@@ -1282,6 +1282,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			read = ""
 			return OpNotSent, browserRefusal(CodeRecordUnavailable, "the browser's sign-ins couldn't be opened", false)
 		}
+		// What the state holds, and not what this call may add to it (read,
+		// below).
+		start.NoSignIn = len(stateBefore) > 0 && read == readNone && s.saysNoSignIn(ctx)
 	}
 	// An act can sign the session in (a form the taf fills and submits), and
 	// so can a sign-in link from the person's mail, opened by any hosted call

@@ -23,6 +23,8 @@ import (
 // wait, and a body can be encoded by the page's own code.
 //
 //   - A site is a registrable domain, so its other hosts count with it.
+//   - A site that a kept sign-in is for counts as acted on from the start:
+//     its pages ask as the person (browser.Start.NoSignIn).
 //   - A page that an act led to counts as acted on, whichever site it's on:
 //     what it sends as it opens is what the act did.
 //   - It's the main page's script, asking its page's own site over the same
@@ -91,13 +93,27 @@ type tabPage struct {
 // mark counts the page's site as acted on. It's called with the lock held.
 func (a *acts) mark() {
 	u, err := url.Parse(a.page.URL)
-	if err != nil || siteOf(u) == "" {
+	if err == nil {
+		a.markSite(siteOf(u))
+	}
+}
+
+func (a *acts) markSite(site string) {
+	if site == "" {
 		return
 	}
 	if a.sites == nil {
 		a.sites = map[string]bool{}
 	}
-	a.sites[siteOf(u)] = true
+	a.sites[site] = true
+}
+
+// signedIn: the session begins with a cookie of domain, from a sign-in that
+// was kept. A page there acts as the person, so its site counts as acted on.
+func (c *chrome) signedIn(domain string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.acts.markSite(siteOf(&url.URL{Host: strings.TrimPrefix(domain, ".")}))
 }
 
 // acted: something is about to be done on the page that's open.

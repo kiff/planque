@@ -280,6 +280,8 @@ their own site for what they show by a POST. Its script may, over the page's
 own scheme and to its own site, until the first act there in the session: a
 field filled, a click, a press of a view act, or the person's own input in the
 live view. A site is a registrable domain, so its other hosts count with it.
+Where the session begins with a sign-in that was kept, that sign-in's sites are
+held from its start, since a page there asks as the person.
 From that act on every POST there is held as any send is, on each of its pages
 until the session ends: a page may keep what was typed, or a send that was
 refused, and try it again by itself. A page that an act led to counts as acted

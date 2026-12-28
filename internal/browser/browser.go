@@ -559,6 +559,11 @@ type Start struct {
 	// worker of GPCContract, and only with the account's yes, read from
 	// tafs cloud (planque's gpc.go).
 	GPC bool
+	// NoSignIn says that State holds nobody's sign-in: cookies that sites set
+	// on pages anybody may read. Left out, each site State has a cookie of
+	// counts as signed in to, so a page of its is held as one that acts as its
+	// person (browserworker/ownpost.go). Only of a worker of NoSignInContract.
+	NoSignIn bool
 	// Plain asks for a session that runs no browser (ProductDataContract):
 	// its Open reads the page by one plain GET, signed as the agent, and
 	// answers the URL it reached and its product's structured data, nothing

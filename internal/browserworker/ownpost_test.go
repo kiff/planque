@@ -277,3 +277,42 @@ func TestAViewActIsAnActOnItsSite(t *testing.T) {
 		t.Fatalf("a POST after a view act went on: %d", n)
 	}
 }
+
+// A site that a kept sign-in is for is held from the session's start, and the
+// read says so. Another site isn't, nor one whose kept cookies are nobody's
+// sign-in.
+func TestAKeptSignInsSiteIsHeldFromTheStart(t *testing.T) {
+	w := worker(t)
+	r := newFenceRigOn(t, w)
+	r.page.Store(asksByPost("/figure"))
+	kept := func(domain string) []byte {
+		return []byte(`{"cookies":[{"name":"sid","value":"1","domain":"` + domain + `","path":"/","secure":true}]}`)
+	}
+	for name, c := range map[string]struct {
+		start browser.Start
+		host  string
+		goes  int
+	}{
+		"the sign-in's site":           {browser.Start{State: kept(".shop.example")}, "shop.example", 0},
+		"kept by another host of it":   {browser.Start{State: kept("www.shop.example")}, "shop.example", 0},
+		"another site":                 {browser.Start{State: kept(".shop.example")}, "other.example", 1},
+		"cookies that are nobody's":    {browser.Start{State: kept(".shop.example"), NoSignIn: true}, "shop.example", 1},
+		"a state with no cookie in it": {browser.Start{State: []byte(`{"cookies":[]}`)}, "shop.example", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _ = r.sess.Close(context.Background())
+			c.start.Grant, c.start.Sites = "grt_test", []string{"shop.example", "other.example"}
+			s, err := w.Start(context.Background(), c.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.sess = s.(*session)
+			t.Cleanup(func() { _, _ = s.Close(context.Background()) })
+			before := r.sent(c.host + " /figure")
+			p := r.open(t, "https://"+c.host+"/p")
+			if got := r.sent(c.host+" /figure") - before; got != c.goes || p.Short != (c.goes == 0) {
+				t.Fatalf("the page's own POST arrived %d times, want %d; short %v", got, c.goes, p.Short)
+			}
+		})
+	}
+}
