@@ -317,8 +317,9 @@ func (s *Server) heldSendAnswer(ctx context.Context, g *Grant, step, ran int, he
 	sc["steps_run"] = ran
 	sc["held"] = map[string]any{"method": held.Method, "origin": held.Origin}
 	if hand != "" {
-		sc["hand"], sc["state"] = hand, "handed"
-		sc["next"] = "The person decides on their phone, within " + browser.HoldWindow.String() + " of the hold. End your turn now and tell them a send waits for them; once they write that they've answered, read it with " + grantToolName(g, browseHandResult) + " and this hand. You can't send it yourself, and a new act is held again."
+		sc["state"] = "handed"
+		return giveBack(res, "The person decides on their phone, within "+browser.HoldWindow.String()+" of the hold. End your turn now and tell them a send waits for them; once they write that they've answered, read it with "+grantToolName(g, browseHandResult)+" and this hand. You can't send it yourself, and a new act is held again.",
+			"hand", hand)
 	}
 	if held.Unshown != "" {
 		sc["unshown"] = held.Unshown
