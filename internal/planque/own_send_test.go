@@ -282,6 +282,8 @@ func TestAQuantityThatNobodyWasShownIsHandedOver(t *testing.T) {
 		"a word where a number may be typed":    {"2", []browser.HeldField{qty("2"), other("more", "ten")}, false},
 		"20 pcs where a field shows words":      {"2", []browser.HeldField{qty("2"), other("note", "20 pcs")}, false},
 		"words where a field shows words":       {"2", []browser.HeldField{qty("2"), other("note", "no hurry")}, true},
+		"a word where a choice shows one":       {"2", []browser.HeldField{qty("2"), other("pack", "single")}, true},
+		"wide digits where a choice shows one":  {"2", []browser.HeldField{qty("2"), other("pack", "２０")}, false},
 		"another number than a choice shows":    {"2", []browser.HeldField{qty("2"), other("pack", "1000")}, false},
 	} {
 		names := map[string]int{}
