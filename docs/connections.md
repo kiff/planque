@@ -384,12 +384,22 @@ nl or pt, one in its attributes, or one in the address its form goes to), or
 it submits beside a saved way to pay. An address page with its summary looks
 the same as a one-page order by invoice, so neither is refused. The read
 gives such a control or link `may_place_an_order`, with the total that the
-page shows, and the step has to say it back exactly, so whoever is asked reads it.
-It runs only on its person's yes to that very call, whatever a Card
+page shows or "no total on the page", and `saved_way_to_pay` where that's what
+asks. The step has to say both back exactly, so whoever is asked reads them.
+It runs only on its person's yes to that very call (the permit names the
+approval, and is bound to the call's arguments), whatever a Card
 opens, and as the call's last step; where the total has changed since, nothing
-is pressed. A page after it, or after any form that was sent, with an order's
-number that wasn't there before is answered as `may_have_ordered`, with the
-total and the number, and never as nothing done.
+is pressed. **What became of it is said as the press ends** (`may_have_ordered`
+and a sentence): after such a press, or any form that was sent, with an order's
+number that the page before it didn't show; and after such a press whose page
+nobody could read, one on another site among them, as an order that may have
+been placed. Never as nothing done.
+
+This holds in the browser planque runs, where its worker says which mark is a
+fact and which a word (`browser.OrderFactsContract`). An older worker, and the
+owner's own Chrome, keep the stricter rule (`browser.MayPay`): on a page with a
+total, or with any control that a word marks, each press is `payment_step`,
+with a yes or without, and no read speaks of an order's yes.
 
 Each step is exactly one of its kinds in the tool's schema (fill, select,
 click, check, press, scroll, back), with only its own keys, so the taf is told
@@ -551,7 +561,8 @@ it, filled or not, and nothing of a person's stands in it that the page doesn't
 show. Where only fields that no step wrote keep it from going (a country that
 the page chose), the step is refused before anything is pressed
 (`form_unsaid`), and the answer names them, so the next call says them too.
-Any other `post` is held
+A form with such a detail that goes by GET is held to the site its step says, as it
+was, with a yes or without. Any other `post` is held
 by the send fence (`held_send`): a mark with no fields, a form with a file, a
 password or a card's field, one to another site, and a value or a name the page
 changes after the read. No list of sites or paths lets one through. The hosted browser holds `form` on a click; a press with `form` is the

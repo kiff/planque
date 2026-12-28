@@ -1987,7 +1987,7 @@ var browseActStep = `{"type":"object","oneOf":[` +
 // click on a control that submits, and Enter): the read's mark, exactly, in
 // each of its shapes (browser.FormMark). KIFF holds a call to this schema
 // before it decides, so a shape that isn't here can't be named by any step.
-const stepMayOrder = `{"type":"string","maxLength":60,"description":"On a control or link the read gives it: exactly what the read says, the total the page shows. The press may place an order, so its person is asked about it each time; it's the call's last step"}`
+const stepMayOrder = `{"type":"string","description":"On a control or link the read gives it: exactly what the read says, the total the page shows. The press may place an order, so its person is asked about it each time; it's the call's last step"}`
 
 const stepSavedWay = `{"type":"boolean","enum":[true],"description":"Beside may_place_an_order, where the read says it too"}`
 
