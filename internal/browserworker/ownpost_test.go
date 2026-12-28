@@ -2,6 +2,9 @@ package browserworker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -285,6 +288,13 @@ func TestAKeptSignInsSiteIsHeldFromTheStart(t *testing.T) {
 	w := worker(t)
 	r := newFenceRigOn(t, w)
 	r.page.Store(asksByPost("/figure"))
+	_, _ = r.sess.Close(context.Background())
+	// Asked as planque asks it: by its client, over the worker's own API.
+	sum := sha256.Sum256([]byte("worker-key"))
+	srv := &Server{Local: w, KeySHA256: hex.EncodeToString(sum[:])}
+	api := httptest.NewServer(srv.Handler())
+	t.Cleanup(func() { api.Close(); srv.Shutdown(context.Background()) })
+	planque := &browser.Client{URL: api.URL, Key: "worker-key"}
 	kept := func(domain string) []byte {
 		return []byte(`{"cookies":[{"name":"sid","value":"1","domain":"` + domain + `","path":"/","secure":true}]}`)
 	}
@@ -300,16 +310,17 @@ func TestAKeptSignInsSiteIsHeldFromTheStart(t *testing.T) {
 		"a state with no cookie in it": {browser.Start{State: []byte(`{"cookies":[]}`)}, "shop.example", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _ = r.sess.Close(context.Background())
 			c.start.Grant, c.start.Sites = "grt_test", []string{"shop.example", "other.example"}
-			s, err := w.Start(context.Background(), c.start)
+			s, err := planque.Start(context.Background(), c.start)
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.sess = s.(*session)
-			t.Cleanup(func() { _, _ = s.Close(context.Background()) })
+			defer func() { _, _ = s.Close(context.Background()) }()
 			before := r.sent(c.host + " /figure")
-			p := r.open(t, "https://"+c.host+"/p")
+			p, err := s.Open(context.Background(), "https://"+c.host+"/p")
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got := r.sent(c.host+" /figure") - before; got != c.goes || p.Short != (c.goes == 0) {
 				t.Fatalf("the page's own POST arrived %d times, want %d; short %v", got, c.goes, p.Short)
 			}

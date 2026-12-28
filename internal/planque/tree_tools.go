@@ -185,7 +185,7 @@ const waitingWords = "The page was still loading when it was read, so it may not
 
 // shortWords are what an agent is told of a page whose own request to its
 // site was held.
-const shortWords = "As it opened, this page asked its site for more by itself. That wasn't sent, since something was done on the site before, so what's shown may not be whole."
+const shortWords = "As it opened, this page asked its site for more by itself. That wasn't sent, so what's shown may not be whole."
 
 // sayWaiting is a page's answer, which says so where the page may not be
 // whole (browser.Page.Waiting and Short).
