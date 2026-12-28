@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/store"
 )
@@ -125,7 +126,7 @@ func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, ca
 	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")}}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skOwnSend(g.ID, u, said, mark), Ver: 1, TTL: s.now().Add(ownSendKept).Unix()}
 	if err := putDoc(ctx, s.KV, it, own, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "what a page's script would send wasn't kept", slog.String("grant", g.ID), slog.Any("error", err))
+		s.log().WarnContext(ctx, "what a page's script would send wasn't kept", slog.String("grant", g.ID), logerr.Err(err))
 		return false
 	}
 	call.waits = true
@@ -190,7 +191,7 @@ func (s *Server) sendOwnKept(ctx context.Context, g *Grant, p permit.Permit, ses
 // ownSendUnread answers a release whose end isn't known: the request may have
 // gone, so nothing sends it again.
 func (s *Server) ownSendUnread(ctx context.Context, g *Grant, p permit.Permit, steps []browser.Step, u string, step, ran int, err error) any {
-	s.log().WarnContext(ctx, "a page's own request was let go and its page wasn't read", slog.String("grant", g.ID), slog.String("op", p.Op), slog.Any("error", err))
+	s.log().WarnContext(ctx, "a page's own request was let go and its page wasn't read", slog.String("grant", g.ID), slog.String("op", p.Op), logerr.Err(err))
 	on := make([]string, step)
 	for i := range on {
 		on[i] = u
@@ -272,7 +273,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 func (s *Server) dropHeld(ctx context.Context, sess browser.Session, held *browser.HeldSendError) {
 	if holder, ok := sess.(browser.Holder); ok && held.Hold != "" {
 		if err := holder.Drop(ctx, held.Hold); err != nil {
-			s.log().WarnContext(ctx, "a request that nobody sends wasn't dropped", slog.Any("error", err))
+			s.log().WarnContext(ctx, "a request that nobody sends wasn't dropped", logerr.Err(err))
 		}
 	}
 }
