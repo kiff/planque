@@ -247,6 +247,12 @@ start() { # sha
     --environment-variables-override "name=SHA,value=$sha,type=PLAINTEXT" --query 'build.[id,buildStatus]' --output text
 }
 
+# newest <n> <output>: the ids of the project's last n builds, 100 at most, the newest first. One page alone: the tool asks for the
+# next by itself, with the order beside the page's token, and CodeBuild refuses that.
+newest() {
+  aws codebuild list-builds-for-project --project-name "$PROJECT" --sort-order DESCENDING --no-paginate --query "ids[:$1]" "${@:2}"
+}
+
 # verify <sha>: the newest successful build of that commit, checked against this script, then each image's digest
 # against its repository. Prints "<name> <repository>@<digest> chromium=<version> build=<id>" per image.
 verify() {
@@ -254,7 +260,7 @@ verify() {
   [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "usage: verify <40-hex sha>"
   acct=$(account)
   buildspec > "$TMP/spec"
-  ids=$(aws codebuild list-builds-for-project --project-name "$PROJECT" --sort-order DESCENDING --query 'ids[:100]' --output json)
+  ids=$(newest 100 --output json)
   [ "$ids" != "[]" ] || die "no build of $PROJECT yet"
   aws codebuild batch-get-builds --ids $(echo "$ids" | python3 -c 'import json,sys;print(" ".join(json.load(sys.stdin)))') --output json > "$TMP/builds"
   python3 "$HERE/verify.py" "$TMP/builds" "$TMP/spec" "$sha" "$IMAGE" "$COMPUTE" "$ENVTYPE" "arn:aws:iam::$acct:role/$BUILD_ROLE" > "$TMP/verified"
@@ -293,7 +299,7 @@ live() {
 status() {
   aws codebuild batch-get-projects --names $PROJECT --query 'projects[].[name,environment.type,environment.computeType,environment.privilegedMode]' --output text
   aws iam get-role --role-name $START_ROLE --query 'Role.AssumeRolePolicyDocument.Statement[0].Condition' --output json 2>/dev/null || echo "start role: none"
-  aws codebuild list-builds-for-project --project-name $PROJECT --sort-order DESCENDING --query 'ids[:3]' --output text 2>/dev/null || true
+  newest 3 --output text || log "the builds couldn't be listed"
 }
 
 case "${1:-up}" in

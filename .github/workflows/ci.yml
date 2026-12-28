@@ -88,6 +88,8 @@ jobs:
         run: bash tools/parts-left_test.sh
       - name: What the deploy says of a worker that changed, and no older or unmerged worker over a newer one (tools/worker-left.sh, worker-onward.sh)
         run: bash tools/worker-left_test.sh && bash tools/worker-onward_test.sh && bash deploy/planque-images/weekly_roll_test.sh
+      - name: A commit's images are found among more builds than one page holds (deploy/planque-images/aws.sh)
+        run: bash deploy/planque-images/builds_test.sh
       - name: A test service is rolled only beside planque's own code, and read back (tools/test-services.sh)
         run: bash tools/test-services_test.sh
       - name: A settings change keeps the live code only when it is the live code (deploy/aws.sh CODE=keep)
