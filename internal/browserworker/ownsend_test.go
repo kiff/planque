@@ -127,7 +127,8 @@ func TestAQuantityThatWasTypedIsKnown(t *testing.T) {
 	}
 }
 
-// A second request of the same click is failed, and never goes with the first.
+// Of two requests of one click the one that was said goes, and the other is
+// failed.
 func TestASecondRequestOfTheClickNeverGoes(t *testing.T) {
 	r := newHoldRig(t)
 	got := markFor(t, r, cart(cartSend+`; fetch('/submit?second=1', {method: 'POST', body: 'id=8812', headers: {'Content-Type': 'application/x-www-form-urlencoded'}}).catch(() => 0)`, `'id=8812&quantity=1'`), nil)
@@ -136,7 +137,13 @@ func TestASecondRequestOfTheClickNeverGoes(t *testing.T) {
 	}
 	r.waitArrived(1)
 	time.Sleep(500 * time.Millisecond)
-	if a := r.arrivedNow(); len(a) != 1 || !strings.HasSuffix(a[0], "/submit id=8812&quantity=1") {
+	// The browser tells of the two in either order: the one that goes is the
+	// one that the mark is of.
+	want := "/submit id=8812&quantity=1"
+	if got.Mark.Fields["quantity"] == 0 {
+		want = "/submit?second=1 id=8812"
+	}
+	if a := r.arrivedNow(); len(a) != 1 || !strings.HasSuffix(a[0], want) {
 		t.Fatalf("what went: %q", a)
 	}
 }
