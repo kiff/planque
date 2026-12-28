@@ -184,6 +184,14 @@ func (f *sendFence) lets(method, raw string) bool {
 	return true
 }
 
+// marked notes what the held send is (ownsend.go), before decided ends its
+// judging.
+func (f *sendFence) marked(h *browser.HeldSendError, mark browser.FormMark) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h.Mark = &mark
+}
+
 // decided ends a hold's judging (hold.go), with what it decided written
 // into h under the fence's lock.
 func (f *sendFence) decided(h *browser.HeldSendError, hold, digest, unshown string) {

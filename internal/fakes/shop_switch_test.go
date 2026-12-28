@@ -92,3 +92,23 @@ func TestTheShopLogsEachNewsletterRequestWithNoValue(t *testing.T) {
 		}
 	}
 }
+
+// The pen's two pages with a script have no form, and the deployed shop lets
+// each page's own script alone run, which may ask that shop alone.
+func TestEachCartPageRunsItsScriptAlone(t *testing.T) {
+	_, h := NewShopHandler()
+	for path, script := range CartScripts {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		body, csp := rec.Body.String(), rec.Header().Get("Content-Security-Policy")
+		if rec.Code != http.StatusOK || strings.Contains(body, "<form") || strings.Count(body, "<script>") != 1 || !strings.Contains(body, "<script>"+script+"</script>") {
+			t.Errorf("%s: %d %s", path, rec.Code, body)
+		}
+		if !strings.Contains(csp, "connect-src 'self'; script-src 'sha256-"+scriptHash(script)+"';") {
+			t.Errorf("%s: the policy: %s", path, csp)
+		}
+	}
+	if len(CartScripts) != 2 || strings.Contains(CartScripts["/item/pen/script"], "*10") || !strings.Contains(CartScripts["/item/pen/script/ten"], "q.value*10") {
+		t.Errorf("the scripts: %q", CartScripts)
+	}
+}

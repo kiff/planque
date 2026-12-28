@@ -119,6 +119,9 @@ type hostedCall struct {
 	// run: the session, and the lease, are kept for the call's run
 	// (browser_run.go).
 	run bool
+	// waits: the session holds a request of its page's own script for the
+	// run's next call (own_send.go), kept with it.
+	waits bool
 }
 
 // handSend keeps a step's held send for the person: the session is kept as

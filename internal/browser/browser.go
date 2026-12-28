@@ -97,6 +97,10 @@ type Field struct {
 	Form *FormMark `json:"form,omitempty"`
 	// Sends is what Enter in it sends, as Control.Sends.
 	Sends string `json:"sends,omitempty"`
+	// Name is its name in the page's markup, which a request says its value
+	// under. "" where the browser doesn't say it. Mask drops it: a taf says a
+	// field by its ref and its label.
+	Name string `json:"name,omitempty"`
 }
 
 // FormMark is what a submit sends, as the browser decides it (row 5,
@@ -572,6 +576,9 @@ type HeldSendError struct {
 	// set only of a session that holds sends.
 	Hold   string
 	Digest string
+	// Mark is what the kept send is, read from the request itself: whole
+	// only where each of its values is accounted for, else its site alone.
+	Mark *FormMark
 	// Unshown is why the step's held send wasn't kept for the person
 	// (UnshownUnreadable, UnshownPassword): it was failed.
 	Unshown string
@@ -918,7 +925,7 @@ func Mask(p Page, maxText int) Page {
 		} else {
 			f.Value = MaskShown(f.Value, f.Label)
 		}
-		f.Form, f.Sends = maskForm(f.Form), ""
+		f.Form, f.Sends, f.Name = maskForm(f.Form), "", ""
 		out.Fields[i] = f
 	}
 	if maxText > 0 && len(out.Text) > maxText {

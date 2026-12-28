@@ -510,6 +510,8 @@
       const f = {ref: ref(el, 'f'), label: name(el), kind: k};
       if (personalField(el)) f.personal = true;
       f.press = pressed(el.form && defaultButton(el.form), el.form);
+      // What a request says its value under: for planque, never for a taf.
+      if (NAME_OF(el)) f.name = NAME_OF(el).slice(0, FORM_MAX.name);
       // Enter in a one-line field sends its form as its default button would.
       if (el.tagName === 'INPUT' && el.form) {
         if (!formMarks.has(el.form)) formMarks.set(el.form, formMark(defaultButton(el.form), el.form));

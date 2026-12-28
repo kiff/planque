@@ -173,3 +173,29 @@ func TestAYesEndsWithItsRequest(t *testing.T) {
 		t.Fatalf("the step answered %v, and the shop got %q", err, got)
 	}
 }
+
+// What a field says it takes is a part of what the person was shown: one that
+// the page makes a card's after the read is another field, and nothing goes.
+func TestAFieldMadeACardsSinceTheReadSendsNothing(t *testing.T) {
+	r := newFormRig(t)
+	_, err, got := r.yes(t, cartForm, "Add to cart", nil, false, func(*browser.Step) {
+		if err := r.sess.c.call(context.Background(), r.sess.sid, "Runtime.evaluate",
+			map[string]any{"expression": `document.forms[0].elements.id.setAttribute('autocomplete', 'cc-number')`}, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !mismatched(err) || len(posts(got)) != 0 {
+		t.Fatalf("the step answered %v, and the shop got %q", err, got)
+	}
+}
+
+// A form with a file in it is never held to its mark, a search's either: it's
+// refused before the click, so the step can say that nothing was sent.
+func TestAFormWithAFileIsNeverHeldToItsMark(t *testing.T) {
+	r := newFormRig(t)
+	_, err, got := r.click(t, `<form action="/find"><input name="q" value="tea" aria-label="Search"><input type="file" name="f" aria-label="File"><button>Search</button></form>`,
+		"Search", `{"method":"get","action":"https://shop.example/find"}`)
+	if !mismatched(err) || len(got) != 0 {
+		t.Fatalf("the step answered %v, and the shop got %q", err, got)
+	}
+}

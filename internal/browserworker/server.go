@@ -445,6 +445,9 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"error": browser.CodeHeldSend, "method": held.Method, "origin": held.Origin, "passed": held.Passed}
 		if held.Hold != "" {
 			out["hold"], out["digest"] = held.Hold, held.Digest
+			if held.Mark != nil {
+				out["mark"] = held.Mark
+			}
 		}
 		// Whether the answer names a kept hold: a step that answered a send
 		// the session then kept, unnamed, is what this tells apart.

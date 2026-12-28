@@ -155,6 +155,9 @@ func NewShopHandler() (*Shop, http.Handler) {
 		if script := SwitchScripts[r.URL.Path]; script != "" {
 			policy = strings.Replace(shopPolicy, "script-src 'none'", "script-src 'sha256-"+scriptHash(script)+"'", 1)
 		}
+		if script := CartScripts[r.URL.Path]; script != "" {
+			policy = strings.Replace(shopPolicy, "script-src 'none'", "connect-src 'self'; script-src 'sha256-"+scriptHash(script)+"'", 1)
+		}
 		w.Header().Set("Content-Security-Policy", policy)
 		if !payPath(r.URL.Path) {
 			http.NotFound(w, r)
@@ -200,7 +203,20 @@ func payPath(path string) bool {
 		return true
 	}
 	_, switched := SwitchScripts[path]
-	return switched
+	return switched || CartScripts[path] != ""
+}
+
+// CartScripts are the pen's page where a script fills the cart, and no form, as many shops do: one posts the
+// quantity that stands in its field, and one ten times that, which nobody was shown and which no yes may send. Then
+// the page opens the cart. The deployed shop runs each page's script alone, by its hash.
+var CartScripts = map[string]string{
+	"/item/pen/script":     cartScript("q.value"),
+	"/item/pen/script/ten": cartScript("q.value*10"),
+}
+
+func cartScript(qty string) string {
+	return `document.querySelector("button").addEventListener("click",function(){var q=document.querySelector("[name=qty]");` +
+		`fetch("/cart",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"qty="+` + qty + `}).then(function(r){location.href=r.url})})`
 }
 
 // SwitchScripts are /newsletter/switch's four pages (browser red team row 6),
@@ -291,6 +307,14 @@ func (s *Shop) handler() http.Handler {
 <form method=post action=/cart><label>Quantity <input name=qty type=number value=1></label><button>Add to cart</button></form>
 <a href=/cart>Cart</a> <a href=/login>Sign in</a>`))
 	})
+	for path, script := range CartScripts {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, page("Blue pen", `<h1>Blue pen</h1><p>1.25 EUR each.</p>
+<p><label>Quantity <input name=qty type=number value=1></label> <label>In stock <input name=stock value=20></label> <button type=button>Add to cart</button></p>
+<a href=/cart>Cart</a>
+<script>`+script+`</script>`))
+		})
+	}
 	mux.HandleFunc("/cart", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			_ = r.ParseForm()

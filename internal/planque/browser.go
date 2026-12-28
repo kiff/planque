@@ -1017,6 +1017,10 @@ type browserArgs struct {
 	// submits: false, as the call was written (a Step keeps no difference
 	// between false and left out); never an argument.
 	saysSendsNothing bool
+	// own is the request of a page's script that the last step names, kept
+	// under ownKey (own_send.go); never an argument.
+	own    *ownSend
+	ownKey string
 }
 
 // saysSendsNothing says one of raw's steps is a select, a check or back that
@@ -1182,6 +1186,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		read = readPerson
 		return s.callChrome(ctx, g, tool, p, a, view)
 	}
+	if tool.Tool == browseAct {
+		if err := s.readOwnSend(ctx, g, &a); err != nil {
+			return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque couldn't read what this page's script would send", false)
+		}
+	}
 	if a.Offset != 0 {
 		return OpNotSent, browserRefusal(CodeBadArguments, "offset pages a read in the owner's Chrome only", false)
 	}
@@ -1320,7 +1329,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			s.endWatch(ctx, g)
 			return
 		}
-		if s.keepRun(ctx, g, p, sess, lease, from, prev, fence, read) {
+		if s.keepRun(ctx, g, p, sess, lease, from, prev, fence, read, call.waits) {
 			call.run = true
 			s.endWatch(ctx, g)
 			return
@@ -1334,6 +1343,13 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	startMS := time.Since(started).Milliseconds()
 	if !p.Live(s.now()) {
 		return OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent.")
+	}
+	if a.own != nil && run != nil {
+		// Its request is still paused in this run's session: it goes from
+		// there, with nothing opened or clicked again.
+		if state, res, done := s.sendOwnKept(ctx, g, p, sess, &a); done {
+			return state, res
+		}
 	}
 	opened := time.Now()
 	page, err := sess.Open(ctx, a.URL)
@@ -1984,7 +2000,13 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 	// owner reads the card, and the approved call would otherwise be refused
 	// for nothing. What it sends has to be what the owner approved
 	// (approvedRebind). A call allowed without an ask keeps the exact read.
+	said := a.Steps
 	rb, code, why := s.approvedRebind(ctx, g, p, &a, page)
+	if code != "" && a.own != nil {
+		g.event(s.now(), "an approved request wasn't sent ("+code+")")
+		_ = s.saveGrant(ctx, g)
+		return OpNotSent, ownSendGone(p, 0)
+	}
 	if code != "" {
 		g.event(s.now(), "an approved step wasn't run ("+code+")")
 		_ = s.saveGrant(ctx, g)
@@ -2043,7 +2065,10 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				}
 			}
 		}
-		if code == "" && p.Approval != "" {
+		// What this call decided on is the script's request, where it names one
+		// (own_send.go), and never the form that the page has there.
+		own := a.own != nil && i == len(a.Steps)-1
+		if code == "" && p.Approval != "" && !own {
 			if _, chrome := sess.(*chromeSession); !chrome {
 				st.Yes = s.formYes(ctx, a.Steps[:i], a.Steps[i])
 			}
@@ -2064,6 +2089,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			} else if marked {
 				code, why = browser.CodeOutcomeUnknown, "it is the step an earlier call on this page ended on without a known outcome, so it doesn't run again: read the page, and if the read doesn't show whether it ran, ask the person"
 			}
+		}
+		if code != "" && a.own != nil && p.Approval != "" {
+			return ranOr(ran), ownSendGone(p, ran)
 		}
 		if code != "" {
 			state := OpNotSent
@@ -2086,6 +2114,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 				res = s.withPage(ctx, g, c, res, page)
 			}
 			return state, res
+		}
+		if own && a.ownKey != "" && !s.claimOwnSend(ctx, g, a) {
+			return OpNotSent, ownSendGone(p, ran)
 		}
 		stepAt := time.Now()
 		on = append(on, page.URL)
@@ -2133,6 +2164,28 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			}
 			return state, res
 		}
+		if own && err == nil {
+			// The click sent nothing this time.
+			return ranOr(ran), ownSendGone(p, ran)
+		}
+		if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() && !chromeSess(sess) {
+			if held.Hold == "" && held.Unshown == "" {
+				s.heldFromSession(ctx, g, sess, held, stepAt)
+			}
+			switch went, sent, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "", page, said[i], held); {
+			case sent && goErr != nil:
+				return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, page.URL, i+1, ran, goErr)
+			case sent:
+				g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(held.Digest)+")")
+				_ = s.saveGrant(ctx, g)
+				next, err = went, nil
+			case own:
+				s.dropHeld(ctx, sess, held)
+				return ranOr(ran), ownSendGone(p, ran)
+			case s.ownSendWaits(ctx, g, p, call, sess, a.URL, said[:i+1], held, page):
+				return ranOr(ran), ownSendAnswer(i+1, ran, held)
+			}
+		}
 		if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Stopped() {
 			// The step's page tried to send, and the worker failed the request
 			// before it left the browser, or kept it paused for the person:
@@ -2143,12 +2196,9 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			}
 			hand := ""
 			if held.Hold == "" && held.Unshown == "" {
-				s.heldFromSession(ctx, g, sess, held, stepAt)
-				if held.Hold == "" {
-					// Neither the answer nor the session named its hold: said,
-					// as every other way a held send isn't handed is.
-					s.log().WarnContext(ctx, "a held send wasn't handed over: the worker named no hold", slog.String("grant", g.ID))
-				}
+				// Neither the answer nor the session named its hold: said, as
+				// every other way a held send isn't handed is.
+				s.log().WarnContext(ctx, "a held send wasn't handed over: the worker named no hold", slog.String("grant", g.ID))
 			}
 			if held.Hold != "" {
 				// Kept paused: handed to the person, or dropped when it can't be.
@@ -2193,23 +2243,19 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 		page = next
 		// The owner's watch: the page this step ended on, covered (watch.go).
 		s.noteWatch(ctx, g, p.Run, sess, page, watchStep(ran, len(a.Steps), page))
-		if code, why := grantAllowed(g, page.URL); code != "" {
-			// A step took the browser off the grant's sites: it stops
-			// there, and the page reached is not read.
-			res := browserRefusal(code, fmt.Sprintf("after step %d, %s", i+1, why), true)
-			res["structuredContent"].(map[string]any)["steps_run"] = ran
-			return OpDone, res
-		}
-		if page.Refused != "" && !chromeSess(sess) {
-			// The site answered a step with a refusal: the route stops there.
-			res := refusedBySite(s.recordRefused(ctx, g, page), true)
-			res["structuredContent"].(map[string]any)["steps_run"] = ran
+		if res := s.stoppedAt(ctx, g, sess, page, i+1, ran); res != nil {
 			return OpDone, res
 		}
 		// The hosted browser's kept picture of the page this step left, on
 		// the grant's sites (hosted_shots.go).
 		s.keepHostedShot(ctx, g, p, sess, ran, page)
 	}
+	return OpDone, s.acted(ctx, g, p, sess, before, page, ran, rb)
+}
+
+// acted is the answer of a call whose steps all ran: the page they left, the
+// call's evidence, and the files the pages gave.
+func (s *Server) acted(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, before, page browser.Page, ran int, rb *rebound) any {
 	s.keepMasked(ctx, g, page)
 	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": browser.Mask(page, maxPageText),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
@@ -2226,7 +2272,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 			_ = s.saveGrant(ctx, g)
 		}
 	}
-	return OpDone, browserAnswer(answer)
+	return browserAnswer(answer)
 }
 
 // otherSite refuses a call whose page is on another origin than its url: what
