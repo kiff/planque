@@ -86,7 +86,7 @@ func (c *Client) signedPost(ctx context.Context, url, secret, what string, body 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "planque")
+	c.ours(req)
 	req.Header.Set("Planque-Request-Id", id)
 	req.Header.Set("Planque-Request-Timestamp", ts)
 	req.Header.Set("Planque-Request-Signature", SignRequest(secret, what, id, ts, body))

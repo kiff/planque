@@ -34,6 +34,21 @@ type Client struct {
 	// (FirstConnector). A planque with a classing key alone has none.
 	EventSecret func(context.Context) (string, error)
 	HTTP        *http.Client
+	// Test says that this planque is a test server: each of its calls to KIFF then has StackHeader. A test server asks the KIFF that
+	// people use, and its refusals stand in the same log.
+	Test bool
+}
+
+// StackHeader is where a test server says so to KIFF. It's a label for KIFF's log: nothing is allowed by it, and the server that
+// people use sends nothing.
+const StackHeader = "KIFF-Caller-Stack"
+
+// ours says on a request to KIFF whose it is.
+func (c *Client) ours(r *http.Request) {
+	r.Header.Set("User-Agent", "planque")
+	if c.Test {
+		r.Header.Set(StackHeader, "test")
+	}
 }
 
 // Me is who a key speaks for, as KIFF's API answers it.
@@ -501,7 +516,7 @@ func (c *Client) do(ctx context.Context, method, u, key string, in, out any) (in
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "planque")
+	c.ours(req)
 	// The request's trace onward, a span of this call's own: ids only.
 	if tp := trace.Header(ctx); tp != "" {
 		req.Header.Set(trace.HeaderName, tp)

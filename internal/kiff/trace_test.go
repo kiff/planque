@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,5 +35,31 @@ func TestCallsToKIFFCarryTheTrace(t *testing.T) {
 	}
 	if got[1] != "" {
 		t.Errorf("untraced call sent %q", got[1])
+	}
+}
+
+// A test server asks the KIFF that people use, so each of its calls says that it's a test server's, the signed ones too. The
+// server people use says nothing.
+func TestOnlyATestServerSaysSoToKIFF(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Path+" "+strings.Join(r.Header.Values(StackHeader), ","))
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	for _, test := range []bool{true, false} {
+		got = nil
+		c := &Client{API: srv.URL, Gateway: srv.URL, HTTP: srv.Client(), Test: test}
+		_, _ = c.do(context.Background(), http.MethodGet, srv.URL+"/plain", "k", nil, nil)
+		if resp, err := c.signedPost(context.Background(), srv.URL+"/signed", "s", "a test\n", []byte("{}")); err == nil {
+			resp.Body.Close()
+		}
+		word := ""
+		if test {
+			word = "test"
+		}
+		if want := []string{"/plain " + word, "/signed " + word}; !slices.Equal(got, want) {
+			t.Errorf("a test server: %v, sent %q, want %q", test, got, want)
+		}
 	}
 }

@@ -89,5 +89,6 @@ PLANQUE_SIGNIN_READER_SHA256	own	a check of ours reads one server
 PLANQUE_STRIPE_PROFILE	own	on with the first try that needs a shop's profile
 PLANQUE_STRIPE_REFUNDS	own	accounts, by name
 PLANQUE_TABLE	each	its own table
+PLANQUE_TEST_SERVER	own	the test server says so to KIFF, for its log
 PLANQUE_WATCH	same
 PLANQUE_WINDOW_REQUIRED	same

@@ -79,6 +79,8 @@
 //	                   (GET /v1/switches, read every 10 s): the hosted browser
 //	                   stops within seconds when KIFF's hosted_browser is off,
 //	                   or can't be read; unset, they aren't read
+//	PLANQUE_TEST_SERVER on where planque is a test server that asks the KIFF
+//	                   people use: its calls say so, for KIFF's log alone
 //	PLANQUE_PROOF_TEST_TENANTS optional tenants:<id>[,<id>]: the accounts a
 //	                   robot test user runs (KIFF_PROOF_TEST_TENANTS' ids):
 //	                   no live Stripe key and no browse_pay there; set at
@@ -650,7 +652,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		ProductsKeys: productsKeys(bundle),
 		KV:           kv,
 		Sealer:       sealer,
-		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: classifySigner, EventSecret: kiffEventSecret},
+		KIFF:         &kiff.Client{API: api, Gateway: cmp.Or(os.Getenv("KIFF_GATEWAY"), "https://mcp.kiff.dev"), HTTP: hc, ClassifySecret: classifySigner, EventSecret: kiffEventSecret, Test: os.Getenv("PLANQUE_TEST_SERVER") == "on"},
 		Permits: &permit.Verifier{Issuer: issuer, Keys: &permit.JWKS{
 			URL: cmp.Or(os.Getenv("KIFF_JWKS_URL"), issuer+"/.well-known/kiff-permit-keys.json"), HTTP: hc}},
 		OAuth:                  &oauth.Client{HTTP: vendors},
