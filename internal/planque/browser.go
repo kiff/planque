@@ -626,6 +626,10 @@ type browserStateRecord struct {
 	// when none of that happened. A record sealed before it was kept has
 	// none, and reads as the person's.
 	Read string `json:"read,omitempty"`
+	// Sites is what the state says of the sign-in at each of the grant's
+	// sites (health.go), and when its person signed in there. A record
+	// sealed before it was kept has none, and a wipe takes it away.
+	Sites map[string]siteSignIn `json:"sites,omitempty"`
 }
 
 // lastWipe is the version of the latest wipe a record at version ver
@@ -738,15 +742,16 @@ func (s *Server) browserStateVersion(ctx context.Context, g *Grant) (int64, erro
 // the record it read: a change after that read (a wipe) fails the write,
 // which then keeps nothing.
 func (s *Server) keepBrowserState(ctx context.Context, g *Grant, state []byte, from *int64) {
-	s.keepSessionState(ctx, g, state, from, false)
+	s.keepSessionState(ctx, g, state, from, false, "")
 }
 
 // keepSessionState is keepBrowserState for a session that read with the
 // person's sign-ins, or put one there (person): the record it seals says so
 // from then on. Without person it says what the record it replaces said. It
+// (signedIn is the site the person signed in to in it, or "": health.go) and
 // answers the version the session goes on from: the one it sealed, or from's
 // when it sealed none, so a seal after one it lost to is lost too.
-func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool) (at int64) {
+func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, from *int64, person bool, signedIn string) (at int64) {
 	if from != nil {
 		at = *from
 	}
@@ -777,6 +782,7 @@ func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, f
 	if gerr == nil {
 		rec.WipedAt = cur.lastWipe(got.Ver)
 	}
+	rec.Sites = sitesSignedIn(g, state, cur.Sites, signedIn, s.now())
 	rec.Read = readNone
 	if person || (gerr == nil && cur.readSession() == readPerson) {
 		rec.Read = readPerson
@@ -807,7 +813,7 @@ func (s *Server) keepSessionState(ctx context.Context, g *Grant, state []byte, f
 // open, never over a wipe (wipeBrowserState) that came after the view
 // opened at version from. kept is false when such a wipe holds, or when
 // there was nothing to keep; a seal that loses a race reads again.
-func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from int64) (kept bool, err error) {
+func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from int64, signedIn string) (kept bool, err error) {
 	if len(state) == 0 {
 		return false, nil
 	}
@@ -834,7 +840,7 @@ func (s *Server) keepViewState(ctx context.Context, g *Grant, state []byte, from
 			return false, gerr
 		}
 		// The owner's own view: what it seals is theirs.
-		rec := browserStateRecord{Sealed: sealed, Read: readPerson}
+		rec := browserStateRecord{Sealed: sealed, Read: readPerson, Sites: sitesSignedIn(g, state, cur.Sites, signedIn, s.now())}
 		if gerr == nil {
 			rec.WipedAt = cur.lastWipe(got.Ver)
 		}
@@ -1371,6 +1377,9 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if page.Refused != "" && !chromeGrant(g) {
 		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
 	}
+	if read == readPerson {
+		s.noteSentToSignIn(ctx, g, a.URL, page)
+	}
 	site := browser.Site(page.URL)
 	s.logFormMarks(ctx, g, tool.Tool, page)
 	switch tool.Tool {
@@ -1463,7 +1472,7 @@ func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Sess
 		s.log().WarnContext(ctx, "browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
-	s.keepSessionState(ctx, g, state, &from, read == readPerson)
+	s.keepSessionState(ctx, g, state, &from, read == readPerson, "")
 }
 
 // browseCheckout answers what the page shows as a checkout. A total is

@@ -218,7 +218,7 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 // account at its cap ends one of its own that only waits first (endIdleRun):
 // a kept browser keeps no call out. A plain read that waits for the
 // account's other one ends none, since no browser is in its way. It holds
-// no credits: a sign-in's health check is planque's own cost.
+// no credits (takeBrowserLease does).
 func (s *Server) takeBrowserSlot(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
 	l, left, err := s.takeFreeSlot(ctx, tenant, sites, until)
 	if busyWhy(err) == busyAccount && ctx.Value(plainReadKey{}) == nil && s.endIdleRun(ctx, tenant) {

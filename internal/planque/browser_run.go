@@ -298,7 +298,7 @@ func (s *Server) endRun(ctx context.Context, g *Grant, k *runKeep) {
 		s.log().WarnContext(ctx, "a run's kept browser session not closed", slog.String("grant", g.ID), logerr.Err(err))
 		return
 	}
-	s.keepSessionState(ctx, g, state, &k.From, k.readSession() == readPerson)
+	s.keepSessionState(ctx, g, state, &k.From, k.readSession() == readPerson, "")
 }
 
 // keepRun keeps the call's session for its run past the call (see above),
@@ -352,7 +352,7 @@ func (s *Server) keepRun(ctx context.Context, g *Grant, p permit.Permit, sess br
 		// Sealed now, and again as it ends: a person may take an hour over a
 		// yes, and what the run had there (its cart, its sign-in) is there
 		// for the browser that goes on, though this one is gone.
-		from = s.keepSessionState(ctx, g, state, &from, read == readPerson)
+		from = s.keepSessionState(ctx, g, state, &from, read == readPerson, "")
 	}
 	if err := s.holdBrowserLease(ctx, lease, until); err != nil {
 		s.log().InfoContext(ctx, "a run's browser session wasn't kept: its window couldn't be held", slog.String("grant", g.ID), logerr.Err(err))

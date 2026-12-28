@@ -46,14 +46,8 @@ func (s *Server) markTell(ctx context.Context, g *Grant, reason string) error {
 // tellSignedOut tells KIFF that g's vendor signed it out, and, once KIFF
 // takes it, forgets the note. Best effort: a failure waits for the sweep.
 func (s *Server) tellSignedOut(ctx context.Context, g *Grant, reason string) bool {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tellWait)
-	defer cancel()
-	key, err := s.connectorKey(ctx, g.Tenant)
-	if err == nil {
-		err = s.KIFF.ConnectionSignedOut(ctx, key, kiff.SignedOut{Grant: g.ID, Agent: g.Request.Agent, Vendor: vendorName(g),
-			Reason: reason, SignedOutAt: g.SignedOutAt.UTC().Format(time.RFC3339)})
-	}
-	if err != nil {
+	ctx = context.WithoutCancel(ctx)
+	if err := s.tellKIFF(ctx, g, vendorName(g), reason, g.SignedOutAt); err != nil {
 		s.log().WarnContext(ctx, "sign-out not told to KIFF yet", slog.String("grant", g.ID), logerr.Err(err))
 		return false
 	}
@@ -61,6 +55,19 @@ func (s *Server) tellSignedOut(ctx context.Context, g *Grant, reason string) boo
 		s.log().WarnContext(ctx, "told sign-out still marked", slog.String("grant", g.ID), logerr.Err(err))
 	}
 	return true
+}
+
+// tellKIFF tells KIFF that who, as people name it, ended g's sign-in at at.
+// Nil once KIFF has taken it.
+func (s *Server) tellKIFF(ctx context.Context, g *Grant, who, reason string, at time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, tellWait)
+	defer cancel()
+	key, err := s.connectorKey(ctx, g.Tenant)
+	if err != nil {
+		return err
+	}
+	return s.KIFF.ConnectionSignedOut(ctx, key, kiff.SignedOut{Grant: g.ID, Agent: g.Request.Agent, Vendor: who,
+		Reason: reason, SignedOutAt: at.UTC().Format(time.RFC3339)})
 }
 
 // tellAgain sends the sign-outs KIFF hasn't taken. A note whose grant is

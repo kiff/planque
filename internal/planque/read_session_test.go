@@ -120,26 +120,6 @@ func (e *browserEnv) ownerSignsIn(g *Grant) {
 	}
 }
 
-// A sign-in check reseals the cookies its visit rotated (health.go): the
-// sign-in it reseals is still the person's. Plant: a reseal that doesn't
-// carry the mark of the record it replaces.
-func TestASignInChecksResealStaysThePersons(t *testing.T) {
-	e := newBrowserEnv(t)
-	e.s.HealthPages = map[string]HealthPage{"shop.example": {URL: "https://shop.example/account", Shows: "Signed in as"}}
-	g := e.connect()
-	e.ownerSignsIn(g)
-	before, _ := e.s.browserStateVersion(context.Background(), g)
-	if st, out := e.health(g, "POST"); st != 200 || siteOf(t, out)["verdict"] != "signed_in" {
-		t.Fatalf("the check: %d %v", st, out)
-	}
-	if after, _ := e.s.browserStateVersion(context.Background(), g); after == before {
-		t.Fatal("the check resealed nothing: the test proves nothing about a reseal")
-	}
-	if mark, _ := readMark(e.rawCall(g, browseOpen, map[string]any{"url": fakes.ShopItem})); mark != readPerson {
-		t.Fatalf("the read after the check: %q", mark)
-	}
-}
-
 // A step handed to the person (they sign in in the hosted view): its answer's
 // page and the taf's next reads are theirs. Plant: the hand-over's Done
 // sealing without the mark.
@@ -461,8 +441,7 @@ func TestAnAddressThatDoesntParseCountsAsASignInLink(t *testing.T) {
 // Sign-ins that are the person's stay theirs when a session that read with
 // none seals over them (keepSessionState): the seal takes the mark of the
 // record it replaces. A call's session can't do it by itself, since it seals
-// only over the version it started from, whose mark it read with; a sign-in
-// check's reseal does (TestASignInChecksResealStaysThePersons). Plant: the
+// only over the version it started from, whose mark it read with. Plant: the
 // carry dropped (only the sealing session's own mark kept).
 func TestThePersonsSignInsStayTheirsUnderASealThatReadNone(t *testing.T) {
 	e := newBrowserEnv(t)
@@ -474,7 +453,7 @@ func TestThePersonsSignInsStayTheirsUnderASealThatReadNone(t *testing.T) {
 	ctx := context.Background()
 	from, _ := e.s.browserStateVersion(ctx, g)
 	// A session that read with none ends, sealing over the version it read.
-	e.s.keepSessionState(ctx, g, []byte(`{"cookies":[{"name":"session","value":"signed-in"},{"name":"consent","value":"yes"}]}`), &from, false)
+	e.s.keepSessionState(ctx, g, []byte(`{"cookies":[{"name":"session","value":"signed-in"},{"name":"consent","value":"yes"}]}`), &from, false, "")
 	if now, _ := e.s.browserStateVersion(ctx, g); now == from {
 		t.Fatal("nothing was sealed: the test proves nothing about a seal")
 	}

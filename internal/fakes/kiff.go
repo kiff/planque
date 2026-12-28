@@ -257,6 +257,10 @@ func (k *KIFF) signedOut(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, map[string]string{"error": "down"})
 		return
 	}
+	if !slices.Contains([]string{"refresh_refused", "no_refresh_token", "site_signed_out"}, req.Reason) {
+		writeJSON(w, 400, map[string]string{"error": "reason"})
+		return
+	}
 	k.SignedOut = append(k.SignedOut, req)
 	w.WriteHeader(http.StatusAccepted)
 }

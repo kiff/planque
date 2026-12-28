@@ -10,7 +10,7 @@ import (
 // isn't that: a page of rates, prices or scores asks for its figures once it
 // has loaded, and what a click sets off asks later still. So every act that
 // reads the page (Open, ReadPage, Do, View, a held send's release) waits as
-// ready does. Three don't. The health check runs no script of the page's.
+// ready does. Two don't.
 // The owner's own input (Input) is followed by their own eyes. And Look, the
 // read a kept yes is held to, answers at once or not at all: its caller sends
 // nothing unless the page is as it was shown.

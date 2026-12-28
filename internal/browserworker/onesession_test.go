@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -110,8 +109,7 @@ func TestAWorkerWithoutOneSessionKeepsServing(t *testing.T) {
 	}
 }
 
-// A fresh one-session worker refuses every start, a health check included,
-// until the longest spacing has passed, then serves. It says it's settling,
+// A fresh one-session worker refuses every start until the longest spacing has passed, then serves. It says it's settling,
 // with the seconds left (rounded up), so planque waits for it or says the
 // browser is getting ready, never that every session is in use.
 func TestAFreshWorkerWaitsOutTheSpacingFirst(t *testing.T) {
@@ -125,9 +123,6 @@ func TestAFreshWorkerWaitsOutTheSpacingFirst(t *testing.T) {
 	var se *browser.SettlingError
 	if _, err := c.Start(context.Background(), browser.Start{Grant: "grt_a"}); !errors.As(err, &se) || se.RetryAfter != 1 || !browser.NotReady(err) {
 		t.Fatalf("a start before the spacing passed: %v", err)
-	}
-	if _, err := c.Health(context.Background(), browser.HealthCheck{Grant: "grt_a", Site: "shop.example", URL: "https://shop.example/", Shows: "x"}); !errors.As(err, &se) || se.RetryAfter != 1 {
-		t.Fatalf("a health check before the spacing passed: %v", err)
 	}
 	// Its body still says busy, with the error an older planque reads.
 	req, _ := http.NewRequest(http.MethodPost, api.URL+"/sessions", strings.NewReader(`{"grant":"grt_a"}`))
@@ -153,43 +148,6 @@ func TestAFreshWorkerWaitsOutTheSpacingFirst(t *testing.T) {
 		t.Fatalf("a start after the spacing: %v", err)
 	}
 	_, _ = sess.Close(context.Background())
-}
-
-// A health check opens a site in a browser with a grant's sign-in: it's the
-// worker's one session like any start. Refused as busy while a session runs
-// and after one ended, and when it's the first, it ends the worker and no
-// start follows it.
-func TestAHealthCheckIsTheWorkersOneSession(t *testing.T) {
-	s, _, _, _ := healthSite(t)
-	host := func() string { u, _ := url.Parse(s.URL); return u.Hostname() }()
-	check := browser.HealthCheck{Grant: "grt_b", State: signedInState(t, s), Site: host, URL: s.URL + "/account", Shows: "Your account"}
-	ctx := context.Background()
-
-	c, ended := oneSessionServer(t, time.Minute)
-	sess, err := c.Start(ctx, browser.Start{Grant: "grt_a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Health(ctx, check); err == nil || !strings.Contains(err.Error(), "busy") {
-		t.Fatalf("another account's health check while a session runs: %v", err)
-	}
-	if _, err := sess.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
-	endedWithin(t, ended, 5*time.Second, "after its session closed")
-	if _, err := c.Health(ctx, check); err == nil || !strings.Contains(err.Error(), "busy") {
-		t.Fatalf("a health check after the one session: %v", err)
-	}
-
-	c, ended = oneSessionServer(t, time.Minute)
-	res, err := c.Health(ctx, check)
-	if err != nil || res.Verdict != browser.HealthSignedIn {
-		t.Fatalf("the first health check: %+v %v", res, err)
-	}
-	endedWithin(t, ended, 5*time.Second, "after its health check")
-	if _, err := c.Start(ctx, browser.Start{Grant: "grt_a"}); err == nil || !strings.Contains(err.Error(), "busy") {
-		t.Fatalf("a start after a health check: %v", err)
-	}
 }
 
 // A start that fails after the browser launched (here, a kept state that
