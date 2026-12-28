@@ -90,6 +90,9 @@ type signInRecord struct {
 	// sign-in view. Its view has no token until the phone asks for it.
 	Hand  string `json:"hand,omitempty"`
 	Words string `json:"words,omitempty"`
+	// Password: the page handed over asked for a password, so the step is a
+	// sign-in (health.go).
+	Password bool `json:"password,omitempty"`
 	// From is the version of the sealed sign-ins the session opened with. A
 	// hand-over's Done seals over that version only, never over a newer one;
 	// the owner's own view seals over a newer sign-in, never over a wipe
@@ -556,8 +559,16 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	// The owner's own view that reached a page that takes a payment, now or
 	// before, keeps nothing (owner_pays.go).
 	paid, site, unchecked := rec.Paid, rec.Site, false
-	if rec.Hand == "" {
+	// The site the person signed in to: in their own sign-in view, or in a
+	// step handed to them on a page that asked for a password.
+	signedIn := ""
+	if rec.Hand != "" {
+		if page, ok := livePage(r.Context(), sess); ok && rec.Password {
+			signedIn = signedInAt(g, page)
+		}
+	} else {
 		if page, ok := livePage(r.Context(), sess); ok {
+			signedIn = signedInAt(g, page)
 			site = browser.Site(page.URL)
 			paid = paid || browser.CanPay(page)
 		} else {
@@ -601,14 +612,14 @@ func (s *Server) browserViewDone(w http.ResponseWriter, r *http.Request) {
 	}
 	if rec.Hand != "" {
 		// The person's own step: what it seals is theirs (read_session.go).
-		s.keepSessionState(r.Context(), g, state, &rec.From, true)
+		s.keepSessionState(r.Context(), g, state, &rec.From, true, signedIn)
 		_ = s.answerHandAt(r.Context(), pkHostedHand(g.ID, rec.Hand), handDone, nil)
 		g.event(s.now(), "the person did the step handed to them at "+rec.Site+" on the phone; what the site kept is sealed for the taf's calls")
 		_ = s.saveGrant(r.Context(), g)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "words": l.DoneWords})
 		return
 	}
-	if kept, err := s.keepViewState(r.Context(), g, state, rec.From); err == nil && !kept {
+	if kept, err := s.keepViewState(r.Context(), g, state, rec.From, signedIn); err == nil && !kept {
 		// Disconnected (or its sign-ins deleted) while the view was open:
 		// nothing of it is sealed for a grant that no longer holds any.
 		g.event(s.now(), "the owner's view was closed after the connection's sign-ins were deleted; nothing from it was sealed")

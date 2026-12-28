@@ -101,7 +101,7 @@ func (s *Server) hostedHand(ctx context.Context, g *Grant, p permit.Permit, a br
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
 	}
 	rec := signInRecord{Session: sess.ID(), Site: browser.Site(page.URL), Expires: now.Add(signInViewTTL), OpenedAt: now.UTC(), SiteAt: siteAt.UTC(), Lease: lease,
-		Hand: id, Words: a.Words, From: from}
+		Hand: id, Words: a.Words, Password: asksPassword(page), From: from}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID), Ver: 1, TTL: rec.Expires.Add(time.Minute).Unix()}, rec, store.Cond{}); err != nil {
 		_, _, _ = s.KV.Delete(ctx, pkHostedHand(g.ID, id), "-")
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not keep the hand-over", false)
