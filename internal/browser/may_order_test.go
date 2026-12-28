@@ -1,6 +1,9 @@
 package browser
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Two address pages of shops that share nothing: one shows its summary and a
 // total beside the address, one shows none and posts to an address that says order.
@@ -95,8 +98,31 @@ func TestAFactRefusesThePress(t *testing.T) {
 	}
 	// A saved card with neither a total nor a word: a submit asks, and a link goes.
 	account := Page{Text: "Visa •••• 4242", Controls: []Control{{Ref: "c1", Label: "Weiter", Submits: true}}, Links: []Link{{Ref: "l1", Label: "Help", URL: "https://shop.example/help"}}}
-	if code, _ := Refuse(account, Step{Click: "c1"}); code != "" || MayOrder(account, Step{Click: "c1"}) != "no total on the page, and a saved way to pay on it" || MayOrder(account, Step{Click: "l1"}) != "" {
+	if code, _ := Refuse(account, Step{Click: "c1"}); code != "" || MayOrder(account, Step{Click: "c1"}) != NoTotal || MayOrder(account, Step{Click: "l1"}) != "" {
 		t.Errorf("beside a saved card: refused %q, says %q, the link says %q", code, MayOrder(account, Step{Click: "c1"}), MayOrder(account, Step{Click: "l1"}))
+	}
+}
+
+// Invariant: where a saved way to pay is what asks, the read and the step say so
+func TestASavedWayToPayIsSaidInTheStep(t *testing.T) {
+	p := Page{Text: "Visa •••• 4242", Controls: []Control{{Ref: "c1", Label: "Weiter", Submits: true}}, Links: []Link{{Ref: "l1", Label: "Help", URL: "https://shop.example/help"}}}
+	if c := Shown(p, 0).Controls[0]; c.MayOrder != NoTotal || !c.SavedWay {
+		t.Errorf("the read says %+v", c)
+	}
+	st := Step{Click: "c1", Label: "Weiter", Submits: true, MayOrder: NoTotal}
+	if code, why := Matches(p, st); code != CodeMayOrder || !strings.Contains(why, "saved_way_to_pay: true") {
+		t.Errorf("a step without it: %q (%s)", code, why)
+	}
+	st.SavedWay = true
+	if code, why := Matches(p, st); code != "" {
+		t.Errorf("a step with it: %s %s", code, why)
+	}
+	p.Text = "Nothing saved"
+	if code, _ := Matches(p, st); code != CodeLabelMismatch {
+		t.Errorf("a step that says it where the page doesn't: %q", code)
+	}
+	if err := (Step{Click: "c1", SavedWay: true}).Check(); err == nil {
+		t.Error("saved_way_to_pay alone was taken")
 	}
 }
 
@@ -107,6 +133,36 @@ func TestAnOrdersNumberHasADigit(t *testing.T) {
 	} {
 		if got := OrderRef(text); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// Invariant: where a browser can't tell a word from a fact, a word or a total anywhere on the page still refuses each press, and a page with neither refuses none
+func TestAnOlderBrowserKeepsTheStricterRule(t *testing.T) {
+	page := func(change func(*Page)) Page {
+		p := Page{Text: "Your address", Fields: []Field{{Ref: "f1", Label: "City"}}, Controls: []Control{{Ref: "c1", Label: "Weiter", Submits: true}, {Ref: "c2", Label: "Hilfe"}},
+			Links: []Link{{Ref: "l1", Label: "Back", URL: "https://shop.example/cart"}}}
+		change(&p)
+		return p
+	}
+	presses := []Step{{Click: "c1"}, {Click: "c2"}, {Click: "l1"}, {Press: "f1", Key: "Enter"}}
+	for name, c := range map[string]struct {
+		change func(*Page)
+		pays   bool
+	}{
+		"neither":                       {func(*Page) {}, false},
+		"a total":                       {func(p *Page) { p.Checkout = &Checkout{Total: "15.00", Currency: "EUR"} }, true},
+		"a word on another control":     {func(p *Page) { p.Controls[1].PlacesOrder = true }, true},
+		"a card's frame":                {func(p *Page) { p.PaymentFrame = true }, true},
+		"a saved way to pay, as before": {func(p *Page) { p.Text = "Visa •••• 4242" }, false},
+	} {
+		for _, st := range presses {
+			if got := MayPay(page(c.change), st); got != c.pays {
+				t.Errorf("%s, %s%s: refused %v, want %v", name, st.Click, st.Press, got, c.pays)
+			}
+		}
+		if MayPay(page(c.change), Step{Fill: "f1", Value: "Paris"}) {
+			t.Errorf("%s: a fill was refused", name)
 		}
 	}
 }

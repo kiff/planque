@@ -30,7 +30,8 @@ func yesOpens(yes *browser.FormYes, mark browser.FormMark, form armedForm, touch
 // opensOwn says whether a yes stands for a form that says its site alone: one
 // with an address, a name or another detail of somebody's in it. Its person was
 // shown the call's own steps, so it does where the worker reads all of this:
-//   - the form posts to the site its page is on, which is the one the step says;
+//   - the form posts (one that goes by GET goes to the site its step says, with
+//     a yes or without), to the site its page is on, the one the step says;
 //   - no password, card, code or file is in it, filled or not;
 //   - nothing of a person's goes in it that the page doesn't show;
 //   - each field that the page shows filled in or chosen was written by a step
@@ -39,7 +40,7 @@ func yesOpens(yes *browser.FormYes, mark browser.FormMark, form armedForm, touch
 // unsaid are the refs of the fields that keep it from that alone: the call can
 // say them, so the step is refused with their names before anything is pressed.
 func opensOwn(mark browser.FormMark, form armedForm) (opens bool, unsaid []string) {
-	if form.Secret || form.Unshown || !sameOrigin(form.From, form.To) || !sameOrigin(form.To, mark.Host) {
+	if !form.Posts || form.Secret || form.Unshown || !sameOrigin(form.From, form.To) || !sameOrigin(form.To, mark.Host) {
 		return false, nil
 	}
 	return len(form.Unsaid) == 0, form.Unsaid

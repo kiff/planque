@@ -1391,7 +1391,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	switch tool.Tool {
 	case browseOpen:
 		s.keepMasked(ctx, g, page)
-		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": browser.Shown(page, maxPageText)}
+		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": s.shown(ctx, sess, page)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
 		if tp, err := s.hostedTree(ctx, sess, "read_page", browser.TreeRequest{}); err == nil {
@@ -1974,10 +1974,10 @@ var browseActStep = `{"type":"object","oneOf":[` +
 	`"keys":{"type":"boolean","description":"In the owner's Chrome: type one key at a time, for a field that offers a list as it's typed into"}}},` +
 	`{"type":"object","required":["select","option","label"],"additionalProperties":false,"properties":{"select":{"type":"string","description":"A select field's ref"},"option":{"type":"string","description":"The option to pick, as the read lists it"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["click","label"],"additionalProperties":false,"properties":{"click":{"type":"string","description":"A control's or link's ref"},"label":` + stepLabel + `,` +
-	`"submits":{"type":"boolean","description":"On a control the read marks submits: true"},"to":{"type":"string","description":"On a link: the host of the url the read gives it"},"may_place_an_order":` + stepMayOrder + `,"form":` + stepForm + `}},` +
+	`"submits":{"type":"boolean","description":"On a control the read marks submits: true"},"to":{"type":"string","description":"On a link: the host of the url the read gives it"},"may_place_an_order":` + stepMayOrder + `,"saved_way_to_pay":` + stepSavedWay + `,"form":` + stepForm + `}},` +
 	`{"type":"object","required":["check","label"],"additionalProperties":false,"properties":{"check":{"type":"string","description":"In the owner's Chrome: a checkbox's or radio's ref, to tick"},"label":` + stepLabel + `,"submits":` + stepSendsNothing + `}},` +
 	`{"type":"object","required":["press","key","label"],"additionalProperties":false,"properties":{"press":{"type":"string","description":"In the owner's Chrome: a field's, control's or link's ref, to press key on"},` +
-	`"key":{"type":"string","enum":["Enter","Escape","ArrowDown","ArrowUp"]},"label":` + stepLabel + `,"submits":{"type":"boolean","description":"Enter, on a field, control or link: true. Another key submits nothing"},"may_place_an_order":` + stepMayOrder + `,"form":` + stepForm + `}},` +
+	`"key":{"type":"string","enum":["Enter","Escape","ArrowDown","ArrowUp"]},"label":` + stepLabel + `,"submits":{"type":"boolean","description":"Enter, on a field, control or link: true. Another key submits nothing"},"may_place_an_order":` + stepMayOrder + `,"saved_way_to_pay":` + stepSavedWay + `,"form":` + stepForm + `}},` +
 	`{"type":"object","required":["scroll"],"additionalProperties":false,"properties":{"scroll":{"type":"string","description":"In the owner's Chrome: a ref to bring into view, or up or down for the page"}}},` +
 	`{"type":"object","required":["saved"],"additionalProperties":false,"properties":{"saved":{"type":"array","minItems":1,"maxItems":2,"description":"In the owner's Chrome, the call's only step: fill a sign-in saved on the owner's phone into these fields. The owner's phone releases it to their Chrome after they approve it; nobody else sees the value. Name the part, never a value",` +
 	`"items":{"type":"object","required":["ref","part"],"additionalProperties":false,"properties":{"ref":{"type":"string","description":"A field's ref from the read"},"part":{"type":"string","enum":["username","password"]}}}}}},` +
@@ -1988,6 +1988,8 @@ var browseActStep = `{"type":"object","oneOf":[` +
 // each of its shapes (browser.FormMark). KIFF holds a call to this schema
 // before it decides, so a shape that isn't here can't be named by any step.
 const stepMayOrder = `{"type":"string","maxLength":60,"description":"On a control or link the read gives it: exactly what the read says, the total the page shows. The press may place an order, so its person is asked about it each time; it's the call's last step"}`
+
+const stepSavedWay = `{"type":"boolean","enum":[true],"description":"Beside may_place_an_order, where the read says it too"}`
 
 const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
@@ -2067,11 +2069,9 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 		} else if _, chrome := sess.(*chromeSession); !chrome && st.ChromeOnly() {
 			code, why = CodeBadArguments, "check, press, scroll, back and keys are steps in the owner's Chrome only; the hosted browser fills, selects and clicks"
 		} else if code, why = browser.Refuse(page, st); code == "" {
-			if chrome {
-				// The owner's Chrome presses nothing that a word or a total
-				// marks, whoever says yes, so nobody is asked about it.
-				if st.MayOrder = browser.MayOrder(page, st); browser.OrderMarked(page, st) {
-					code, why = browser.CodePaymentStep, "\""+st.Label+"\" may place an order, and in the owner's Chrome only they press that"
+			if !s.asksOfOrders(ctx, sess) {
+				if st.MayOrder, st.SavedWay = browser.MayOrder(page, st), browser.SavedWay(page, st); browser.MayPay(page, st) {
+					code, why = browser.CodePaymentStep, "\""+st.Label+"\" may pay or place an order, or something beside it on the page does; only browse_pay may"
 				}
 			}
 			// The step's words for its ref are the page's: what the owner
@@ -2159,7 +2159,7 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 		}
 		stepAt := time.Now()
 		on = append(on, page.URL)
-		st.MayOrder = "" // checked above, and no browser's to read
+		st.MayOrder, st.SavedWay = "", false // checked above, and no browser's to read
 		next, err := sess.Do(ctx, st)
 		if refused := (*browser.StepRefusedError)(nil); errors.As(err, &refused) && refused.Code == browser.CodeFormUnsaid {
 			// Its person approved the steps, and the form has more in it than
@@ -2309,11 +2309,7 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 // call's evidence, and the files the pages gave.
 func (s *Server) acted(ctx context.Context, g *Grant, p permit.Permit, sess browser.Session, before, page browser.Page, ran int, rb *rebound) any {
 	s.keepMasked(ctx, g, page)
-	shown := browser.Shown
-	if chromeSess(sess) {
-		shown = browser.Mask
-	}
-	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": shown(page, maxPageText),
+	answer := map[string]any{"site": browser.Site(page.URL), "steps_run": ran, "read": s.keepShown(ctx, g, page), "page": s.shown(ctx, sess, page),
 		"evidence": s.keepEvidence(ctx, g, p.Op, sess, before, page)}
 	if rb != nil {
 		answer["rebound"] = rb

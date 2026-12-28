@@ -377,7 +377,7 @@ func (b *Browser) WorkerContract(context.Context) (int, error) {
 	// (Start.Plain), from its shop's catalog too (Start.Catalog), rests a
 	// session between two calls (Rest), and takes a person's yes to what a
 	// step's form sends (Step.Yes): today's worker.
-	return browser.NoSignInContract, nil
+	return browser.OrderFactsContract, nil
 }
 
 func (b *Browser) Start(_ context.Context, start browser.Start) (browser.Session, error) {

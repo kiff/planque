@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -14,6 +15,29 @@ import (
 // press, with the page's total in the step that they read, and it's the last
 // thing their yes does. KIFF knows no such key in a step, so a call that has it
 // is one it can't read, and asks.
+
+// asksOfOrders says such a press is asked about, and not refused: in the browser
+// planque runs, where its worker tells a word from a fact. An older worker's
+// page, and one in the owner's own Chrome, is held to the stricter rule
+// (browser.MayPay), so nobody says yes to what the browser then refuses.
+func (s *Server) asksOfOrders(ctx context.Context, sess browser.Session) bool {
+	if chromeSess(sess) {
+		return false
+	}
+	if _, reads := s.Browser.(contractReader); !reads {
+		return true
+	}
+	state, n := s.workerState(ctx)
+	return state == workerCurrent && n >= browser.OrderFactsContract
+}
+
+// shown is page as a taf reads it in sess.
+func (s *Server) shown(ctx context.Context, sess browser.Session, page browser.Page) browser.Page {
+	if s.asksOfOrders(ctx, sess) {
+		return browser.Shown(page, maxPageText)
+	}
+	return browser.Mask(page, maxPageText)
+}
 
 // orderAsk says why steps with such a press don't run: its code and words, or
 // "" where they may. approval is the call's own yes, from its permit.

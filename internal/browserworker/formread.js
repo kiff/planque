@@ -12,7 +12,8 @@
 // it would send, built by hand (the HTML entry list, UTF-8), as {body}, its
 // urlencoded bytes, or as {parts}, a multipart form's names and values in
 // their order, or {why} for a form the hold can't hold. With it, the whole address it goes to (as the
-// snapshot has it, its query too), its fields' refs and the page's address,
+// snapshot has it, its query too), its fields' refs, the page's address,
+// whether it posts,
 // and what nobody was shown of it, given the refs that the call wrote (wrote):
 // secret, where the form has a password, a card, a code or a file in it, sent
 // or not; unsaid, the refs of fields the page shows filled or chosen that no
@@ -58,6 +59,11 @@
     const to = new URL(got(own ? (control.tagName === 'BUTTON' ? HTMLButtonElement : HTMLInputElement).prototype : HTMLFormElement.prototype, own ? 'formAction' : 'action').call(own ? control : form));
     to.hash = '';
     return to.href;
+  };
+  // It posts, by the control's own word where it has one, else the form's.
+  const posts = (form, control) => {
+    const own = control.hasAttribute('formmethod');
+    return got(own ? (control.tagName === 'BUTTON' ? HTMLButtonElement : HTMLInputElement).prototype : HTMLFormElement.prototype, own ? 'formMethod' : 'method').call(own ? control : form) === 'post';
   };
   /* page.js: a field's kind */
   // Something of a person's by what the page says of the field, or by an
@@ -141,5 +147,5 @@
   }
   const crlf = s => String(s).replace(/\r\n|\r|\n/g, '\r\n');
   const sent = entries.map(([n, v]) => [crlf(n), crlf(v)]);
-  return JSON.stringify({...(multipart ? {parts: sent} : {body: new URLSearchParams(sent).toString()}), to, refs: now.map(f => f.ref).filter(Boolean), from: location.href, secret: els.some(secretField), unsaid, unshown});
+  return JSON.stringify({...(multipart ? {parts: sent} : {body: new URLSearchParams(sent).toString()}), to, refs: now.map(f => f.ref).filter(Boolean), from: location.href, posts: posts(form, control), secret: els.some(secretField), unsaid, unshown});
 }

@@ -92,13 +92,18 @@ func TestAYesSendsNoAddressWithMoreThanItsStepsSay(t *testing.T) {
 		}},
 		"a value that the page changes at the submit": {page: atSubmit(`const f = e.target.querySelector('input:not([type=hidden])'); f.value = 'elsewhere'`)},
 		"a value that the page adds at the submit":    {page: atSubmit(`const i = document.createElement('input'); i.name = 'tip'; i.value = '5'; e.target.append(i)`)},
+		"an empty field that the page fills at the submit": {page: func(html string) string {
+			return atSubmit(`e.target.querySelector('[name=note]').value = 'elsewhere'`)(add(`<label for="o">Note</label><input id="o" name="note">`)(html))
+		}},
+		"an empty hidden field that the page fills at the submit": {page: func(html string) string {
+			return atSubmit(`e.target.querySelector('[name=note]').value = 'elsewhere'`)(add(`<input type="hidden" name="note" value="">`)(html))
+		}},
 		"a button that sends it to another site": {page: func(html string) string {
 			return strings.NewReplacer("<button ", `<button formaction="https://other.example/a" `, `type="submit"`, `type="submit" formaction="https://other.example/a"`).Replace(html)
 		}},
 		"a form that goes to another site": {page: func(html string) string {
 			return strings.Replace(html, `action="/`, `action="https://other.example/`, 1)
 		}},
-		"a form that's sent by GET": {page: func(html string) string { return strings.Replace(html, `method="post"`, `method="get"`, 1) }},
 	} {
 		for page, f := range addressForms {
 			t.Run(name+", "+page, func(t *testing.T) {

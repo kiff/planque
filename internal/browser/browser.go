@@ -263,6 +263,9 @@ type Control struct {
 	// read that a taf gets of the hosted browser (Shown). The worker never
 	// sends it.
 	MayOrder string `json:"may_place_an_order,omitempty"`
+	// SavedWay goes with MayOrder where what asks is a saved way to pay on the
+	// page (SavedWay).
+	SavedWay bool `json:"saved_way_to_pay,omitempty"`
 	// Form is what a click on this control sends (FormMark), when it's a
 	// form's submit and its form takes a mark.
 	Form *FormMark `json:"form,omitempty"`
@@ -427,6 +430,9 @@ type Step struct {
 	// Such a step runs only on its person's yes to this very call, as the call's
 	// last (planque's browseAct).
 	MayOrder string `json:"may_place_an_order,omitempty"`
+	// SavedWay says that a saved way to pay is on the page, as the read has it
+	// beside MayOrder.
+	SavedWay bool `json:"saved_way_to_pay,omitempty"`
 	// Yes is planque's own word that the call's person approved what Form
 	// sends (FormYes): never read from a call, nor written into one.
 	Yes *FormYes `json:"-"`
@@ -506,6 +512,8 @@ func (s Step) Check() error {
 		return errors.New("press names its key: Enter, Escape, ArrowDown or ArrowUp")
 	case s.MayOrder != "" && s.Click == "" && s.Key != "Enter" && !s.Keys:
 		return errors.New("may_place_an_order goes with a click, or Enter")
+	case s.SavedWay && s.MayOrder == "":
+		return errors.New("saved_way_to_pay goes with may_place_an_order")
 	case s.Select != "" && s.Option == "":
 		return errors.New("select names the option to pick")
 	case len(s.Value) > 4096:
@@ -523,7 +531,7 @@ func (s Step) Check() error {
 // nothing else in the step: no value, label, keys, submits, link or form.
 func (s Step) checkSaved() error {
 	switch {
-	case s.Value != "" || s.Option != "" || s.Key != "" || s.Keys || s.Label != "" || s.Submits || s.To != "" || s.MayOrder != "" || len(s.Form) > 0:
+	case s.Value != "" || s.Option != "" || s.Key != "" || s.Keys || s.Label != "" || s.Submits || s.To != "" || s.MayOrder != "" || s.SavedWay || len(s.Form) > 0:
 		return errors.New("a saved step is only saved: [{ref, part}], with no value, label or other key: the value stays on the owner's phone")
 	case len(s.Saved) < 1 || len(s.Saved) > 2:
 		return errors.New("saved names one or two fields")
@@ -882,7 +890,7 @@ func Mask(p Page, maxText int) Page {
 		for i, c := range p.Controls {
 			c.Label = MaskShown(c.Label, "")
 			c.Form, c.Sends = maskForm(c.Form), ""
-			c.MayOrder = ""
+			c.MayOrder, c.SavedWay = "", false
 			out.Controls[i] = c
 		}
 	}
@@ -1186,23 +1194,19 @@ func paysHere(p Page) bool {
 		slices.ContainsFunc(p.Controls, paysByFact)
 }
 
-// NoTotal is how MayOrder begins for a page that shows no total planque can
-// read, and savedWay what it adds where a saved way to pay is what asks.
-const (
-	NoTotal  = "no total on the page"
-	savedWay = ", and a saved way to pay on it"
-)
+// NoTotal is MayOrder's word for a page that shows no total planque can read.
+const NoTotal = "no total on the page"
 
 // Shown is p as a taf in the hosted browser reads it: masked, and each control
-// and link with what a step that presses it has to say (MayOrder). The owner's
-// own Chrome checks its steps itself, and knows no such word.
+// and link with what a step that presses it has to say (MayOrder).
 func Shown(p Page, maxText int) Page {
 	out := Mask(p, maxText)
 	for i, l := range p.Links {
 		out.Links[i].MayOrder = MayOrder(p, Step{Click: l.Ref})
 	}
 	for i, c := range p.Controls {
-		out.Controls[i].MayOrder = MayOrder(p, Step{Click: c.Ref})
+		press := Step{Click: c.Ref}
+		out.Controls[i].MayOrder, out.Controls[i].SavedWay = MayOrder(p, press), SavedWay(p, press)
 	}
 	return out
 }
@@ -1216,20 +1220,31 @@ func Shown(p Page, maxText int) Page {
 // without its person.
 func MayOrder(p Page, step Step) string {
 	switch {
-	case !OrderMarked(p, step) && !(presses(p, step) && SavedMethodShown(p) && Submitting(p, step)):
+	case !orderMarked(p, step) && !SavedWay(p, step):
 		return ""
 	case p.Checkout == nil || p.Checkout.Total == "":
-		if SavedMethodShown(p) {
-			return NoTotal + savedWay
-		}
 		return NoTotal
 	}
 	return strings.TrimSpace(p.Checkout.Total + " " + p.Checkout.Currency)
 }
 
-// OrderMarked says step presses something on a page that shows an order's total,
+// SavedWay says step submits on a page that shows a saved way to pay, and
+// neither a total nor a word says that it orders: its person is asked, and
+// told of it.
+func SavedWay(p Page, step Step) bool {
+	return SavedMethodShown(p) && presses(p, step) && Submitting(p, step) && !orderMarked(p, step)
+}
+
+// MayPay says step is refused by the rule of a browser that can't tell a word
+// from a fact (OrderFactsContract), and of the owner's own Chrome: a press on a
+// page with a total or anything that a word marks, or on such a thing itself.
+func MayPay(p Page, step Step) bool {
+	return presses(p, step) && (Payment(p) || orderMarked(p, step))
+}
+
+// orderMarked says step presses something on a page that shows an order's total,
 // or something that a word marks as placing one.
-func OrderMarked(p Page, step Step) bool {
+func orderMarked(p Page, step Step) bool {
 	return presses(p, step) && (p.Checkout != nil || orderWord(p, step.Ref()))
 }
 
@@ -1399,11 +1414,15 @@ func Matches(p Page, step Step) (code, why string) {
 		}
 		return "", ""
 	}
-	if want := MayOrder(p, step); step.MayOrder != want {
+	if want, saved := MayOrder(p, step), SavedWay(p, step); step.MayOrder != want || step.SavedWay != saved {
 		if want == "" {
-			return CodeLabelMismatch, ref + " isn't one that may place an order on this page: leave may_place_an_order out"
+			return CodeLabelMismatch, ref + " isn't one that may place an order on this page: leave may_place_an_order and saved_way_to_pay out"
 		}
-		return CodeMayOrder, fmt.Sprintf("%s may place an order, so its person is asked about this press each time: say may_place_an_order: %q in the step", ref, want)
+		also := ""
+		if saved {
+			also = " and saved_way_to_pay: true"
+		}
+		return CodeMayOrder, fmt.Sprintf("%s may place an order, so its person is asked about this press each time: say may_place_an_order: %q%s in the step", ref, want, also)
 	}
 	label := func(kind, want string) (string, string) {
 		if sameWords(step.Label, want) {

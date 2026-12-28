@@ -71,6 +71,7 @@ type armedForm struct {
 	To    string      `json:"to"`
 	Refs  []string    `json:"refs"`
 	From  string      `json:"from"`
+	Posts bool        `json:"posts"` // the form's own method, read in the page
 	// What its person wasn't shown of it (formread.js): Secret, the form has a
 	// password, a card, a code or a file in it; Unsaid, the refs of what the
 	// page shows filled in and the call wrote in no step; Unshown, something of

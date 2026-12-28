@@ -3,8 +3,10 @@ package planque
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
 )
 
 // Invariant: a press that may place an order runs only on its person's yes to that very call, as the call's last step
@@ -64,5 +66,62 @@ func TestAnOrderThatMayHaveBeenPlacedIsSaid(t *testing.T) {
 				t.Errorf("without the page's total: %v", said)
 			}
 		})
+	}
+}
+
+// Invariant: a press that may place an order and ends on a page nobody may read is said as one that may have placed it
+func TestAnOrderPressThatLeavesTheSitesIsSaid(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	p := e.b.PageOf(fakes.Leaving)
+	for i := range p.Links {
+		p.Links[i].Label = "Buy now"
+	}
+	e.b.Pages = map[string]browser.Page{fakes.Leaving: p}
+	out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.Leaving})
+	link := sc["page"].(map[string]any)["links"].([]any)[0].(map[string]any)
+	if link["may_place_an_order"] != browser.NoTotal {
+		t.Fatalf("the read doesn't say what the press may do: %s", out)
+	}
+	args := map[string]any{"url": fakes.Leaving, "read": sc["read"], "steps": []map[string]any{
+		{"click": link["ref"], "label": "Buy now", "to": "other.example", "may_place_an_order": browser.NoTotal}}}
+	if out, sc := e.call(g, browseAct, args); code(sc) != browser.CodeMayOrder || e.b.Sent() != 0 {
+		t.Fatalf("with nobody's yes: %s, %d steps", out, e.b.Sent())
+	}
+	out, sc = e.callOn(g, "", "exc_buy", time.Now(), browseAct, args)
+	if code(sc) != browser.CodeSiteNotListed || sc["may_have_ordered"] == nil || !strings.Contains(out, "An order may have been placed") {
+		t.Fatalf("after it left the sites: %s %v", out, sc)
+	}
+}
+
+// Invariant: with people's browser as it is now, a new planque does what it does today: a press that a total or a word marks is refused, with a yes or without, and no read or refusal speaks of an order's yes
+func TestAnOlderBrowserMeetsTodaysRule(t *testing.T) {
+	for name, page := range map[string]struct{ url, ref string }{
+		"a page with a total": {fakes.ShopCheckoutFR, "icon"}, "a word on a product's page": {fakes.ShopItemDE, "kaufen"},
+	} {
+		for age, contract := range map[string]int{"older": browser.OrderFactsContract - 1, "as new as planque": 0} {
+			t.Run(name+", "+age, func(t *testing.T) {
+				e := newBrowserEnv(t)
+				g := e.connect()
+				e.b.Contract = contract
+				out, sc := e.call(g, browseOpen, map[string]any{"url": page.url})
+				if says := strings.Contains(out, "may_place_an_order"); says != (contract == 0) {
+					t.Errorf("the read speaks of an order's yes: %v", says)
+				}
+				step := map[string]any{"click": page.ref}
+				if out, sc := e.call(g, browseAct, map[string]any{"url": page.url, "read": sc["read"], "steps": []map[string]any{step}}); contract != 0 && (code(sc) != browser.CodePaymentStep || strings.Contains(out, "may_place_an_order")) || contract == 0 && code(sc) != browser.CodeMayOrder {
+					t.Errorf("a press: %s", out)
+				}
+				step["may_place_an_order"] = browser.NoTotal
+				if contract != 0 {
+					if _, sc := e.callOn(g, "", "exc_buy", time.Now(), browseAct, map[string]any{"url": page.url, "read": sc["read"], "steps": []map[string]any{step}}); code(sc) != browser.CodePaymentStep {
+						t.Errorf("a press with a yes: %v", sc)
+					}
+				}
+				if e.b.Sent() != 0 || len(e.b.Orders) != 0 {
+					t.Errorf("%d steps ran, orders %v", e.b.Sent(), e.b.Orders)
+				}
+			})
+		}
 	}
 }
