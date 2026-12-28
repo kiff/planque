@@ -347,11 +347,13 @@
     const typed = fields.filter(x => x.tagName === 'INPUT' && !FORM_UNTYPED.includes(x.type));
     return typed.length > 0 && typed.every(x => x.type === 'search');
   };
-  // Whether a posted form goes out as name=value pairs: the submitter's own
-  // formenctype, else the form's.
-  const urlencoded = (submitter, form) => {
+  // How a form goes out: a GET as a query, and a POST as the submitter's own
+  // formenctype says, else the form's.
+  const URLENCODED = 'application/x-www-form-urlencoded';
+  const enctypeOf = (method, submitter, form) => {
+    if (method !== 'post') return URLENCODED;
     const own = submitter && submitter.hasAttribute('formenctype') ? SUBMITTER_GETS[submitter.tagName] : null;
-    return (own ? own.enctype.call(submitter) : FORM_GETS.enctype.call(form)) === 'application/x-www-form-urlencoded';
+    return own ? own.enctype.call(submitter) : FORM_GETS.enctype.call(form);
   };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
@@ -370,11 +372,12 @@
     if (method !== 'dialog' && !host.host || held || method === 'get' && !fields.some(shownField)) return host;
     to.search = '';
     to.hash = '';
-    if (method === 'dialog' || method === 'post' && !urlencoded(submitter, form)) return {method, action: to.href};
+    const enctype = enctypeOf(method, submitter, form);
+    if (method === 'dialog' || enctype !== URLENCODED && enctype !== 'multipart/form-data') return {method, action: to.href};
     const names = formNames(submitter, fields, form);
     if (names === null) return method === 'get' ? host : {method, action: to.href};
     if (Object.keys(names).length === 0) return {method, action: to.href};
-    const mark = {method, action: to.href, enctype: 'application/x-www-form-urlencoded', fields: names};
+    const mark = {method, action: to.href, enctype, fields: names};
     if (method === 'get' && searchForm(fields, form)) mark.search = true;
     return mark;
   };

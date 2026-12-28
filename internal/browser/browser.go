@@ -119,7 +119,7 @@ type Field struct {
 // the owner's Chrome gives the same mark, chrome/src/page.js `formMark`).
 //
 // A GET or POST mark also says what its form can send (FormFields), so the permit
-// KIFF signs names it: Enctype is urlencoded, and Fields is each name the
+// KIFF signs names it: Enctype is how it goes out, and Fields is each name the
 // form can send with the most times it can go out, taken from the form's
 // structure at the read (each control carrying the name, a multiple
 // select's options, the submitter's own name), never a value. The act's own
@@ -163,8 +163,12 @@ func (f FormMark) MarshalJSON() ([]byte, error) {
 	return json.Marshal(whole(f))
 }
 
-// FormURLEncoded is the one enctype a mark names.
-const FormURLEncoded = "application/x-www-form-urlencoded"
+// FormURLEncoded and FormMultipart are the enctypes a mark names: a GET's is
+// always the first.
+const (
+	FormURLEncoded = "application/x-www-form-urlencoded"
+	FormMultipart  = "multipart/form-data"
+)
 
 // The bounds on a mark's fields, as KIFF reads them: at most
 // MaxFormFields names, each sent at most MaxFormCount times, each at most
@@ -185,13 +189,13 @@ func (f FormMark) Same(g FormMark) bool {
 }
 
 // FormFields says whether f's enctype and fields are a mark's: both unset,
-// with no search said, or a get or post mark's urlencoded enctype with 1 to MaxFormFields names, each a
+// with no search said, or a get mark's urlencoded enctype, or a post's own, with 1 to MaxFormFields names, each a
 // FormName sent 1 to MaxFormCount times, MaxFormNames bytes in all.
 func FormFields(f FormMark) bool {
 	if f.Enctype == "" && f.Fields == nil {
 		return !f.Search
 	}
-	if f.Method != "get" && f.Method != "post" || f.Enctype != FormURLEncoded || f.Search && f.Method != "get" || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
+	if f.Method != "get" && f.Method != "post" || f.Enctype != FormURLEncoded && (f.Method != "post" || f.Enctype != FormMultipart) || f.Search && f.Method != "get" || len(f.Fields) == 0 || len(f.Fields) > MaxFormFields {
 		return false
 	}
 	total := 0

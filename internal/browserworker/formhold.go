@@ -82,7 +82,9 @@ type formState struct {
 	// body is the exact query (get) or body (post) the read's form sends
 	// with the act's own words (formfields.go); set, the mark's request must
 	// carry exactly it.
+	// A multipart body is held to parts, its names and values (multipart.go).
 	body    string
+	parts   [][2]string
 	bodySet bool
 	// to is the whole address a post goes to, as the read's form has it.
 	to string
@@ -98,7 +100,7 @@ type formState struct {
 func (h *formHold) expect(form armedForm, yes bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.st.body, h.st.bodySet, h.st.to, h.st.yes = form.Body, true, form.To, yes
+	h.st.body, h.st.parts, h.st.bodySet, h.st.to, h.st.yes = form.Body, form.Parts, true, form.To, yes
 }
 
 // owns says p is the approved form's own request, once: the one that blocks
@@ -138,13 +140,15 @@ func (h *formHold) yesWent() (went, answered bool) {
 	return h.st.let, h.st.let && !h.st.onward
 }
 
-// sends is the request's own query (get) or urlencoded body (post).
+// sends is the request's own query (get) or body (post).
 func sends(p requestPaused, u *url.URL) (string, bool) {
 	if p.Request.Method == "GET" {
 		return u.RawQuery, true
 	}
-	if p.Request.PostData != "" || !p.Request.HasPostData {
-		return p.Request.PostData, true
+	// The body's own bytes first: as text, a multipart one's words in
+	// another script needn't come whole.
+	if len(p.Request.PostDataEntries) == 0 {
+		return p.Request.PostData, p.Request.PostData != "" || !p.Request.HasPostData
 	}
 	var b []byte
 	for _, e := range p.Request.PostDataEntries {
@@ -230,13 +234,18 @@ func (h *formHold) blocks(p requestPaused, mainFrame, why string) bool {
 		st.seen = true
 		if p.Request.Method == st.method && formOrigin(u) == st.origin && formPath(u) == st.path {
 			got, ok := sends(p, u)
-			if st.mark.Fields != nil && !withinFields(got, st.mark.Fields) {
+			body, bound := st.body, ""
+			if st.mark.Enctype == browser.FormMultipart || st.parts != nil {
+				bound = boundary(p)
+				body, ok = multipartBody(st.parts, bound), ok && bound != ""
+			}
+			if st.mark.Fields != nil && !withinFields(got, bound, st.mark.Fields) {
 				// A name the mark doesn't name, or one sent more often than
 				// its count, never leaves.
 				st.off = true
 				return true
 			}
-			if st.bodySet && (!ok || got != st.body || st.method == "POST" && p.Request.URL != st.to) {
+			if st.bodySet && (!ok || got != body || st.method == "POST" && p.Request.URL != st.to) {
 				// What the page's script added, dropped or rewrote since the
 				// read never leaves.
 				st.off = true
@@ -312,14 +321,26 @@ func formPath(u *url.URL) string {
 
 // withinFields says a request's query (a get's) or body (a post's) sends only names fields names,
 // each no more often than its count. A query that doesn't parse as a form's
-// (a semicolon, a bad escape) isn't one.
-func withinFields(query string, fields map[string]int) bool {
-	got, err := url.ParseQuery(query)
-	if err != nil {
-		return false
+// (a semicolon, a bad escape) isn't one. bound is a multipart body's
+// boundary.
+func withinFields(sent, bound string, fields map[string]int) bool {
+	names := map[string]int{}
+	if bound != "" {
+		var ok bool
+		if names, ok = multipartNames(sent, bound); !ok {
+			return false
+		}
+	} else {
+		got, err := url.ParseQuery(sent)
+		if err != nil {
+			return false
+		}
+		for name, values := range got {
+			names[name] = len(values)
+		}
 	}
-	for name, values := range got {
-		if n, ok := fields[name]; !ok || len(values) > n {
+	for name, sent := range names {
+		if n, ok := fields[name]; !ok || sent > n {
 			return false
 		}
 	}

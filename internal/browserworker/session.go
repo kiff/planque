@@ -798,7 +798,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		var form armedForm
 		var err error
 		if !mark.HostOnly() {
-			form, err = s.armForm(ctx, step.Click)
+			form, err = s.armForm(ctx, step.Click, mark.Method)
 		}
 		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}

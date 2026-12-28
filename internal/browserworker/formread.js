@@ -9,9 +9,9 @@
 // picked and the rest of its group unpicked, a select's option chosen as
 // step.js chooses it. ("arm", {control, forms}) The form of that control,
 // read again: every field must be as the snapshot has it; then the request
-// it would send, built by hand (the HTML entry list,
-// application/x-www-form-urlencoded, UTF-8), as {body}, or {why} for a form
-// the hold can't hold. With it, the whole address it goes to (as the
+// it would send, built by hand (the HTML entry list, UTF-8), as {body}, its
+// urlencoded bytes, or as {parts}, a multipart form's names and values in
+// their order, or {why} for a form the hold can't hold. With it, the whole address it goes to (as the
 // snapshot has it, its query too), its fields' refs and the page's address.
 (mode, arg) => {
   if (mode === 'touch') {
@@ -82,7 +82,8 @@
   const charsets = lower(form.acceptCharset).split(/[\s,]+/).filter(Boolean);
   if (charsets.some(c => c !== 'utf-8')) return JSON.stringify({why: 'the form asks for another charset'});
   const enctype = control.hasAttribute('formenctype') ? lower(control.formEnctype) : lower(form.enctype);
-  if (enctype !== 'application/x-www-form-urlencoded') return JSON.stringify({why: 'the form is not urlencoded'});
+  const multipart = arg.method === 'post' && enctype === 'multipart/form-data';
+  if (!multipart && enctype !== 'application/x-www-form-urlencoded') return JSON.stringify({why: 'the form goes out in another way than the hold reads'});
   if (lower(control.type) === 'image') return JSON.stringify({why: 'an image button sends where it was clicked'});
   const now = fieldsOf(form), was = kept.fields;
   if (!Array.isArray(was) || now.length !== was.length) return JSON.stringify({why: 'the form has other fields than the read'});
@@ -117,7 +118,6 @@
     entries.push([f.name, f.value || '']);
   }
   const crlf = s => String(s).replace(/\r\n|\r|\n/g, '\r\n');
-  const q = new URLSearchParams();
-  for (const [n, v] of entries) q.append(crlf(n), crlf(v));
-  return JSON.stringify({body: q.toString(), to, refs: now.map(f => f.ref).filter(Boolean), from: location.href});
+  const sent = entries.map(([n, v]) => [crlf(n), crlf(v)]);
+  return JSON.stringify({...(multipart ? {parts: sent} : {body: new URLSearchParams(sent).toString()}), to, refs: now.map(f => f.ref).filter(Boolean), from: location.href});
 }
