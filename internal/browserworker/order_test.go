@@ -16,7 +16,7 @@ func TestAnOrderTypedInOneBrowserIsPaidInAnother(t *testing.T) {
 	r := newPayRig(t)
 	ctx := context.Background()
 	w := &Local{Options: Options{AllowLocal: true}}
-	sess, err := w.Start(ctx, posting(startFor(r.shop.Server), r.shop.URL, "/order"))
+	sess, err := w.Start(ctx, startFor(r.shop.Server))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,9 +34,7 @@ func TestAnOrderTypedInOneBrowserIsPaidInAnother(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if p, err = sess.Do(ctx, browser.Step{Click: find(p.Controls, "Continue to payment").Ref}); err != nil {
-		t.Fatal(err)
-	}
+	p = ownerPresses(t, sess, "Continue to payment")
 	want := browser.Address{Line1: "4 quai des Bateliers", PostalCode: "67000", City: "Strasbourg", Country: "FR"}
 	if p.Checkout == nil || p.Checkout.Total != "3.75" || p.Checkout.Tax != "0.63" || len(p.Checkout.Lines) != 1 || p.Checkout.Delivery == nil || *p.Checkout.Delivery != want {
 		t.Fatalf("the review: %s %+v", p.URL, p.Checkout)

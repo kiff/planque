@@ -877,7 +877,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		// Beside a form that went on its person's yes, what else the page
 		// tried to send was failed, and the step's answer is the form's. A
 		// WebSocket isn't held, so it's said as ever.
-		if !s.form.yesWent() || held.Method == "WEBSOCKET" {
+		if _, answered := s.form.yesWent(); !answered || held.Method == "WEBSOCKET" {
 			s.clearAgentRefusal()
 			return browser.Page{}, held
 		}
@@ -888,8 +888,7 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	// of the tab's that wasn't the mark's, or a frame's page load before the
 	// mark's request went (every frame's is failed until then, so nothing
 	// went into a frame either). A click that made no page load at all may
-	// still have sent its form by a script's fetch the send fence let
-	// through, and a request that went and whose page then tried another host
+	// still have a script's look on its way, and a request that went and whose page then tried another host
 	// than the form's was sent, and not as said: neither outcome is one
 	// planque can vouch for, and neither is said as unsent.
 	if len(step.Form) > 0 {

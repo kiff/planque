@@ -84,29 +84,6 @@ func TestAFramesLoadWithNoReasonIsHeldWithItsForm(t *testing.T) {
 	}
 }
 
-// A script's send counts under a mark that says its host alone, to that host,
-// and only a send does: under a whole one the request it names is the form's.
-func TestAScriptsSendCountsForItsHostAlone(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		mark browser.FormMark
-		p    requestPaused
-		went bool
-	}{
-		{"to the host", browser.FormMark{Host: "https://shop.example"}, paused("POST", "https://shop.example/order"), true},
-		{"to another host", browser.FormMark{Host: "https://shop.example"}, paused("POST", "https://other.example/order"), false},
-		{"a look", browser.FormMark{Host: "https://shop.example"}, paused("GET", "https://shop.example/zones"), false},
-		{"under a whole mark", browser.FormMark{Method: "post", Action: "https://shop.example/order"}, paused("POST", "https://shop.example/count"), false},
-	} {
-		var h formHold
-		h.arm(c.mark)
-		h.sent(c.p)
-		if went, _, _ := h.end(); went != c.went {
-			t.Errorf("%s: went %v, want %v", c.name, went, c.went)
-		}
-	}
-}
-
 // A load's reason is its own frame's, and the last one said.
 func TestAFramesReasonIsItsOwnAndTheLast(t *testing.T) {
 	c := &chrome{}

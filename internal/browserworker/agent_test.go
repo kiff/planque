@@ -64,7 +64,7 @@ func TestTheAgentSignsWhatItLetsThroughAndObeysRobots(t *testing.T) {
 	s := agentShop(t, "User-agent: *\nDisallow: /checkout\n")
 	authority := strings.TrimPrefix(s.URL, "http://")
 	ctx := context.Background()
-	sess, err := w.Start(ctx, posting(startFor(s.Server), s.URL, "/login"))
+	sess, err := w.Start(ctx, startFor(s.Server))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,8 @@ func TestTheAgentSignsWhatItLetsThroughAndObeysRobots(t *testing.T) {
 	if _, err := sess.Do(ctx, stepFill(find(p.Fields, "Email").Ref, "ana@example.com")); err != nil {
 		t.Fatal(err)
 	}
-	if p, err = sess.Do(ctx, stepClick(find(p.Controls, "Sign in").Ref)); err != nil || !strings.Contains(p.Text, "Signed in as ana") {
-		t.Fatalf("sign in: %v %+v", err, p)
+	if p = ownerPresses(t, sess, "Sign in"); !strings.Contains(p.Text, "Signed in as ana") {
+		t.Fatalf("sign in: %+v", p)
 	}
 	if p, err = sess.Open(ctx, s.URL+"/item/pen"); err != nil || !strings.Contains(p.Text, "Signed in as ana") {
 		t.Fatalf("the sign-in after it: %v %+v", err, p)

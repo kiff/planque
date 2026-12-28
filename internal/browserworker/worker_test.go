@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -39,13 +40,54 @@ func startFor(s *httptest.Server, sites ...string) browser.Start {
 	return browser.Start{Grant: "grt_test", Sites: sites}
 }
 
-// posting is st with reviewed rows that let a POST to each of the shop's
-// paths through the send fence (fence.go), and nothing else.
-func posting(st browser.Start, base string, paths ...string) browser.Start {
-	for _, p := range paths {
-		st.Submits = append(st.Submits, browser.SubmitRow{Method: "POST", Origin: base, Path: p})
+// yesTo clicks the page's control labelled label with the form its read gives
+// it, as a call its person approved that typed in the fields named.
+func yesTo(t *testing.T, p browser.Page, label string, named ...string) browser.Step {
+	t.Helper()
+	c := find(p.Controls, label)
+	if c == nil || c.Form == nil {
+		t.Fatalf("no form for %q in %+v", label, p.Controls)
 	}
-	return st
+	form, err := c.Form.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return browser.Step{Click: c.Ref, Form: form, Yes: &browser.FormYes{Named: named}}
+}
+
+// ownerPresses has the person press the button labelled label in the live
+// view, as they do for what no step may send (a sign-in, a card), and answers
+// the page after it.
+func ownerPresses(t *testing.T, sess browser.Session, label string) browser.Page {
+	t.Helper()
+	ctx, in := context.Background(), sess.(*session)
+	var ev struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	quoted, _ := json.Marshal(label)
+	if err := in.c.call(ctx, in.sid, "Runtime.evaluate", map[string]any{"returnByValue": true, "expression": `(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ` + string(quoted) + `); b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect(); return JSON.stringify({x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)}) })()`}, &ev); err != nil {
+		t.Fatal(err)
+	}
+	var at struct{ X, Y int }
+	if err := json.Unmarshal([]byte(ev.Result.Value), &at); err != nil {
+		t.Fatalf("no button %q: %v", label, err)
+	}
+	from := in.c.eventsSeen()
+	if err := sess.Input(ctx, browser.Input{Kind: "tap", X: at.X, Y: at.Y}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, _, err := in.c.waitEvent(loaded, in.sid, "Page.loadEventFired", from); err != nil {
+		t.Fatalf("no page after %q: %v", label, err)
+	}
+	p, err := in.readPage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // find is the field or control with that label.
@@ -86,7 +128,7 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	w, s := worker(t), shop(t)
 	ctx := context.Background()
 	// The cart and the order are sends: reviewed rows let exactly them through.
-	sess, err := w.Start(ctx, posting(startFor(s), s.URL, "/cart", "/place"))
+	sess, err := w.Start(ctx, startFor(s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,14 +144,15 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if add == nil || !add.Submits || add.PlacesOrder {
 		t.Fatalf("add to cart: %+v", p.Controls)
 	}
-	p, err = sess.Do(ctx, stepFill(p.Fields[0].Ref, "2"))
+	qty := p.Fields[0].Ref
+	p, err = sess.Do(ctx, stepFill(qty, "2"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.Fields[0].Value != "2" {
 		t.Errorf("after the fill: %+v", p.Fields[0])
 	}
-	p, err = sess.Do(ctx, stepClick(add.Ref))
+	p, err = sess.Do(ctx, yesTo(t, p, "Add to cart", qty))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,13 +209,13 @@ func TestWorkerReadsTheShopAndMasksSecrets(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(png, []byte("\x89PNG")) {
 		t.Errorf("screenshot: %v %d bytes", err, len(png))
 	}
-	// With its reviewed row, the worker places the order when asked to
-	// click: what the click may do is planque's to judge. The confirmation
-	// page reads as one.
-	p, err = sess.Do(ctx, stepClick(place.Ref))
-	if err != nil {
-		t.Fatal(err)
+	// A form with a card in it names no fields, so no yes sends it: its person
+	// places the order. The confirmation page reads as one.
+	var held *browser.HeldSendError
+	if _, err := sess.Do(ctx, yesTo(t, p, "Place order")); !errors.As(err, &held) || !held.Stopped() {
+		t.Fatalf("a form with a card in it, on a yes: %v", err)
 	}
+	p = ownerPresses(t, sess, "Place order")
 	if p.Title != "Thank you" || !strings.Contains(p.Text, "Order 1001") {
 		t.Errorf("after placing: %+v", p)
 	}
@@ -317,7 +360,7 @@ func TestWorkerReadsTheWholeFigure(t *testing.T) {
 func TestWorkerKeepsASignInAsTheState(t *testing.T) {
 	w, s := worker(t), shop(t)
 	ctx := context.Background()
-	sess, err := w.Start(ctx, posting(startFor(s), s.URL, "/login"))
+	sess, err := w.Start(ctx, startFor(s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,10 +373,7 @@ func TestWorkerKeepsASignInAsTheState(t *testing.T) {
 	}
 	// The password is already in the form (the owner typed it in the live
 	// view); the worker's test only submits.
-	p, err = sess.Do(ctx, stepClick(find(p.Controls, "Sign in").Ref))
-	if err != nil {
-		t.Fatal(err)
-	}
+	p = ownerPresses(t, sess, "Sign in")
 	if !strings.Contains(p.Text, "Signed in as ana") {
 		t.Fatalf("after sign in: %+v", p)
 	}

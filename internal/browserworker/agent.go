@@ -136,10 +136,12 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 	// first held send to one of the session's sites may be kept paused for
 	// the person (hold.go), but not beside a form of theirs that went.
 	if s.form.owns(p) && s.fence.lets(p.Request.Method, p.Request.URL) {
+		s.form.letGo()
 		_ = s.proceed(ctx, sid, p, turn)
 		return
 	}
-	if block, first := s.fence.check(p.Request.Method, p.Request.URL, p.Request.HasPostData, !s.form.yesWent()); block {
+	went, _ := s.form.yesWent()
+	if block, first := s.fence.check(p.Request.Method, p.Request.URL, p.Request.HasPostData, !went); block {
 		s.form.held(p, s.target)
 		if first != nil && s.hold(ctx, sid, p, first) {
 			return
@@ -148,7 +150,6 @@ func (s *session) goOn(ctx context.Context, sid string, p requestPaused) {
 		_ = s.c.call(context.WithoutCancel(ctx), sid, "Fetch.failRequest", map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
 	}
-	s.form.sent(p)
 	_ = s.proceed(ctx, sid, p, turn)
 }
 

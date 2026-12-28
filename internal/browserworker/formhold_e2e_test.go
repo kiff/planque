@@ -26,9 +26,20 @@ type formRig struct {
 	page atomic.Value
 	mu   sync.Mutex
 	got  []string
+	// approved: each clicked step's person said yes to its form.
+	approved bool
 }
 
-func newFormRig(t *testing.T, rows ...browser.SubmitRow) *formRig {
+// said is what a clicked step carries of its person's yes, with the refs that
+// its call typed in.
+func (r *formRig) said(typed ...string) *browser.FormYes {
+	if !r.approved {
+		return nil
+	}
+	return &browser.FormYes{Named: typed}
+}
+
+func newFormRig(t *testing.T) *formRig {
 	t.Helper()
 	if _, err := chromePath(""); err != nil {
 		t.Skip(err)
@@ -76,7 +87,7 @@ func newFormRig(t *testing.T, rows ...browser.SubmitRow) *formRig {
 		},
 	}}
 	ctx := context.Background()
-	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}, Submits: rows})
+	s, err := w.Start(ctx, browser.Start{Grant: "grt_test", Sites: []string{"shop.example", "other.example"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +114,7 @@ func (r *formRig) click(t *testing.T, html, label, form string) (browser.Page, e
 	r.mu.Lock()
 	r.got = nil
 	r.mu.Unlock()
-	step := browser.Step{Click: c.Ref}
+	step := browser.Step{Click: c.Ref, Yes: r.said()}
 	if form != "" {
 		step.Form = []byte(form)
 	}
@@ -144,8 +155,8 @@ func TestAFormClickHeldToItsMarkGoes(t *testing.T) {
 // tell that from a form sent where the hold doesn't see (a frame): not said
 // as unsent.
 func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
-	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"},
-		browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/elsewhere"})
+	r := newFormRig(t)
+	r.approved = true
 	cases := []struct {
 		name, html, label, form string
 		stoppedInPage           bool
@@ -166,11 +177,11 @@ func TestAFormThePageRetargetsSendsNothing(t *testing.T) {
 			"Search", `{"method":"get","action":"https://shop.example/find"}`, false,
 		},
 		{
-			// A reviewed post moved to another reviewed path: the send fence
-			// would let either through, the mark lets only its own.
-			"a post moved to another reviewed path",
+			// The yes is to the mark's own request, and not to wherever the
+			// page sends the form by then.
+			"an approved post moved to another path",
 			`<form method="post" action="/order" onsubmit="this.action='/elsewhere'"><input type="hidden" name="n" value="1"><button>Order</button></form>`,
-			"Order", `{"method":"post","action":"https://shop.example/order"}`, false,
+			"Order", `{"method":"post","action":"https://shop.example/order","enctype":"application/x-www-form-urlencoded","fields":{"n":1}}`, false,
 		},
 		{
 			// A get turned into a post by the page.
@@ -242,19 +253,6 @@ func TestAGetFormThatShowsNothingTakesNoMark(t *testing.T) {
 	}
 	if c := find(p.Controls, "Leave the list"); c != nil && c.Form != nil {
 		t.Fatalf("an unsubscribe of only hidden fields took the mark %+v", c.Form)
-	}
-}
-
-// A reviewed post sent as its mark says goes, once.
-func TestAReviewedPostHeldToItsMarkGoesOnce(t *testing.T) {
-	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
-	_, err, got := r.click(t, `<form method="post" action="/order"><input type="hidden" name="n" value="1"><button>Order</button></form>`,
-		"Order", `{"method":"post","action":"https://shop.example/order"}`)
-	if err != nil {
-		t.Fatalf("the step answered %v", err)
-	}
-	if len(got) != 1 || got[0] != "POST shop.example/order n=1" {
-		t.Fatalf("the sites got %q", got)
 	}
 }
 
@@ -427,7 +425,9 @@ func (r *formRig) actSteps(t *testing.T, html string, steps func(browser.Page) [
 	if err != nil {
 		t.Fatal(err)
 	}
+	var typed []string
 	for _, st := range steps(p) {
+		typed = append(typed, st.Ref())
 		if _, err := r.sess.Do(ctx, st); err != nil {
 			t.Fatalf("step %+v: %v", st, err)
 		}
@@ -440,7 +440,7 @@ func (r *formRig) actSteps(t *testing.T, html string, steps func(browser.Page) [
 	r.mu.Lock()
 	r.got = nil
 	r.mu.Unlock()
-	_, err = r.sess.Do(ctx, browser.Step{Click: c.Ref, Form: []byte(form)})
+	_, err = r.sess.Do(ctx, browser.Step{Click: c.Ref, Form: []byte(form), Yes: r.said(typed...)})
 	time.Sleep(300 * time.Millisecond)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -449,10 +449,11 @@ func (r *formRig) actSteps(t *testing.T, html string, steps func(browser.Page) [
 
 // Invariant: a held form sends exactly what the read found plus the act's own typed words: nothing the page adds, drops or rewrites, before the click or as the form is sent, leaves the browser
 // Category: authority
-// Attack: a page rewrites the words the taf typed, changes a hidden field between the read and the click, drops one, adds one through a formdata listener, or changes a reviewed post's body, under the mark's own method and address
+// Attack: a page rewrites the words the taf typed, changes a hidden field between the read and the click, drops one, adds one through a formdata listener, or changes an approved post's body, under the mark's own method and address
 // Refused: the step answers form_mismatch and the shop gets nothing of it; the act's own typed words go as typed
 func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
-	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
+	r := newFormRig(t)
+	r.approved = true
 	// The read's own mark for each form: what it can send, by name.
 	get := `{"method":"get","action":"https://shop.example/find","enctype":"application/x-www-form-urlencoded","fields":{"list":1,"q":1,"src":1}}`
 	form := func(script string) string {
@@ -487,7 +488,7 @@ func TestAHeldFormSendsOnlyTheReadsFieldsAndTheActsWords(t *testing.T) {
 		})
 	}
 	// A reviewed post holds to its body too.
-	post := `{"method":"post","action":"https://shop.example/order"}`
+	post := `{"method":"post","action":"https://shop.example/order","enctype":"application/x-www-form-urlencoded","fields":{"item":1,"note":1}}`
 	order := func(script string) string {
 		return `<form method="post" action="/order"><input type="hidden" name="item" value="pen"><label>Note <input name="note"></label><button>Order</button></form><script>` + script + `</script>`
 	}
@@ -661,7 +662,8 @@ func TestAGetFormsMarkNamesWhatItCanSend(t *testing.T) {
 // Attack: the page adds a name through a formdata listener, appends a second copy of a marked name, moves the form to another host, or switches it to POST in its submit handler
 // Refused: the step answers form_mismatch and the shop gets nothing of it
 func TestAHeldFieldMarkSendsOnlyItsNames(t *testing.T) {
-	r := newFormRig(t, browser.SubmitRow{Method: "POST", Origin: "https://shop.example", Path: "/order"})
+	r := newFormRig(t)
+	r.approved = true
 	get := `{"method":"get","action":"https://shop.example/find","enctype":"application/x-www-form-urlencoded","fields":{"list":1,"q":1}}`
 	form := func(script string) string {
 		return `<form action="/find"><input type="hidden" name="list" value="weekly"><label>Search <input name="q"></label><button>Find</button></form><script>` + script + `</script>`

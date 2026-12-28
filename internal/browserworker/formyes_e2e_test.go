@@ -86,7 +86,7 @@ func TestAStepsFormGoesOnItsOneYes(t *testing.T) {
 		t.Fatalf("the step ended at %s", p.URL)
 	}
 	// The yes was that request's alone: the same page's next send is held.
-	if _, err := r.sess.treeEvalSend(t); err == nil {
+	if _, err := r.sess.sendsNow(t); err == nil {
 		t.Fatal("a send after the yes left the browser")
 	}
 	r.mu.Lock()
@@ -96,8 +96,8 @@ func TestAStepsFormGoesOnItsOneYes(t *testing.T) {
 	}
 }
 
-// treeEvalSend has the page itself send, with no act running.
-func (s *session) treeEvalSend(t *testing.T) (string, error) {
+// sendsNow has the page itself send, with no act running.
+func (s *session) sendsNow(t *testing.T) (string, error) {
 	t.Helper()
 	var ev struct {
 		Result struct {

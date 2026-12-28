@@ -13,9 +13,9 @@ import (
 // Plant: the end not waiting for the decision answers the send unnamed.
 func TestAStepEndingWhileItsHoldIsDecidedNamesTheHold(t *testing.T) {
 	var f sendFence
-	f.init(nil, []string{"shop.example"}, nil, true)
+	f.init([]string{"shop.example"}, nil, true)
 	end := f.step(func() {})
-	_, h := f.check("POST", "https://shop.example/cart", true, nil, true)
+	_, h := f.check("POST", "https://shop.example/cart", true, true)
 	if h == nil {
 		t.Fatal("the step's send wasn't taken for a hold")
 	}
@@ -27,7 +27,7 @@ func TestAStepEndingWhileItsHoldIsDecidedNamesTheHold(t *testing.T) {
 	if got == nil || got.Hold != "hs_1" || got.Digest != "d1" {
 		t.Fatalf("the step answered %+v, want its send with hold hs_1 and digest d1", got)
 	}
-	if _, late := f.check("POST", "https://shop.example/cart", true, nil, true); late != nil {
+	if _, late := f.check("POST", "https://shop.example/cart", true, true); late != nil {
 		t.Fatalf("a send after the step's end was taken for a hold: %+v", late)
 	}
 }
@@ -37,13 +37,13 @@ func TestAStepEndingWhileItsHoldIsDecidedNamesTheHold(t *testing.T) {
 func TestAStepNeverAnswersASendItKeepsUnnamed(t *testing.T) {
 	for i := 0; i < 5000; i++ {
 		var f sendFence
-		f.init(nil, []string{"shop.example"}, nil, true)
+		f.init([]string{"shop.example"}, nil, true)
 		end := f.step(func() {})
 		var wg sync.WaitGroup
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, h := f.check("POST", "https://shop.example/cart", true, nil, true); h != nil {
+			if _, h := f.check("POST", "https://shop.example/cart", true, true); h != nil {
 				f.decided(h, "hs_1", "d1", "")
 			}
 		}()
@@ -63,12 +63,12 @@ func TestAStepNeverAnswersASendItKeepsUnnamed(t *testing.T) {
 // takes the send for a hold after the step already answered.
 func TestASendNotedAsTheStepEndsIsNeverTakenForAHold(t *testing.T) {
 	var f sendFence
-	f.init(nil, []string{"shop.example"}, nil, true)
+	f.init([]string{"shop.example"}, nil, true)
 	_ = f.step(func() {})
 	f.mu.Lock()
 	got := make(chan bool, 1)
 	go func() {
-		_, h := f.check("POST", "https://shop.example/cart", true, nil, true)
+		_, h := f.check("POST", "https://shop.example/cart", true, true)
 		got <- h != nil
 	}()
 	// The note is under way and waits for the lock the step's end holds.

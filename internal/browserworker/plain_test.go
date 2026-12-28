@@ -429,7 +429,6 @@ func TestAPlainReadSendsNoCredential(t *testing.T) {
 	for name, st := range map[string]browser.Start{
 		"state":      {Plain: true, Sites: []string{"shop.test"}, State: []byte(`{"cookies":[]}`)},
 		"page hosts": {Plain: true, Sites: []string{"shop.test"}, PageHosts: []string{"cdn.example"}},
-		"submits":    {Plain: true, Sites: []string{"shop.test"}, Submits: []browser.SubmitRow{{Method: "POST", Origin: "https://shop.test", Path: "/"}}},
 		"hold":       {Plain: true, Sites: []string{"shop.test"}, HoldSends: true},
 		"gpc":        {Plain: true, Sites: []string{"shop.test"}, GPC: true},
 		"downloads":  {Plain: true, Sites: []string{"shop.test"}, Downloads: true},

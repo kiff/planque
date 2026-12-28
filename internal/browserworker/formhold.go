@@ -50,11 +50,9 @@ import (
 // method and path: the tab's first page request must go there, or it's
 // failed before it leaves. No page request at all is no fault there: such a
 // form is often sent by its page's script, whose own request the send fence
-// sees and holds, with the host it goes to. A script's send to the named host
-// that the fence let on is the form's own: the page may go on from there to
-// where the shop takes payment, and what went is never said as unsent. Until
-// the tab itself has gone to that host, any form is held to it, sent in the tab
-// or into a frame, before a script's send or after it: which load is a form's
+// sees and holds, with the host it goes to. Until the tab itself has gone to
+// that host, any form is held to it, sent in the tab or into a frame, before a
+// script's try to send or after it: which load is a form's
 // is what the browser says of it (chrome.frameAsked), so a frame the page opens
 // for itself beside the form, a card's fields above all, loads. One the browser
 // gave no reason for is a form's.
@@ -79,8 +77,7 @@ type formState struct {
 	// the hold let it on; off: a page request the hold doesn't allow was
 	// failed; frameOff: a page load in a frame (not the tab's own) was
 	// failed before the mark's request went. A mark that says its host alone
-	// has went for a script's send to that host too, and for a form sent there
-	// in a frame; loaded: the tab went there, so the form's page is gone.
+	// has went for a form sent there in a frame too; loaded: the tab went there, so the form's page is gone.
 	seen, went, loaded, off, frameOff bool
 	// body is the exact query (get) or body (post) the read's form sends
 	// with the act's own words (formfields.go); set, the mark's request must
@@ -90,9 +87,10 @@ type formState struct {
 	// to is the whole address a post goes to, as the read's form has it.
 	to string
 	// yes: its person approved what the form sends (formyes.go). own is then
-	// the id of the mark's request, for the fence to let on once.
-	yes bool
-	own string
+	// the id of the mark's request, for the fence to let on once; let: it did;
+	// onward: a page load the tab's answer set off was held after it.
+	yes, let, onward bool
+	own              string
 }
 
 // expect holds the armed act's request to what form sends as well, and to
@@ -115,11 +113,11 @@ func (h *formHold) owns(p requestPaused) bool {
 	return true
 }
 
-// yesWent says the armed act's form was approved and its request went.
-func (h *formHold) yesWent() bool {
+// letGo says the fence let the approved form's request on.
+func (h *formHold) letGo() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.st.yes && h.st.went
+	h.st.let = true
 }
 
 // held tells the hold of a request the fence kept: after an approved form
@@ -127,9 +125,17 @@ func (h *formHold) yesWent() bool {
 func (h *formHold) held(p requestPaused, mainFrame string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.st.yes && h.st.went && p.ResourceType == "Document" && p.FrameID == mainFrame {
-		h.st.off = true
+	if h.st.let && p.ResourceType == "Document" && p.FrameID == mainFrame {
+		h.st.onward = true
 	}
+}
+
+// yesWent says the armed act's form went on its person's yes. answered: and
+// the tab wasn't kept from its answer.
+func (h *formHold) yesWent() (went, answered bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.st.let, h.st.let && !h.st.onward
 }
 
 // sends is the request's own query (get) or urlencoded body (post).
@@ -274,20 +280,6 @@ func (st *formState) astray(p requestPaused, tab bool, why string) bool {
 		return true
 	}
 	return false
-}
-
-// sent tells the hold of a send the fence let on: under a mark that says its
-// host alone, one to that host is the form's own, sent by its page's script.
-func (h *formHold) sent(p requestPaused) {
-	switch p.Request.Method {
-	case "GET", "HEAD", "OPTIONS":
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if u, err := url.Parse(p.Request.URL); err == nil && h.st.on && h.st.mark.HostOnly() && formOrigin(u) == h.st.origin {
-		h.st.went = true
-	}
 }
 
 // formOrigin is u's scheme, host and port, in lower case, the port always
