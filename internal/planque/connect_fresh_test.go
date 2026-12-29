@@ -325,6 +325,17 @@ func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
 	}
 	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
 	f.noName = false
+	// A colleague's fresh yes is refused, with nothing changed: the list and the move go by the connection's own person.
+	colleagueDevice := e.device("dev_cy")
+	d := e.kiff.Devices["dev_cy"]
+	d.Subject = "cy"
+	e.kiff.Devices["dev_cy"] = d
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+first.ID+"/connect-fresh", reapprove(g), colleagueDevice, ""); st != 403 || out["code"] != CodeNotTheirSignIn || out["sign_in_url"] != nil {
+		t.Fatalf("a colleague's fresh yes: %d %v", st, out)
+	}
+	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
+		t.Fatalf("after a colleague's fresh yes: %s, reconnect %v, fresh from %q", after.Status, after.Reconnect, after.FreshFrom)
+	}
 	if st, out := connectFresh(t, e, f, g); st != 200 {
 		t.Fatalf("connect fresh: %d %v", st, out)
 	}

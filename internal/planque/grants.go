@@ -2857,6 +2857,13 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		}
 	}
 	if fresh && !g.signingInAgain() {
+		// A fresh yes moves the connection's own person's other connections (freshConnector), and its card lists theirs: so
+		// only that person gives it, and the list and the move always go by one person.
+		if g.isSomebodyElses(sr.approval.Subject) {
+			lang, _ := speech(r, g)
+			writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+			return
+		}
 		s.connectFreshConnector(w, r, sr, g)
 		return
 	}
