@@ -815,7 +815,8 @@ func (s *Server) resumeConnectorSignIn(w http.ResponseWriter, r *http.Request, s
 			s.signInAgainHere(w, r, sr, g, p)
 			return
 		}
-		writeCoded(w, http.StatusForbidden, CodeSignInByAnother, "this connection's sign-in was started by someone else: only they finish it, or it's removed and connected again; nothing changed")
+		writeWorded(w, http.StatusForbidden, CodeSignInByAnother, "this connection's sign-in was started by someone else: only they finish it, or it's removed and connected again; nothing changed",
+			words.SignInByAnotherIn(askedLang(r, g)))
 		return
 	}
 	text := sr.approval.Text

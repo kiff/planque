@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/words"
 
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/connector/composio"
@@ -2023,7 +2024,7 @@ func TestTheSamePersonsYesOnAnotherDeviceStartsItsOwnSignIn(t *testing.T) {
 	firstLink := f.callback
 	g, _ := e.s.loadGrant(context.Background(), tenant, id)
 	left := g.Connector.Account
-	if st, out := approve(colleague); st != 403 || out["code"] != CodeSignInByAnother {
+	if st, out := approve(colleague); st != 403 || out["code"] != CodeSignInByAnother || out["words"] != words.SignInByAnotherIn("en") {
 		t.Fatalf("somebody else's yes: %d %v", st, out)
 	}
 	if now, _ := e.s.loadGrant(context.Background(), tenant, id); now.Connector.Account != left || slices.Contains(f.revoked, left) {
