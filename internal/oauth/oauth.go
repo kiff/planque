@@ -171,8 +171,16 @@ func (c *Client) challenge(ctx context.Context, server string) (string, error) {
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		// It took the call with no token. Only with no protected-resource metadata either does it ask no sign-in: one
+		// that offers a sign-in it doesn't need, or whose metadata can't be read, isn't said to ask none.
+		if c.namesNoSignIn(ctx, server) {
+			return "", ErrNoSignIn
+		}
+		return "", fmt.Errorf("the MCP server answered %d without a token, and its metadata says how to sign in or couldn't be read", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusUnauthorized {
-		return "", fmt.Errorf("the MCP server answered %d without a token; planque connects servers that require sign-in", resp.StatusCode)
+		return "", fmt.Errorf("the MCP server answered %d without a token", resp.StatusCode)
 	}
 	for _, h := range resp.Header.Values("WWW-Authenticate") {
 		if v := authParam(h, "resource_metadata"); v != "" {
@@ -183,6 +191,26 @@ func (c *Client) challenge(ctx context.Context, server string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// ErrNoSignIn: the MCP server took a call with no token and has no protected-resource metadata, so it asks no sign-in.
+// It's told by that answer alone: a discovery that failed for any other reason is never read as it.
+var ErrNoSignIn = errors.New("the MCP server answered without a token and names no sign-in")
+
+// namesNoSignIn says the server has no protected-resource metadata where RFC 9728 puts it: that address answers 404 or
+// 410. Anything else (metadata, an error, no answer) isn't "none".
+func (c *Client) namesNoSignIn(ctx context.Context, server string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, wellKnown(server, "oauth-protected-resource"), nil)
+	if err != nil {
+		return false
+	}
+	resp, err := c.hc().Do(req)
+	if err != nil {
+		return false
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone
 }
 
 // authParam reads one auth-param from a WWW-Authenticate value.

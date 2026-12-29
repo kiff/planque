@@ -572,6 +572,14 @@ func (s *Server) signedInVendorTools(ctx context.Context, g *Grant) ([]mcpTool, 
 	if g.Request.Connector != nil || g.Request.API != nil || g.Request.Kind == KindBrowser {
 		return s.vendorTools(ctx, g, "")
 	}
+	if g.Request.NoSignIn {
+		// Listed with no credential; a 401 is the server asking for a sign-in now, which ends the connection.
+		listed, server, err := s.vendorTools(ctx, g, "")
+		if errors.Is(err, mcp.ErrUnauthorized) {
+			return nil, mcp.Server{}, s.asksSignIn(ctx, g)
+		}
+		return listed, server, err
+	}
 	access, ver, err := s.accessToken(ctx, g, 0)
 	if err != nil {
 		return nil, mcp.Server{}, fmt.Errorf("%w: %v", errTokenUnusable, err)

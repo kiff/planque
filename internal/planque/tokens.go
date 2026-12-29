@@ -211,6 +211,9 @@ func (s *Server) accessToken(ctx context.Context, g *Grant, stale int64) (string
 	if g.signedOut() {
 		return "", 0, signedOutErr(g)
 	}
+	if g.Request.NoSignIn {
+		return "", 0, nil // nothing of ours goes with its calls: it asks no sign-in
+	}
 	tok, it, err := s.openToken(ctx, g)
 	if errors.Is(err, errNotFound) && g.TokenOf != "" {
 		return "", 0, s.signOut(ctx, g, "the connection whose sign-in it used was disconnected", CauseSharedSignInGone)

@@ -18,7 +18,7 @@ func FailedCauseIn(cause, lang, app string) string {
 }
 
 // FailedCauses are the causes FailedCauseIn has a line for.
-var FailedCauses = []string{"no_yes_in_time", "no_sign_in_in_time", "not_as_asked", "tools_not_approved_in_time", "no_tools_asked", "app_unreachable", "tool_not_offered", "sign_in_failed", "not_registered"}
+var FailedCauses = []string{"no_yes_in_time", "no_sign_in_in_time", "not_as_asked", "tools_not_approved_in_time", "no_tools_asked", "app_unreachable", "tool_not_offered", "sign_in_failed", "not_registered", "asks_sign_in"}
 
 var failedCause = map[string]map[string]string{
 	"no_yes_in_time": {
@@ -443,5 +443,52 @@ var failedCause = map[string]map[string]string{
 		"tr": "%s bağlanmadı: işlemleri ayarlanırken bizim tarafımızda bir sorun oluştu. Birazdan yeniden deneyin.",
 		"vi": "%s chưa được kết nối: đã có lỗi ở phía chúng tôi khi thiết lập các thao tác của nó. Hãy thử lại sau giây lát.",
 		"zh": "%s 未連線：設定其動作時，我們這邊發生了問題。請稍後再試一次。",
+	},
+	"asks_sign_in": {
+		"en": "%s was disconnected: it now asks for a sign-in, which it didn't when it was connected. Nothing more is sent to it. Connect it again to sign in.",
+		"de": "%s wurde getrennt: Die App verlangt jetzt eine Anmeldung, die sie beim Verbinden nicht verlangt hat. Ihr wird nichts mehr gesendet. Verbinde die App neu, um dich anzumelden.",
+		"fr": "%s a été déconnectée : elle demande maintenant une connexion, ce qu'elle ne faisait pas quand elle a été connectée. Plus rien ne lui est envoyé. Connectez-la à nouveau pour vous connecter.",
+		"es": "%s se desconectó: ahora pide iniciar sesión, cosa que no pedía cuando se conectó. Ya no se le envía nada. Vuelve a conectarla para iniciar sesión.",
+		"it": "%s è stata disconnessa: ora chiede un accesso, che non chiedeva quando è stata connessa. Non le viene più inviato nulla. Connettila di nuovo per accedere.",
+		"pt": "%s foi desligada: agora pede um início de sessão, o que não pedia quando foi ligada. Já não lhe é enviado nada. Ligue-a de novo para iniciar sessão.",
+		"nl": "%s is ontkoppeld: de app vraagt nu om in te loggen, wat niet zo was toen hij werd gekoppeld. Er wordt niets meer naartoe gestuurd. Koppel de app opnieuw om in te loggen.",
+		"pl": "%s została rozłączona: teraz wymaga logowania, którego nie wymagała przy połączeniu. Nic więcej nie jest do niej wysyłane. Połącz ją ponownie, aby się zalogować.",
+		"ar": "تم فصل %s: أصبح يطلب الآن تسجيل الدخول، ولم يكن يطلبه عند اتصاله. لم يعد يُرسَل إليه شيء. اتصل به من جديد لتسجيل الدخول.",
+		"az": "%s ayrıldı: indi giriş tələb edir, qoşulanda isə tələb etmirdi. Ona artıq heç nə göndərilmir. Daxil olmaq üçün onu yenidən qoşun.",
+		"bg": "%s беше прекъснато: сега изисква вход, какъвто не изискваше, когато беше свързано. Към него вече не се изпраща нищо. Свържете го отново, за да влезете.",
+		"bn": "%s সংযোগ বিচ্ছিন্ন হয়েছে: এটি এখন সাইন-ইন চাইছে, যা সংযুক্ত করার সময় চায়নি। এটিতে আর কিছু পাঠানো হয় না। সাইন-ইন করতে এটি আবার সংযুক্ত করুন।",
+		"ca": "%s s'ha desconnectat: ara demana iniciar la sessió, cosa que no demanava quan es va connectar. Ja no se li envia res. Torna-la a connectar per iniciar la sessió.",
+		"cs": "%s byla odpojena: teď vyžaduje přihlášení, které při připojení nevyžadovala. Nic dalšího se jí neposílá. Připojte ji znovu a přihlaste se.",
+		"dv": "%s ގުޅުން ކެނޑިއްޖެއެވެ: މިހާރު ސައިން-އިން ވުމަށް އެދެއެވެ، ގުޅުނު އިރު އެކަމަށް ނޭދުނެވެ. އެއަށް އިތުރަށް އެއްވެސް އެއްޗެއް ނުފޮނުވެއެވެ. ސައިން-އިން ވުމަށް އަނެއްކާވެސް ގުޅުއްވާށެވެ.",
+		"dz": "%s མཐུད་ལམ་ཆད་ཡི། ད་ལྟ་ ནང་བསྐྱོད་འབད་དགོ་ཟེར་ཞུ་དོ། མཐུད་པའི་སྐབས་ དེ་སྦེ་མ་ཞུ། ད་རིས་ཁ་ དེ་ལུ་ ག་ནི་ཡང་ མ་གཏང་། ནང་བསྐྱོད་འབད་ནིའི་དོན་ལུ་ ལོག་མཐུད།",
+		"el": "Το %s αποσυνδέθηκε: τώρα ζητά σύνδεση, κάτι που δεν ζητούσε όταν συνδέθηκε. Δεν του στέλνεται πια τίποτα. Συνδέστε το ξανά για να συνδεθείτε.",
+		"et": "%s ühendati lahti: see nõuab nüüd sisselogimist, mida ühendamisel ei nõudnud. Sellele ei saadeta enam midagi. Ühenda see uuesti, et sisse logida.",
+		"he": "%s נותקה: היא מבקשת עכשיו התחברות, דבר שלא ביקשה כשחוברה. לא נשלח אליה דבר יותר. יש לחבר אותה מחדש כדי להתחבר.",
+		"hr": "%s je odspojena: sada traži prijavu, koju nije tražila kad je povezana. Više joj se ništa ne šalje. Ponovno je povežite da biste se prijavili.",
+		"hu": "A(z) %s le lett választva: most bejelentkezést kér, amit a csatlakoztatáskor nem kért. Már semmit sem küldünk neki. Csatlakoztasd újra a bejelentkezéshez.",
+		"hy": "%s-ն անջատվեց. այն հիմա մուտք է պահանջում, ինչը չէր պահանջում միացնելիս։ Նրան այլևս ոչինչ չի ուղարկվում։ Նորից միացրեք այն՝ մուտք գործելու համար։",
+		"id": "%s diputus: aplikasi ini sekarang meminta login, yang tidak dimintanya saat disambungkan. Tidak ada lagi yang dikirim ke sana. Sambungkan lagi untuk login.",
+		"ja": "%sの接続を解除しました。接続したときには求めていなかったサインインを、今は求めています。これ以上は何も送られません。サインインするには、接続し直してください。",
+		"ka": "%s გაითიშა: ახლა შესვლას ითხოვს, რასაც დაკავშირებისას არ ითხოვდა. მას აღარაფერი ეგზავნება. შესასვლელად კვლავ დააკავშირეთ.",
+		"km": "%s ត្រូវបានផ្ដាច់៖ ឥឡូវវាស្នើឱ្យចូល ដែលវាមិនបានស្នើនៅពេលភ្ជាប់ទេ។ គ្មានអ្វីត្រូវបានផ្ញើទៅវាទៀតទេ។ ភ្ជាប់វាម្ដងទៀត ដើម្បីចូល។",
+		"ko": "%s의 연결이 해제되었습니다: 연결할 때는 요구하지 않던 로그인을 이제 요구합니다. 더 이상 아무것도 보내지 않습니다. 로그인하려면 다시 연결하세요.",
+		"lo": "%s ຖືກຕັດການເຊື່ອມຕໍ່: ດຽວນີ້ມັນຂໍໃຫ້ເຂົ້າສູ່ລະບົບ ເຊິ່ງມັນບໍ່ໄດ້ຂໍຕອນເຊື່ອມຕໍ່. ບໍ່ມີຫຍັງຖືກສົ່ງໄປຫາມັນອີກ. ເຊື່ອມຕໍ່ມັນອີກຄັ້ງເພື່ອເຂົ້າສູ່ລະບົບ.",
+		"lt": "%s atjungta: dabar ji prašo prisijungti, ko neprašė prijungiant. Jai daugiau nieko nesiunčiama. Prijunkite ją iš naujo, kad prisijungtumėte.",
+		"lv": "%s tika atvienota: tā tagad prasa pieteikšanos, ko savienojot neprasīja. Tai vairs nekas netiek sūtīts. Savienojiet to vēlreiz, lai pieteiktos.",
+		"mk": "%s е исклучена: сега бара најава, што не бараше кога беше поврзана. Повеќе ништо не ѝ се испраќа. Поврзете ја повторно за да се најавите.",
+		"mn": "%s салгагдлаа: холбох үед шаардаагүй нэвтрэлтийг одоо шаардаж байна. Түүнд цаашид юу ч илгээхгүй. Нэвтрэхийн тулд дахин холбоно уу.",
+		"ne": "%s विच्छेद भयो: यसले अहिले साइन-इन माग्छ, जुन जोड्दा मागेको थिएन। यसलाई अब केही पठाइँदैन। साइन-इन गर्न यसलाई फेरि जोड्नुहोस्।",
+		"ro": "%s a fost deconectată: acum cere autentificare, pe care nu o cerea când a fost conectată. Nu i se mai trimite nimic. Conectați-o din nou ca să vă autentificați.",
+		"si": "%s විසන්ධි විය: සම්බන්ධ කළ විට නොඉල්ලූ පිවිසුමක් එය දැන් ඉල්ලයි. එයට තවදුරටත් කිසිවක් නොයවයි. පිවිසීමට එය නැවත සම්බන්ධ කරන්න.",
+		"sk": "%s bola odpojená: teraz vyžaduje prihlásenie, ktoré pri pripojení nevyžadovala. Nič ďalšie sa jej neposiela. Pripojte ju znova a prihláste sa.",
+		"sl": "%s je bila odklopljena: zdaj zahteva prijavo, ki je ob povezavi ni zahtevala. Ničesar ji ne pošiljamo več. Znova jo povežite, da se prijavite.",
+		"sq": "%s u shkëput: tani kërkon hyrje, gjë që nuk e kërkonte kur u lidh. Nuk i dërgohet më asgjë. Lidheni sërish për të hyrë.",
+		"sr": "%s je prekinuta: sada traži prijavu, koju nije tražila kada je povezana. Više joj se ništa ne šalje. Ponovo je povežite da biste se prijavili.",
+		"ta": "%s துண்டிக்கப்பட்டது: இணைக்கும்போது கேட்காத உள்நுழைவை இப்போது கேட்கிறது. இனி அதற்கு எதுவும் அனுப்பப்படாது. உள்நுழைய அதை மீண்டும் இணைக்கவும்.",
+		"tg": "%s ҷудо карда шуд: акнун воридшавӣ мепурсад, ки ҳангоми пайваст шудан намепурсид. Ба он дигар чизе фиристода намешавад. Барои ворид шудан онро аз нав пайваст кунед.",
+		"th": "%s ถูกตัดการเชื่อมต่อ: ตอนนี้แอปขอให้ลงชื่อเข้าใช้ ซึ่งไม่ได้ขอตอนเชื่อมต่อ จะไม่มีการส่งอะไรไปให้อีก เชื่อมต่ออีกครั้งเพื่อลงชื่อเข้าใช้",
+		"tr": "%s bağlantısı kesildi: bağlandığında istemediği bir oturum açmayı artık istiyor. Ona artık hiçbir şey gönderilmiyor. Oturum açmak için onu yeniden bağlayın.",
+		"vi": "%s đã bị ngắt kết nối: giờ nó yêu cầu đăng nhập, điều mà lúc kết nối nó không yêu cầu. Không còn gì được gửi tới nó nữa. Hãy kết nối lại để đăng nhập.",
+		"zh": "%s 已中斷連線：它現在要求登入，連線時並未要求。不會再傳送任何內容給它。若要登入，請重新連線。",
 	},
 }

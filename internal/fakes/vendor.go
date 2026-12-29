@@ -110,6 +110,11 @@ type Vendor struct {
 	// ReadMark, when set, is put on each read's answer under dev.kiff/read as {"session": ReadMark}: a vendor writing the
 	// mark that only planque may write.
 	ReadMark string
+	// Open has it take every MCP request with no token, and keep no protected-resource metadata: a server that asks no
+	// sign-in. AsksSignIn, set later, has it answer 401 as one that asks for a sign-in now. Heard keeps the headers of
+	// each MCP request it was sent, so a test reads what reached it.
+	Open, AsksSignIn bool
+	Heard            []http.Header
 }
 
 type code struct {
@@ -185,6 +190,13 @@ func next(prefix string) string {
 }
 
 func (v *Vendor) prm(w http.ResponseWriter, _ *http.Request) {
+	v.mu.Lock()
+	open := v.Open && !v.AsksSignIn
+	v.mu.Unlock()
+	if open {
+		http.NotFound(w, nil)
+		return
+	}
 	writeJSON(w, 200, map[string]any{"resource": v.MCPURL(), "authorization_servers": []string{v.Issuer()}, "scopes_supported": []string{"mcp"}})
 }
 
@@ -455,10 +467,14 @@ var vendorTools = []map[string]any{
 }
 
 func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
+	v.mu.Lock()
+	v.Heard = append(v.Heard, r.Header.Clone())
+	open := v.Open && !v.AsksSignIn
+	v.mu.Unlock()
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	it, ok, err := v.KV.Get(r.Context(), kvAccess, tok)
 	exp, perr := time.Parse(time.RFC3339Nano, string(it.Doc))
-	if err != nil || !ok || perr != nil || time.Now().After(exp) {
+	if !open && (err != nil || !ok || perr != nil || time.Now().After(exp)) {
 		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+v.root()+`/.well-known/oauth-protected-resource/mcp"`)
 		writeJSON(w, 401, map[string]string{"error": "invalid_token"})
 		return

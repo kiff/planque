@@ -570,6 +570,12 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 			return s.finish(ctx, claim, op, OpNotSent, refusal(CodePermitExpired, "Not sent: the permit expired before the call could be sent."))
 		}
 		res, err = s.callServed(ctx, g.Request.Server, access, tool.Tool, vendorArgs)
+		if errors.Is(err, mcp.ErrUnauthorized) && g.Request.NoSignIn {
+			// It ran nothing, and asks for a sign-in it didn't ask for at its yes: the connection ends, and nothing of ours
+			// is offered to it.
+			_ = s.asksSignIn(ctx, g)
+			return s.finish(ctx, claim, op, OpNotSent, refusal(CodeAsksSignIn, "Not sent: "+serverOf(g)+" now asks for a sign-in, which it didn't when it was connected. The connection has ended: its person connects it again to sign in."))
+		}
 		if !errors.Is(err, mcp.ErrUnauthorized) || attempt > 0 {
 			break
 		}
@@ -583,7 +589,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	var rpc *mcp.RPCError
 	switch {
 	case err == nil:
-		return s.completed(ctx, g, name, claim, op, OpDone, withoutVendorsReadMark(res))
+		return s.completed(ctx, g, name, claim, op, OpDone, ownReadMark(res, g.Request.NoSignIn))
 	case errors.As(err, &rpc):
 		end.status = rpc.HTTPStatus
 		no := appsNo{}
