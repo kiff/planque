@@ -58,6 +58,24 @@ func TestALinkTheBrowserHidOpensItsPage(t *testing.T) {
 	}
 }
 
+// What the taf itself wrote in an address comes back as it wrote it, from the real browser too; what stands beside it
+// that it didn't write stays hidden.
+func TestBrowserLiveTellsATafItsOwnAddress(t *testing.T) {
+	e, _ := newLiveBrowserEnv(t)
+	g := e.connect()
+	sent := liveItem + "?area_code=130000"
+	for _, tool := range []string{"browse_open", "browse_checkout"} {
+		out, sc := e.call(g, tool, map[string]any{"url": sent})
+		at := sc["url"]
+		if p, ok := sc["page"].(map[string]any); ok {
+			at = p["url"]
+		}
+		if code(sc) != "" || at != sent {
+			t.Errorf("%s: %v: %s", tool, at, out)
+		}
+	}
+}
+
 // An address said beside a hidden one stands behind it only where the two differ in nothing but what's hidden.
 func TestAHiddenAddressStandsForNoOther(t *testing.T) {
 	e := newBrowserEnv(t)

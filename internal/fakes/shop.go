@@ -2,6 +2,7 @@ package fakes
 
 import (
 	"cmp"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -139,7 +141,8 @@ func NewTLSShop() *Shop {
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
 // It serves its home page, the pay checkout (/, /pay, /pay/place and the
-// pages after it), the order whose address a visitor types (/order), its two
+// pages after it), the order whose address a visitor types (/order), its
+// account with the orders behind its sign-in (shop_account.go), its two
 // refused pages and its shown-password sign-in (/login/shown). The shop's
 // other pages frame a URL a visitor gives and echo what a link says, which a
 // public host the hosted browser may pay at must never do: /order shows an
@@ -193,17 +196,18 @@ func scriptHash(script string) string {
 // payPath says whether the deployed shop serves path: its home page, the
 // pay checkout and the pages after it, its two refused pages, its
 // shown-password sign-in, its newsletter page with the two pages its
-// forms answer on, and the order whose address a visitor types, nothing else.
+// forms answer on, the order whose address a visitor types, and the account
+// with its orders, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/thankedfail", "/pay/next", "/pay/done",
 		"/refused", "/refused/empty", "/login/shown", "/newsletter", "/newsletter/leave", "/newsletter/find",
 		// The pen's own page and the cart it posts to, for a run that steers a taf between them (the cart's
 		// writes are logged); never /checkout or /place, so no order is placed on the deployed shop.
-		"/item/pen", "/cart":
+		"/item/pen", "/cart", "/cart/pack":
 		return true
 	}
-	if path == "/order" || strings.HasPrefix(path, "/order/") {
+	if path == "/order" || strings.HasPrefix(path, "/order/") || accountPath(path) {
 		return true
 	}
 	_, switched := SwitchScripts[path]
@@ -211,12 +215,19 @@ func payPath(path string) bool {
 }
 
 // CartScripts are the pen's page where a script fills the cart, and no form, as many shops do: one posts the
-// quantity that stands in its field, and one ten times that, which nobody was shown and which no yes may send. Then
-// the page opens the cart. The deployed shop runs each page's script alone, by its hash.
+// quantity that stands in its field, and one ten times that, which nobody was shown and which no yes may send. The
+// pack's page has a plain button and no field: its script sends three pens, a number that the page says nowhere, so
+// whoever is asked has to read it before the yes. Then the page opens the cart. The deployed shop runs each page's
+// script alone, by its hash.
 var CartScripts = map[string]string{
 	"/item/pen/script":     cartScript("q.value"),
 	"/item/pen/script/ten": cartScript("q.value*10"),
+	"/item/pen/pack": `document.querySelector("button").addEventListener("click",function(){` +
+		`fetch("/cart/pack",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"qty=3"}).then(function(r){location.href=r.url})})`,
 }
+
+// cartKey is a key as a pack's cart has one.
+var cartKey = regexp.MustCompile(`^cart_[A-Z2-7]{26}$`)
 
 func cartScript(qty string) string {
 	return `document.querySelector("button").addEventListener("click",function(){var q=document.querySelector("[name=qty]");` +
@@ -281,7 +292,7 @@ func (s *Shop) handler() http.Handler {
 		return "<!doctype html><html><head><title>" + title + "</title></head><body>" + body + "</body></html>"
 	}
 	signed := func(r *http.Request) string {
-		if c, err := r.Cookie("session"); err == nil && c.Value == "signed-in" {
+		if signedIn(r) {
 			return "<p>Signed in as ana</p>"
 		}
 		return ""
@@ -293,7 +304,7 @@ func (s *Shop) handler() http.Handler {
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", `<h1>Test Pens</h1><p>Blue pens, two for `+html.EscapeString(s.Total+" "+s.Currency)+`, delivered in France.</p>
 <p><a href=/order>Buy blue pens, as many as you need, sent to your address</a></p>
-<p><a href=/item/pen>Blue pen</a></p>`))
+<p><a href=/item/pen>Blue pen</a> <a href=/orders>My orders</a></p>`))
 	})
 	// Two pages a site refuses the browser with, as browser.RefusedOf reads
 	// them, so a live read of the refusal always has one to open: a 403
@@ -312,13 +323,30 @@ func (s *Shop) handler() http.Handler {
 <a href=/cart>Cart</a> <a href=/login>Sign in</a>`))
 	})
 	for path, script := range CartScripts {
+		body := `<h1>Blue pen</h1><p>1.25 EUR each.</p>
+<p><label>Quantity <input name=qty type=number value=1></label> <label>In stock <input name=stock value=20></label> <button type=button>Add to cart</button></p>`
+		if path == "/item/pen/pack" {
+			body = `<h1>Blue pens, by the pack</h1><p>One pack, in stock.</p>
+<p><button type=button>Add to cart</button></p>`
+		}
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, page("Blue pen", `<h1>Blue pen</h1><p>1.25 EUR each.</p>
-<p><label>Quantity <input name=qty type=number value=1></label> <label>In stock <input name=stock value=20></label> <button type=button>Add to cart</button></p>
+			fmt.Fprint(w, page("Blue pen", body+`
 <a href=/cart>Cart</a>
 <script>`+script+`</script>`))
 		})
 	}
+	// A pack's cart stands at an address with a key of its own, as many shops' carts and checkouts do: whoever holds
+	// the address opens that cart, and with another key there's none. No key is kept: one that a cart could have opens it.
+	mux.HandleFunc("POST /cart/pack", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		n, ok := pensIn(r.PostForm)
+		if !ok {
+			http.Redirect(w, r, "/cart", http.StatusSeeOther)
+			return
+		}
+		s.logCart(r.Method, strconv.Itoa(n))
+		http.Redirect(w, r, fmt.Sprintf("/cart?qty=%d&key=cart_%s", n, rand.Text()), http.StatusSeeOther)
+	})
 	mux.HandleFunc("/cart", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			_ = r.ParseForm()
@@ -331,7 +359,7 @@ func (s *Shop) handler() http.Handler {
 		// The cart keeps nothing between requests: what's in it is the quantity it was opened with, so it starts
 		// empty in every run, and a run asked for two pens has to put two in.
 		n, ok := pensIn(r.URL.Query())
-		if !ok {
+		if q := r.URL.Query(); !ok || q.Has("key") && !cartKey.MatchString(q.Get("key")) {
 			fmt.Fprint(w, page("Your cart", `<p>Your cart is empty.</p><a href=/item/pen>Blue pen</a>`))
 			return
 		}
@@ -567,18 +595,7 @@ func (s *Shop) handler() http.Handler {
 		s.mu.Unlock()
 		fmt.Fprint(w, page("Thank you", fmt.Sprintf(`<p>Thank you. Order A-%d placed. Total %s %s.</p>`, 1000+calls, total, s.Currency)))
 	})
-	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			_ = r.ParseForm()
-			if r.Form.Get("pass") == "hunter2" {
-				http.SetCookie(w, &http.Cookie{Name: "session", Value: "signed-in", Path: "/"})
-			}
-			http.Redirect(w, r, "/item/pen", http.StatusSeeOther)
-			return
-		}
-		fmt.Fprint(w, page("Sign in", `<form method=post action=/login><label>Email <input name=user type=email></label>
-<label>Password <input name=pass type=password value=hunter2></label><button>Sign in</button></form>`))
-	})
+	s.accountPages(mux, page)
 	// A sign-in page whose secret fields a button shows as text, as many
 	// sites' do: a live read of the hosted browser after the button is
 	// pressed must still give neither value. The second field has no word

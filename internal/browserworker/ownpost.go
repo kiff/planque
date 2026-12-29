@@ -102,6 +102,8 @@ type acts struct {
 	page tabPage
 	// sites are those something was done on. None is ever taken out.
 	sites map[string]bool
+	// kept are those that a kept sign-in is for.
+	kept map[string]bool
 	// short: the page asked its own site for something by itself, and that was
 	// held, so it may lack what it asked for (browser.Page.Short).
 	short bool
@@ -138,7 +140,12 @@ func (a *acts) markSite(site string) {
 func (c *chrome) signedIn(domain string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.acts.markSite(siteOf(&url.URL{Host: strings.TrimPrefix(domain, ".")}))
+	site := siteOf(&url.URL{Host: strings.TrimPrefix(domain, ".")})
+	c.acts.markSite(site)
+	if c.acts.kept == nil {
+		c.acts.kept = map[string]bool{}
+	}
+	c.acts.kept[site] = true
 }
 
 // acted: something is about to be done on the page that's open.

@@ -385,6 +385,7 @@ func (s *session) attach(ctx context.Context, kept []byte, noSignIn, allowDownlo
 	}
 	s.sid = attached.SessionID
 	s.c.handle(s.watchRefusals)
+	s.c.handle(s.watchWritten)
 	for _, m := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
 		if err := s.c.call(ctx, s.sid, m, nil, nil); err != nil {
 			return err
@@ -400,6 +401,9 @@ func (s *session) attach(ctx context.Context, kept []byte, noSignIn, allowDownlo
 	// session loads, frames included, has WebRTC taken away before its
 	// own script runs, as a property it can't put back.
 	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": s.docScript()}, nil); err != nil {
+		return err
+	}
+	if err := s.c.call(ctx, s.sid, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": messagesJS, "worldName": writtenWorld}, nil); err != nil {
 		return err
 	}
 	// A cross-site frame is a target of its own under site isolation, and
@@ -547,6 +551,7 @@ func (s *session) Open(ctx context.Context, u string) (browser.Page, error) {
 	s.dropOpenHold("a new act")
 	s.fence.arm()
 	s.c.opening()
+	s.c.asked(u)
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Page.navigate", map[string]any{"url": u}, &nav); err != nil {
 		return browser.Page{}, err
@@ -708,6 +713,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	m := browser.Mask(p, 0)
 	browser.KeepAddresses(&m, p)
 	s.confirmAddresses(ctx, &m)
+	m.Wrote = s.pageWrote(ctx, m.At)
 	m.Product, m.ImageHosts, m.Waiting, m.Short = p.Product, p.ImageHosts, s.c.waiting(), s.c.short()
 	keepSends(&m, []byte(ev.Result.Value))
 	for i := range m.Fields {
@@ -864,6 +870,9 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	}
 	s.prepareHold(ctx)
 	s.typedHere(step)
+	if step.Select == "" && step.Click == "" {
+		s.c.typed()
+	}
 	before := s.c.eventsSeen()
 	s.clearAgentRefusal()
 	if err := s.c.call(ctx, s.sid, "Runtime.evaluate", map[string]any{"expression": "(" + strings.TrimSpace(stepJS) + ")(" + string(arg) + ")", "returnByValue": true, "awaitPromise": true}, &ev); err != nil {
@@ -1101,6 +1110,7 @@ func (s *session) Input(ctx context.Context, in browser.Input) error {
 	if in.Kind != "scroll" {
 		s.fence.disarm()
 		s.c.acted()
+		s.c.typed()
 		s.holds.mu.Lock()
 		s.holds.byHand = true
 		s.holds.mu.Unlock()

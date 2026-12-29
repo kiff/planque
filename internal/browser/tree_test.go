@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,7 +104,7 @@ func TestATreeIsDecodedStrictly(t *testing.T) {
 	}
 	b, _ := json.Marshal(tree)
 	out := string(b)
-	for _, never := range []string{"Anna Schmidt", "under a dropped node", "my private message", "4242 4242", "abc123", "u:p@", "access_token", "stray", "javascript", "sideways", "selected", `"e5"`, `"e6"`} {
+	for _, never := range []string{"Anna Schmidt", "under a dropped node", "my private message", "4242 4242", "abc123", "u:p@", "=zz", "stray", "javascript", "sideways", "selected", `"e5"`, `"e6"`} {
 		if strings.Contains(out, never) {
 			t.Errorf("the decoded tree holds %q: %s", never, out)
 		}
@@ -111,7 +112,7 @@ func TestATreeIsDecodedStrictly(t *testing.T) {
 	link := findRef(tree, "e1.1.1")
 	text := findRef(tree, "e1.1t0")
 	sel := findRef(tree, "e3")
-	if link == nil || link[2].Act != ViewLink || link[2].URL != "https://shop.example/p/1?token=%5Bmasked%5D&q=tv" {
+	if link == nil || link[2].Act != ViewLink || link[2].URL != "https://shop.example/p/1?token=%5Bmasked%5D&q=tv#access_token=%5Bmasked%5D" {
 		t.Fatalf("the link: %+v", link)
 	}
 	if text == nil || text[2].Act != "" || text[2].Name != "Saved card •••• 4242" {
@@ -194,6 +195,20 @@ func TestMaskURLAnswersTheSharedVector(t *testing.T) {
 	for _, c := range v.Cases {
 		if got := MaskURL(c.In); got != c.Out {
 			t.Errorf("%s: MaskURL(%q) = %q, want %q", c.Name, c.In, got, c.Out)
+		}
+	}
+}
+
+// What stands beside a sign-in's token or code in a fragment is hidden, so it's among the pairs that the page may not have
+// written itself.
+func TestHiddenPairsAreTheOnesASignInBrings(t *testing.T) {
+	for in, want := range map[string][]string{
+		"https://app.example/cb#access_token=T&sessid=Q2":   {"access_token=T", "sessid=Q2"},
+		"https://app.example/#/cb?code=T&sessid=Q2":         {"code=T", "sessid=Q2"},
+		"https://app.example/cb#area_code=130000&sessid=Q2": {"area_code=130000"},
+	} {
+		if got := HiddenPairs(in); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", in, got, want)
 		}
 	}
 }

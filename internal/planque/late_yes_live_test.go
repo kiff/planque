@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -130,6 +131,52 @@ func TestAScriptsQuantityOnTheRealWorkerIsTheOneThatWasTyped(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Invariant: a number that a page's script sends and shows nowhere is said before the yes, goes on that yes alone, and the cart behind it opens again by the address that the taf was told, its key hidden: planque, its worker and Chromium run together
+func TestAPackIsSaidBeforeTheYesAndItsCartOpensAgain(t *testing.T) {
+	needsChromium(t)
+	const at = "https://shop.example/item/pen/pack"
+	for said, sends := range map[string][]string{"3": {"qty=3"}, "1": nil} {
+		t.Run("a yes to "+said, func(t *testing.T) {
+			_, pens := fakes.NewShopHandler()
+			shop := newRealShop(t, "")
+			shop.pages = pens
+			e, g := newHandEnv(t)
+			e.s.Browser = shop.browser
+			asked := time.Now()
+			out, sc := e.callAt(g, "run_a", asked, browseOpen, map[string]any{"url": at})
+			if code(sc) != "" {
+				t.Fatalf("open: %s", out)
+			}
+			step := map[string]any{"click": refByLabel(sc["page"].(map[string]any), "controls", "Add to cart"), "label": "Add to cart", "submits": true}
+			args := map[string]any{"url": at, "read": sc["read"], "steps": []map[string]any{step}}
+			out, sc = e.callAt(g, "run_a", asked, browseAct, args)
+			raw, _ := json.Marshal(sc["form"])
+			var form map[string]any
+			_ = json.Unmarshal(raw, &form)
+			if counts, _ := form["counts"].(map[string]any); code(sc) != browser.CodeHeldSend || sc["state"] != "waits" || len(counts) != 1 || counts["qty"] != "3" || len(shop.arrived()) != 0 {
+				t.Fatalf("before the yes: %s %s, arrived %q", out, raw, shop.arrived())
+			}
+			form["counts"] = map[string]any{"qty": said}
+			step["form"] = form
+			out, sc = e.callOn(g, "run_a", "exc_cart", asked, browseAct, args)
+			if got := shop.arrived(); !slices.Equal(got, sends) {
+				t.Fatalf("after the yes: sent %q, want %q: %s %v", got, sends, out, sc)
+			}
+			if sends == nil {
+				return
+			}
+			page, _ := sc["page"].(map[string]any)
+			cart, _ := page["url"].(string)
+			if !strings.Contains(out, "Blue pen × 3: 3.75 EUR") || strings.Contains(out, "cart_") || !strings.Contains(cart, "qty=3") || !strings.Contains(cart, "key=%5Bmasked%5D") {
+				t.Fatalf("the cart at %q: %s", cart, out)
+			}
+			if out, sc = e.callAt(g, "run_a", asked, browseOpen, map[string]any{"url": cart}); code(sc) != "" || !strings.Contains(out, "Blue pen × 3: 3.75 EUR") || strings.Contains(out, "cart_") {
+				t.Fatalf("the cart opened again: %s", out)
+			}
+		})
 	}
 }
 

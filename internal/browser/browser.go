@@ -35,9 +35,14 @@ type Page struct {
 	// planque alone, which keeps it sealed for the connection's next hour and
 	// opens it when the taf names the one it was told (masked_urls.go). Mask
 	// drops it, so no answer has it.
-	URL   string `json:"url"`
-	At    string `json:"at,omitempty"`
-	Title string `json:"title"`
+	URL string `json:"url"`
+	At  string `json:"at,omitempty"`
+	// Wrote are the hidden pairs of that address which the page wrote there
+	// itself once it was open: a region, a tab. The worker says them (its
+	// written), for planque alone, which tells them whole (AnswerURLWritten).
+	// Mask drops them.
+	Wrote []string `json:"wrote,omitempty"`
+	Title string   `json:"title"`
 	// Text is the page's readable text, cut by the worker at a size.
 	Text     string    `json:"text,omitempty"`
 	Fields   []Field   `json:"fields,omitempty"`
@@ -908,7 +913,7 @@ func Mask(p Page, maxText int) Page {
 	out.Text = MaskShown(p.Text, "")
 	// The page's own address and every link's, as the tree read already masks links: a sign-in, reset or magic link's
 	// token= or key= never reaches the taf whole.
-	out.URL, out.At = maskAddress(p.URL), ""
+	out.URL, out.At, out.Wrote = maskAddress(p.URL), "", nil
 	if p.Links != nil {
 		out.Links = make([]Link, len(p.Links))
 		for i, l := range p.Links {
@@ -999,8 +1004,20 @@ func maskForm(f *FormMark) *FormMark {
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
 // number in it masked (MaskText); about:blank as it is; an http one with no user info, query or fragment; any other
 // scheme (javascript:, data:, file:) only as its scheme; and "" for one that doesn't read as an address.
-func AnswerURL(raw string) string {
-	if m := MaskURL(raw); m != "" {
+func AnswerURL(raw string) string { return answerURL(raw, nil) }
+
+// AnswerURLAsSent is AnswerURL for the page that a taf asked for with the address sent: what it sent stands in it as
+// it wrote it, for that same address alone, since those are its own words. A card number is masked in it all the same.
+func AnswerURLAsSent(raw, sent string) string { return answerURL(raw, sentAddress(raw, sent)) }
+
+// AnswerURLWritten is AnswerURLAsSent, with the pairs that the page wrote into its address itself (Page.Wrote) as they
+// stand: what a page keeps there of what it shows is no key, whatever its name.
+func AnswerURLWritten(raw, sent string, wrote []string) string {
+	return answerURL(raw, sentAddress(raw, sent).withWrote(raw, wrote))
+}
+
+func answerURL(raw string, own *asSent) string {
+	if m := maskURL(raw, own); m != "" {
 		return MaskText(m)
 	}
 	u, err := url.Parse(raw)

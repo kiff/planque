@@ -386,6 +386,15 @@ to planque beside it, once the browser itself has it for that page, apart from
 the page's scripts. One that planque didn't tell this connection is refused
 (`masked_address`).
 
+What a page wrote in its own address once it was open, such as a region or a
+tab, is told whole, whatever its name. The hosted browser says so of a value
+only where all of this holds: it stood in no address that the page was loaded
+with, sent through or came from; nobody is signed in on that site, and nothing
+was typed since it opened; it's no cookie's, nothing the page keeps, and in no
+answer made for one visitor; no other site's window or frame sent the page a
+message, or opened from it; and it doesn't read as a key by itself. What can't
+be read counts as a no, and stays hidden (`internal/browserworker/written.go`).
+
 **A press that may place an order** is another thing: the page shows an
 order's total, or a word says so (the control's own, in en, fr, de, es, it,
 nl or pt, one in its attributes, or one in the address its form goes to), or
