@@ -1327,7 +1327,7 @@ func digestV2(request []byte, lang, text string) (string, error) {
 // shown is g's words in lang, made from its record as it stands, and the
 // language they're in: English for a language planque doesn't speak.
 func (g *Grant) shown(lang string) (string, string) {
-	return g.sayingIn(g.saying(), lang)
+	return g.sayingIn(g.wording(), lang)
 }
 
 // digestIn is g's digest_v 2 over its words in lang, as shown.
@@ -1360,7 +1360,7 @@ func (g *Grant) signed(sum string) (lang, text string, ok bool) {
 		}
 		return "", "", false
 	}
-	if lang, text, ok = in(g.saying()); ok {
+	if lang, text, ok = in(g.wording()); ok {
 		return lang, text, true
 	}
 	// A sign-in waiting for its confirm also takes the words as they were
@@ -1429,7 +1429,7 @@ func nameAccountInWords(g *Grant) {
 		return
 	}
 	if g.SaidBefore == "" {
-		g.SaidBefore = g.saying()
+		g.SaidBefore = g.wording()
 	}
 	g.says(saidNamed)
 }
@@ -4552,7 +4552,9 @@ func (s *Server) grantsAt(ctx context.Context, tenant string, items []store.Item
 			return nil, errGrantRepeated
 		}
 		seen[g.ID] = true
-		g.ver = it.Ver
+		// Its deadline, step and closed sites as read, as loadGrant keeps them: what the list writes again (expire, recordEntry,
+		// leaveKeptWords) is then never taken for a move nearer use, which a grant not put back whole can't make.
+		g.ver, g.dueAt, g.stage, g.closed = it.Ver, g.deadline(), stageOf(&g), closedSites(&g)
 		out = append(out, &g)
 	}
 	return out, s.putBackAt(ctx, tenantPK(tenant), places, out...)

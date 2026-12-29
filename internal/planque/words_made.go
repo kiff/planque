@@ -50,6 +50,17 @@ func (g *Grant) saying() string {
 	return cmp.Or(g.Said, saidAsked)
 }
 
+// wording is the sentence g's words are as a person reads them now: its own, but where a yes signs it in anew at its vendor (its
+// vendor signed it out, or that new sign-in is approved and not back yet), the words of a request asked with nothing signed in,
+// since that's what the yes does; never those of the day it was made on a sign-in it held then ("already signed in … no second
+// sign-in"). Once the vendor's callback names the account, the words name it, as for any sign-in.
+func (g *Grant) wording() string {
+	if g.Status == StatusNeedsReconnect || g.Reconnect && g.Status == StatusApproved {
+		return saidAsked
+	}
+	return g.saying()
+}
+
 // UnmarshalJSON reads a record, and one from before Said as what it says: nothing past here meets a record without it.
 func (g *Grant) UnmarshalJSON(doc []byte) error {
 	type record Grant
