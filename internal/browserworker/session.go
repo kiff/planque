@@ -792,6 +792,13 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	s.c.acted()
 	heldSend := s.fence.step(cut)
 	defer heldSend()
+	// What the step types is kept before it's typed: a page can send it as
+	// each key goes in (typed.go).
+	if step.Fill != "" && step.Value != "" && !step.TypedFree {
+		if page, _ := s.c.untouched(s.target); page != nil && !s.fence.typedOn(step.Value, sendOrigin(page)) {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeBrowserDown}
+		}
+	}
 	// A step that ends in an error after its page tried to send answers
 	// what was held: that's what the step did.
 	fail := func(err error) (browser.Page, error) {
@@ -840,6 +847,11 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 		}
 		if err != nil || !s.form.arm(mark) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
+		}
+		if said.HostOnly() {
+			if page, _ := s.c.untouched(s.target); page != nil {
+				s.fence.sendsTo(said.Host, sendOrigin(page))
+			}
 		}
 		if !mark.HostOnly() {
 			yes := said.HostOnly() || yesOpens(step.Yes, mark, form, s.fields.touched)

@@ -171,6 +171,31 @@ type FormMark struct {
 	Counts map[string]string `json:"counts,omitempty"`
 	// Host is where the form goes, for one that says that alone: HostOnly.
 	Host string `json:"host,omitempty"`
+	// Holds is, for a mark that says its host alone because of what its form
+	// holds, each kind of a person's detail the form has a field for, from
+	// FormHolds, in that order: read from the page's structure (a field's input
+	// type and autocomplete token), never a word on it, and "other" for a
+	// field it can't place. Empty for a host-only form that holds none (a GET
+	// of buttons alone). A reader that doesn't know it sees a mark of a shape
+	// it doesn't take, so it asks.
+	Holds []string `json:"holds,omitempty"`
+}
+
+// FormHolds are the kinds a mark's Holds may name, in the order it names them.
+var FormHolds = []string{"name", "address", "email", "phone", "password", "card", "code", "file", "other"}
+
+// formHolds says holds is a mark's: one or more of FormHolds, each once, in
+// FormHolds' order.
+func formHolds(holds []string) bool {
+	at := -1
+	for _, h := range holds {
+		i := slices.Index(FormHolds, h)
+		if i <= at {
+			return false
+		}
+		at = i
+	}
+	return len(holds) > 0
 }
 
 // HostOnly says f is the mark of a form that says its host and no more.
@@ -188,6 +213,12 @@ func (f FormMark) Origin() string {
 // empty host too: what a reader sees is whole.
 func (f FormMark) MarshalJSON() ([]byte, error) {
 	if f.HostOnly() {
+		if len(f.Holds) > 0 {
+			return json.Marshal(struct {
+				Host  string   `json:"host"`
+				Holds []string `json:"holds"`
+			}{f.Host, f.Holds})
+		}
 		return json.Marshal(map[string]string{"host": f.Host})
 	}
 	type whole FormMark
@@ -214,9 +245,9 @@ const (
 
 // Same says f and g are the same mark: the same method, action, enctype
 // and host, the same names with the same counts, a search both or neither,
-// and the same numbers said.
+// the same numbers said, and the same kinds held.
 func (f FormMark) Same(g FormMark) bool {
-	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && f.Search == g.Search && maps.Equal(f.Fields, g.Fields) && maps.Equal(f.Counts, g.Counts)
+	return f.Method == g.Method && f.Action == g.Action && f.Host == g.Host && f.Enctype == g.Enctype && f.Search == g.Search && maps.Equal(f.Fields, g.Fields) && maps.Equal(f.Counts, g.Counts) && slices.Equal(f.Holds, g.Holds)
 }
 
 // FormFields says whether f's enctype and fields are a mark's: both unset,
@@ -474,6 +505,10 @@ type Step struct {
 	// Yes is planque's own word that the call's person approved what Form
 	// sends (FormYes): never read from a call, nor written into one.
 	Yes *FormYes `json:"-"`
+	// TypedFree says that what a fill types isn't a person's detail, by the
+	// read (TypedFree): the worker then keeps no hold on it. planque sets it
+	// and sends it beside the step; false, the safe way, holds it.
+	TypedFree bool `json:"-"`
 }
 
 // SavedField is one field of a saved fill: the field's ref, and the part of
@@ -891,6 +926,25 @@ func Read(p Page) string {
 
 // Secret says the field's value is never shown and never typed by an
 // agent: a password, a card number or security code, a one-time code.
+// TypedFree says that what step types goes into a field of p that isn't a
+// person's detail: not one by its input type or autocomplete token
+// (Personal), in a form or in none, nor a password, card or code, nor any
+// field of a form whose mark says its host alone, whether for the details it
+// holds, for a host that can't be read, or with no kinds read. A search box,
+// or a field of a form the mark can say ahead, is free; any other step, or a
+// field the read doesn't have, isn't.
+func TypedFree(p Page, step Step) bool {
+	if step.Fill == "" {
+		return false
+	}
+	for _, f := range p.Fields {
+		if f.Ref == step.Fill {
+			return !f.Personal && !Secret(f) && (f.Form == nil || !f.Form.HostOnly())
+		}
+	}
+	return false
+}
+
 func Secret(f Field) bool {
 	switch f.Kind {
 	case "password", "card", "code":
@@ -986,10 +1040,10 @@ func KeepAddresses(masked *Page, p Page) {
 // it's a whole https origin, exactly: anything else can't be read.
 func maskForm(f *FormMark) *FormMark {
 	if f != nil && f.HostOnly() && f.Action == "" && f.Enctype == "" && f.Fields == nil && !f.Search {
-		if !httpsOrigin(f.Host) {
+		if !httpsOrigin(f.Host) || f.Holds != nil && !formHolds(f.Holds) {
 			return &FormMark{}
 		}
-		return &FormMark{Host: f.Host}
+		return &FormMark{Host: f.Host, Holds: f.Holds}
 	}
 	if f == nil || !slices.Contains([]string{"get", "post", "dialog"}, f.Method) || !FormFields(*f) {
 		return nil
@@ -1628,6 +1682,11 @@ func httpsOrigin(raw string) bool {
 // `formOff`, the vector's form_steps).
 func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why string) {
 	switch {
+	case len(step.Form) == 0 && sends && mark != nil && mark.HostOnly() && len(mark.Holds) > 0:
+		// What a form holds of a person is read where it's named: a step that
+		// sends one names its mark, to the page's own host as to any other.
+		b, _ := json.Marshal(mark)
+		return CodeFormMismatch, fmt.Sprintf("%s sends a form that holds %s: say form: %s in the step", ref, strings.Join(mark.Holds, ", "), b)
 	case len(step.Form) == 0:
 		return "", ""
 	case !sends:
@@ -1643,7 +1702,8 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 		}
 		sends := fmt.Sprintf("{\"method\":%q,\"action\":%q}", mark.Method, mark.Action)
 		if mark.HostOnly() {
-			sends = fmt.Sprintf("{\"host\":%q}", mark.Host)
+			b, _ := json.Marshal(mark)
+			sends = string(b)
 		}
 		return CodeFormMismatch, fmt.Sprintf("%s sends %s, not %s", ref, sends, said)
 	}
@@ -1666,16 +1726,22 @@ func SameForm(mark FormMark, said json.RawMessage) bool {
 // string method and action and nothing else, or with also a string
 // enctype and fields of whole counts (FormFields), those four with search:
 // true or counts of small numbers or neither, or with a whole https
-// origin as its host and nothing else. The worker holds a
-// submit to it once Matches has found it to be the read's.
+// origin as its host and nothing else but the kinds it holds (FormHolds).
+// The worker holds a submit to it once Matches has found it to be the read's.
 func SaidForm(said json.RawMessage) (FormMark, bool) {
 	var m map[string]json.RawMessage
 	if len(said) == 0 || json.Unmarshal(said, &m) != nil || !slices.Contains([]int{1, 2, 4, 5}, len(m)) {
 		return FormMark{}, false
 	}
 	var f FormMark
-	if len(m) == 1 {
+	if _, host := m["host"]; host {
 		if json.Unmarshal(m["host"], &f.Host) != nil || !httpsOrigin(f.Host) {
+			return FormMark{}, false
+		}
+		if len(m) == 1 {
+			return f, true
+		}
+		if raw, said := m["holds"]; !said || len(m) != 2 || json.Unmarshal(raw, &f.Holds) != nil || !formHolds(f.Holds) {
 			return FormMark{}, false
 		}
 		return f, true

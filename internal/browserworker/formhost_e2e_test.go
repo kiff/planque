@@ -101,7 +101,7 @@ func TestAFormThatSaysItsHostGoesNowhereElse(t *testing.T) {
 			reads: shop, names: shop, asked: "GET shop.example/ship?zip=75001"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p, err, got := r.click(t, c.html, "Continue", `{"host":"`+c.names+`"}`)
+			p, err, got := r.click(t, c.html, "Continue", `{"host":"`+c.names+`","holds":["address"]}`)
 			var held *browser.HeldSendError
 			switch {
 			case c.got != "":
@@ -134,8 +134,8 @@ func TestAFormThatSaysItsHostGoesNowhereElse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if b := find(p.Controls, "Continue"); b == nil || b.Form == nil || !b.Form.Same(browser.FormMark{Host: c.reads}) {
-				t.Fatalf("the read says %+v, want the host %s alone", b, c.reads)
+			if b := find(p.Controls, "Continue"); b == nil || b.Form == nil || !b.Form.Same(browser.FormMark{Host: c.reads, Holds: []string{"address"}}) {
+				t.Fatalf("the read says %+v, want the host %s and an address alone", b, c.reads)
 			}
 		})
 	}

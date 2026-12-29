@@ -8,6 +8,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,8 +23,16 @@ import (
 // (step 3), the operation a broad tool is narrowed to (kiffFixed), and whether
 // its arguments are the vendor's own (sendsAsNamed), with the plain settings a managed app's narrowed tool fixes (Settings). A
 // grant whose tools were registered before them carries an older stamp, and
-// is updated in place (refreshRegistration).
-const kiffRegistration = "app-pins-fixed-args-5"
+// is updated in place (refreshRegistration). At 6 every tool is told once again: what a record at 5 kept of what KIFF took
+// counted a tool KIFF refused, and one told nothing at stamp 4, as told (sentKept).
+var kiffRegistration = "app-pins-fixed-args-6"
+
+// sentKept says a record's Sent and Refused are what KIFF took and what it refused for good: from stamp 6 on. Before it, Sent
+// can't say which tools KIFF holds, and a stamp moved tells each tool again.
+func sentKept(version string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(version, "app-pins-fixed-args-"))
+	return err == nil && strings.HasPrefix(version, "app-pins-fixed-args-") && n >= 6
+}
 
 // skRegistration keeps, beside a grant, the version its tools were last
 // updated with in KIFF. It's its own item, never the grant's record, so the
@@ -36,18 +46,20 @@ type registrationRecord struct {
 	// Retry: after a transient failure (KIFF unreachable, a 5xx), no update is tried again before this time, so a
 	// slow or down KIFF costs a call at most one try in registrationRetry, never one per call.
 	Retry string `json:"retry,omitempty"`
-	// Sent is what KIFF was last told of each tool, by name, as the digest of its update (sentDigest): a stamp moved later
-	// tells KIFF only the tools whose update differs, and never every tool of every grant again.
+	// Sent is what KIFF took of each tool, by name, as the digest of its update (sentDigest): a stamp moved later
+	// tells KIFF only the tools whose update differs, and never every tool of every grant again (sentKept).
 	Sent map[string]string `json:"sent,omitempty"`
+	// Refused is each tool KIFF refused for good (a 409 or 422), by name, with the digest of what it refused: never asked
+	// again at this stamp, and told again at the next.
+	Refused map[string]string `json:"refused,omitempty"`
+	// Kept says Sent and Refused are what KIFF took and refused, whatever the stamp: every record written from stamp 6 on
+	// says it, a try that stopped halfway at an older stamp too.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // registrationWrites bounds how many tools this process tells KIFF at once, so a stamp moved never sends every grant's
 // tools at the same moment: KIFF's pool is small, and a write it holds past planque's time fails there.
 var registrationWrites = make(chan struct{}, 2)
-
-// stampBeforeSent is the stamp before Sent was kept: from it the one change is the settings kept on a managed app's narrowed
-// tool (keepSettings), so only the tools those change are told.
-const stampBeforeSent = "app-pins-fixed-args-4"
 
 // sentDigest is what an update tells KIFF, as a digest Sent can hold.
 func sentDigest(u kiff.Update) string {
@@ -87,6 +99,10 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 			return
 		}
 	}
+	// One of the few slots, or nothing now: the next call or read tries again.
+	if !s.registrationSlot(ctx) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), registrationTimeout)
 	defer cancel()
 	// What KIFF is told of a tool rests on its definition, which a list of connections doesn't read.
@@ -108,16 +124,17 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 		}
 	}
 	app, name, done := s.appSlug(g), s.signedAppName(g), true
-	sent, told, asked := map[string]string{}, map[string]string{}, 0
+	sent, told, refused, asked := map[string]string{}, map[string]string{}, map[string]string{}, 0
+	kept := rec.Kept || sentKept(rec.Version)
 	for _, t := range g.Tools {
 		// The operation is the grant's own, as the owner approved it (t.Fixed), never anything a call sent: the
 		// refresh runs beside a call, and reads only the stored grant.
 		u := kiff.Update{App: app, AppName: name, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t),
 			FixedArgs: t.kiffFixedJSON(), VendorArgs: sendsAsNamed(g, t)}
 		sent[t.Name] = sentDigest(u)
-		// Only what differs from what KIFF holds is told: by what was sent before, or, from the stamp before that was kept,
-		// the tools that have settings. A grant whose tools are as they were is stamped with no call to KIFF.
-		if rec.Sent[t.Name] == sent[t.Name] || rec.Version == stampBeforeSent && len(t.Settings) == 0 {
+		// Only what differs from what KIFF took is told, where the record can say it (sentKept): a grant whose tools are as
+		// they were is stamped with no call to KIFF, and one KIFF refused before is told again.
+		if kept && rec.Sent[t.Name] == sent[t.Name] {
 			told[t.Name] = sent[t.Name]
 			continue
 		}
@@ -138,14 +155,17 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 			told[t.Name] = sent[t.Name]
 		case errors.As(err, &a) && a.Status == http.StatusNotFound:
 			// The tool isn't connected in KIFF any more: nothing to update.
+			told[t.Name] = sent[t.Name]
 		case errors.As(err, &a) && a.Status == http.StatusForbidden:
 			// KIFF says the tool isn't this relay's to update (an owner's own connection by that name): that won't
 			// change, so it's said once and not asked again on every call.
 			s.log().WarnContext(ctx, "registration update not ours", slog.String("grant", g.ID), slog.String("tool", t.Name))
+			told[t.Name] = sent[t.Name]
 		case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
 			// KIFF refuses what it always will (never lowering a class, an app already set, a hint going back to
 			// false): final for this tool. Said once, in the log a sweep reads, and never asked again on a call.
 			s.log().WarnContext(ctx, "registration update refused", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
+			refused[t.Name] = sent[t.Name]
 		default:
 			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 			done = false
@@ -153,16 +173,18 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skRegistration(g.ID)}
 	now := s.now().UTC()
-	next := registrationRecord{Version: kiffRegistration, At: now.Format(time.RFC3339), Sent: sent}
+	next := registrationRecord{Version: kiffRegistration, At: now.Format(time.RFC3339), Sent: told, Refused: refused, Kept: true}
 	if !done {
 		// A transient failure: the older version stays, with each tool KIFF took kept as told, so the next try, after
-		// registrationRetry, tells only the rest.
-		for name, d := range rec.Sent {
-			if _, ok := told[name]; !ok {
-				told[name] = d
+		// registrationRetry, tells only the rest. What the older record kept is kept only where it can say what KIFF took.
+		if kept {
+			for name, d := range rec.Sent {
+				if _, ok := told[name]; !ok {
+					told[name] = d
+				}
 			}
 		}
-		next = registrationRecord{Version: rec.Version, At: now.Format(time.RFC3339), Retry: now.Add(registrationRetry).Format(time.RFC3339), Sent: told}
+		next = registrationRecord{Version: rec.Version, At: now.Format(time.RFC3339), Retry: now.Add(registrationRetry).Format(time.RFC3339), Sent: told, Refused: refused, Kept: true}
 	}
 	s.log().InfoContext(ctx, "registration updated", slog.String("grant", g.ID), slog.Int("tools", len(g.Tools)), slog.Int("asked", asked), slog.Bool("done", done))
 	// With a time of its own: a refresh that ran out of its registrationTimeout has none left, and a record never kept would
@@ -177,6 +199,35 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 
 // refreshAllAtOnce bounds how many grants one read refreshes at the same time.
 const refreshAllAtOnce = 8
+
+// registrationSlots is how many registrations are told to KIFF at once, by every copy of planque for every account
+// together: KIFF's gateway answers every call it decides on a handful of database connections, and an update of a tool holds
+// one while it runs, so planque's updates never take more than two of them, and a person's own call never waits behind
+// them. A read of an account's connections, or its apps' reads of each, start many copies at once, and each would tell KIFF
+// its own. A refresh takes a slot in the table, a lease for as long as a refresh may take (registrationTimeout and its
+// record's time), and with none free tells KIFF nothing now: the next call or read tries again. It takes longer, and nothing
+// waits on it.
+const registrationSlots = 2
+
+// pkRegistrationSlots is where the slots are kept: one partition for every account, since the bound is KIFF's.
+const pkRegistrationSlots = "KIFFREGSLOTS"
+
+// registrationSlot takes one of the registration slots, and says whether it did. A table that can't be read takes none.
+func (s *Server) registrationSlot(ctx context.Context) bool {
+	now := s.now()
+	until := now.Add(registrationTimeout + registrationRecordTimeout).UnixMilli()
+	for i := range registrationSlots {
+		it := store.Item{PK: pkRegistrationSlots, SK: "SLOT#" + strconv.Itoa(i), Doc: []byte("{}"), Lease: until, TTL: now.Add(time.Hour).Unix()}
+		err := s.KV.Put(ctx, it, store.Cond{LeaseFreeAt: now.UnixMilli()})
+		if err == nil {
+			return true
+		}
+		if !errors.Is(err, store.ErrCondition) {
+			return false
+		}
+	}
+	return false
+}
 
 // refreshAll runs refreshRegistration for each of gs together, at most
 // refreshAllAtOnce at a time, and starts none once registrationTimeout has

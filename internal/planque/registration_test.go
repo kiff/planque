@@ -376,66 +376,117 @@ func TestARefreshThatRanOutOfTimeKeepsItsPause(t *testing.T) {
 	}
 }
 
-// From the stamp before what was sent was kept, a grant tells KIFF only its tools that have settings: one with none is stamped
-// with no call to KIFF at all. And a try that KIFF took halfway goes on with the rest: a tool it took isn't told again.
+// A stamp moved tells KIFF only what differs from what it took: a grant whose tools are as they were is stamped with no call, a
+// try that KIFF took halfway goes on with the rest, and a tool KIFF refused for good is told again at the next stamp alone.
+// From a record before stamp 6, which can't say what KIFF took, every tool is told once.
 //
-// Fails when a stamp moved tells KIFF every tool of every grant, or a try that stopped halfway begins again from the start.
+// Fails when a stamp moved tells KIFF every tool of every grant, a try that stopped halfway begins again from the start, or a
+// tool KIFF refused is never told again.
 func TestAStampMovedTellsKIFFOnlyWhatChanged(t *testing.T) {
 	ctx := context.Background()
+	was := kiffRegistration
+	t.Cleanup(func() { kiffRegistration = was })
 	stampAt := func(e *env, g *Grant, v string) {
 		t.Helper()
 		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: v}, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// Nothing new: stamped, and KIFF isn't asked.
-	e := newEnv(t)
-	g := e.connect()
-	stampAt(e, g, stampBeforeSent)
-	e.s.refreshRegistration(ctx, g)
-	var rec registrationRecord
-	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != kiffRegistration || len(rec.Sent) != len(g.Tools) {
-		t.Fatalf("a grant with nothing new: %+v, %v", rec, err)
+	record := func(e *env, g *Grant) registrationRecord {
+		t.Helper()
+		var rec registrationRecord
+		if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil {
+			t.Fatal(err)
+		}
+		return rec
 	}
-	if e.kiff.PatchTries != 0 {
-		t.Fatalf("a grant with nothing new asked KIFF %d times", e.kiff.PatchTries)
+	// leased moves the clock past the account's registration slots (registrationSlot).
+	leased := func(e *env, by time.Duration) {
+		at := time.Now().Add(by)
+		e.s.Now = func() time.Time { return at }
+	}
+	sheets := func(e *env, g *Grant, names ...string) {
+		g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}
+		for _, name := range names {
+			req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: name,
+				Arguments: map[string]Argument{"values": {Path: "values", Type: "array"}},
+				Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
+			g.Tools = append(g.Tools, GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}})
+			e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: name, Tool: name, URL: g.Audience}})
+		}
 	}
 
-	// Two tools with settings, KIFF refusing one for now: the other is taken and remembered, and the next try tells only
-	// the one refused.
+	// From stamp 5, whose sent can't say what KIFF took though it names every tool, every tool once; at the next stamp,
+	// nothing new and KIFF isn't asked.
+	e := newEnv(t)
+	g := e.connect()
+	stampAt(e, g, "app-pins-1")
+	e.s.refreshRegistration(ctx, g)
+	full := record(e, g).Sent
+	if len(full) != len(g.Tools) {
+		t.Fatalf("a first refresh kept %d of %d tools", len(full), len(g.Tools))
+	}
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-fixed-args-5", Sent: full}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	leased(e, time.Minute)
+	tries := e.kiff.PatchTries
+	e.s.refreshRegistration(ctx, g)
+	if rec := record(e, g); rec.Version != kiffRegistration || !rec.Kept || e.kiff.PatchTries-tries != len(g.Tools) {
+		t.Fatalf("from stamp 5: %+v, %d PATCHes for %d tools", rec, e.kiff.PatchTries-tries, len(g.Tools))
+	}
+	kiffRegistration = "app-pins-fixed-args-7"
+	leased(e, 2*time.Minute)
+	tries = e.kiff.PatchTries
+	e.s.refreshRegistration(ctx, g)
+	if rec := record(e, g); rec.Version != kiffRegistration || e.kiff.PatchTries != tries {
+		t.Fatalf("a grant with nothing new: %+v, asked KIFF %d times", rec, e.kiff.PatchTries-tries)
+	}
+
+	// Two tools, KIFF refusing one for now: the other is taken and remembered, and the next try tells only the one refused.
+	kiffRegistration = "app-pins-fixed-args-6"
 	e2 := newEnv(t)
 	g2 := e2.connect()
-	g2.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}
-	for _, name := range []string{"add_row", "add_line"} {
-		req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: name,
-			Arguments: map[string]Argument{"values": {Path: "values", Type: "array"}},
-			Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
-		g2.Tools = append(g2.Tools, GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}})
-		e2.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: name, Tool: name, URL: g2.Audience}})
-	}
-	stampAt(e2, g2, stampBeforeSent)
+	g2.Tools = nil
+	sheets(e2, g2, "add_row", "add_line")
+	stampAt(e2, g2, "app-pins-fixed-args-5")
 	e2.kiff.RefuseTool = map[string]int{"add_line": 503}
 	e2.s.refreshRegistration(ctx, g2)
-	if c, _ := e2.kiff.Connection(tenant, "add_row"); c.FixedArgs == nil {
-		t.Fatal("the tool KIFF takes isn't told")
+	if c, _ := e2.kiff.Connection(tenant, "add_row"); c.FixedArgs == nil || e2.kiff.PatchTries != 2 {
+		t.Fatalf("the tool KIFF takes isn't told, or not both asked: %d PATCHes", e2.kiff.PatchTries)
 	}
-	tries := e2.kiff.PatchTries
-	if tries != 2 {
-		t.Fatalf("%d PATCHes, want the two tools with settings alone", tries)
-	}
+	tries = e2.kiff.PatchTries
 	e2.kiff.RefuseTool = nil
-	later := time.Now().Add(registrationRetry + time.Minute)
-	e2.s.Now = func() time.Time { return later }
+	leased(e2, registrationRetry+time.Minute)
 	stored, _ := e2.s.loadGrant(ctx, tenant, g2.ID)
 	e2.s.refreshRegistration(ctx, stored)
-	if e2.kiff.PatchTries != tries+1 {
+	if c, _ := e2.kiff.Connection(tenant, "add_line"); c.FixedArgs == nil || e2.kiff.PatchTries != tries+1 {
 		t.Fatalf("the next try asked KIFF %d times, want the one it refused alone", e2.kiff.PatchTries-tries)
 	}
-	if c, _ := e2.kiff.Connection(tenant, "add_line"); c.FixedArgs == nil {
-		t.Fatal("the tool refused before isn't told on the next try")
+	if rec := record(e2, g2); rec.Version != kiffRegistration {
+		t.Fatalf("after the next try: %+v", rec)
 	}
-	if _, err := getDoc(ctx, e2.s.KV, tenantPK(tenant), skRegistration(g2.ID), &rec); err != nil || rec.Version != kiffRegistration {
-		t.Fatalf("after the next try: %+v, %v", rec, err)
+
+	// KIFF refusing one for good: stamped, kept apart, and told again at the next stamp alone.
+	e3 := newEnv(t)
+	g3 := e3.connect()
+	g3.Tools = nil
+	sheets(e3, g3, "add_row", "add_line")
+	stampAt(e3, g3, "app-pins-fixed-args-5")
+	e3.kiff.RefuseTool = map[string]int{"add_line": 409}
+	e3.s.refreshRegistration(ctx, g3)
+	rec := record(e3, g3)
+	if rec.Version != kiffRegistration || rec.Refused["add_line"] == "" || rec.Sent["add_line"] != "" || rec.Sent["add_row"] == "" {
+		t.Fatalf("a refusal for good: %+v", rec)
+	}
+	e3.kiff.RefuseTool = nil
+	kiffRegistration = "app-pins-fixed-args-7"
+	leased(e3, time.Minute)
+	tries = e3.kiff.PatchTries
+	stored, _ = e3.s.loadGrant(ctx, tenant, g3.ID)
+	e3.s.refreshRegistration(ctx, stored)
+	if c, _ := e3.kiff.Connection(tenant, "add_line"); c.FixedArgs == nil || e3.kiff.PatchTries != tries+1 {
+		t.Fatalf("the next stamp asked KIFF %d times, want the one it refused alone", e3.kiff.PatchTries-tries)
 	}
 }
 
@@ -463,7 +514,7 @@ func TestSettingsKIFFIsToldAreKeptOnTheGrantFirst(t *testing.T) {
 		Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
 	g.Tools = append(g.Tools, GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}})
 	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: "add_row", Tool: "add_row", URL: g.Audience}})
-	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: stampBeforeSent}, store.Cond{}); err != nil {
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-fixed-args-4"}, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
 	e.s.KV = grantWritesRefused{e.s.KV}
@@ -472,7 +523,7 @@ func TestSettingsKIFFIsToldAreKeptOnTheGrantFirst(t *testing.T) {
 		t.Fatalf("KIFF was told %s (%d PATCHes) though the grant didn't keep it", c.FixedArgs, e.kiff.PatchTries)
 	}
 	var rec registrationRecord
-	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != stampBeforeSent {
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != "app-pins-fixed-args-4" {
 		t.Fatalf("stamped though nothing was told: %+v, %v", rec, err)
 	}
 }
@@ -519,4 +570,54 @@ func siblingOfGrant(t *testing.T, e *env, g *Grant, id string) *Grant {
 		t.Fatal(err)
 	}
 	return &c
+}
+
+// Registrations go to KIFF two at once, for every account together, whatever reads start them and however many copies of
+// planque answer those reads: each refresh takes a slot in the table, a lease for as long as a refresh may take, and with none
+// free tells KIFF nothing now, so the next call or read does. A read of an account's connections that fanned out to sixty
+// refreshes at once failed a burst of KIFF's writes, and every one failed came back at the next such read.
+//
+// Fails when a refresh tells KIFF without a slot.
+func TestRegistrationsGoToKIFFAFewAtOnce(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	at := time.Now()
+	e.s.Now = func() time.Time { return at }
+	var gs []*Grant
+	for i := range 10 {
+		c := siblingOfGrant(t, e, g, fmt.Sprintf("grt_slot_%02d", i))
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(c.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		gs = append(gs, c)
+	}
+	stamped := func() int {
+		n := 0
+		for _, c := range gs {
+			var rec registrationRecord
+			if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(c.ID), &rec); err == nil && rec.Version == kiffRegistration {
+				n++
+			}
+		}
+		return n
+	}
+	for _, c := range gs {
+		e.s.refreshRegistration(ctx, c)
+	}
+	if n := stamped(); n != registrationSlots {
+		t.Fatalf("%d of 10 refreshed inside one lease, want %d", n, registrationSlots)
+	}
+	// Another account's wait too: the bound is KIFF's, for everybody.
+	if e.s.registrationSlot(ctx) {
+		t.Fatal("a slot was free inside the leases")
+	}
+	// Once the leases lapse, the next reads go on with the rest.
+	at = at.Add(registrationTimeout + registrationRecordTimeout + time.Second)
+	for _, c := range gs {
+		e.s.refreshRegistration(ctx, c)
+	}
+	if n := stamped(); n != 2*registrationSlots {
+		t.Fatalf("%d refreshed after the leases lapsed, want %d", n, 2*registrationSlots)
+	}
 }

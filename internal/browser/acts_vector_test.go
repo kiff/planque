@@ -20,7 +20,7 @@ import (
 // refuses fails one of the two suites.
 const (
 	actsVectorPath   = "testdata/browser-acts.json"
-	actsVectorSHA256 = "ba54e1350bdc655a0ecd88f36cb9dab63b3266d1943d71ff1e73157959e6ccd3"
+	actsVectorSHA256 = "fe04f40a2e31e2fb44415af79daa3c095611caacea5b0c0810a31dbc92031522"
 )
 
 // ActsVector is the vector as both browsers read it. Its marks run through

@@ -2040,7 +2040,7 @@ const stepForm = `{"type":"object","description":"Optional, on a submit: the for
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
 	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"search":{"type":"boolean","enum":[true],"description":"The page's own search: a fill before it goes in that form's own field"}}},` +
 	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["post"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `","` + browser.FormMultipart + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"counts":{"type":"object","description":"Numbers its page shows in no field, by name"}}},` +
-	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"}}}]}`
+	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"},"holds":{"type":"array","minItems":1,"maxItems":9,"uniqueItems":true,"items":{"type":"string","enum":["name","address","email","phone","password","card","code","file","other"]},"description":"Where the read gives it: the kinds of a person's details the form holds, as the read says them"}}}]}`
 
 // stepSendsNothing is the submits property of a kind that sends nothing (a
 // select, a check, back): false only, said so the call reads as one that
@@ -2124,6 +2124,9 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			if code == "" {
 				code, why = browser.Matches(page, st)
 			}
+			// What a fill types is held to where it's typed only when it's a
+			// person's detail, by the read (typed.go).
+			st.TypedFree = code == "" && browser.TypedFree(page, st)
 		}
 		if code == "" && p.Approval == "" {
 			// A search that no one was asked about takes its own words alone;

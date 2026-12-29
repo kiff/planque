@@ -109,7 +109,7 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 
 // schemaWords are the keywords matchesKind reads, and description, which
 // decides nothing. One it doesn't know would pass every step unread.
-var schemaWords = []string{"additionalProperties", "description", "enum", "items", "maxItems", "minItems", "oneOf", "properties", "required", "type"}
+var schemaWords = []string{"additionalProperties", "description", "enum", "items", "maxItems", "minItems", "oneOf", "properties", "required", "type", "uniqueItems"}
 
 // unread is each keyword under schema that matchesKind doesn't read.
 func unread(schema map[string]any) []string {
@@ -191,9 +191,20 @@ func matchesKind(step map[string]any, kind map[string]any) bool {
 			if !ok || len(items) < int(p["minItems"].(float64)) || len(items) > int(p["maxItems"].(float64)) {
 				return false
 			}
-			for _, it := range items {
+			each := p["items"].(map[string]any)
+			for i, it := range items {
+				if p["uniqueItems"] == true && slices.Contains(items[:i], it) {
+					return false
+				}
+				if each["type"] == "string" {
+					word, ok := it.(string)
+					if enum, listed := each["enum"].([]any); !ok || listed && !slices.Contains(enum, any(word)) {
+						return false
+					}
+					continue
+				}
 				m, ok := it.(map[string]any)
-				if !ok || !matchesKind(m, p["items"].(map[string]any)) {
+				if !ok || !matchesKind(m, each) {
 					return false
 				}
 			}
@@ -369,7 +380,7 @@ func TestEachFormAReadMarksCanBeNamedByAStep(t *testing.T) {
 			}
 		}
 	}
-	if got := slices.Sorted(maps.Keys(shapes)); !slices.Equal(got, []string{"action enctype fields method", "action enctype fields method search", "action method", "host"}) {
+	if got := slices.Sorted(maps.Keys(shapes)); !slices.Equal(got, []string{"action enctype fields method", "action enctype fields method search", "action method", "holds host", "host"}) {
 		t.Errorf("the vector's marks have the shapes %q", got)
 	}
 }
