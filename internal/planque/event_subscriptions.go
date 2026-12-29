@@ -721,7 +721,8 @@ func (s *Server) stopTrigger(ctx context.Context, g *Grant, id string) error {
 	if err != nil {
 		return err
 	}
-	if record.Tenant != g.Tenant || record.Grant != g.ID || record.Account != g.Connector.Account {
+	// While g signs in again, its events are still those of the account it's signed out of.
+	if of := g.signedOutOf(); of == nil || record.Tenant != g.Tenant || record.Grant != g.ID || record.Account != of.Account {
 		return connector.ErrAccount
 	}
 	// Disable local delivery before contacting the provider. A revoked route

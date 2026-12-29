@@ -72,7 +72,7 @@ func (g *Grant) definitions() iter.Seq[definition] {
 		if c := g.Connector; c != nil && !vendors("account", c.Tools) {
 			return
 		}
-		if o := g.SignedOutOf; o != nil && o.Connector != nil && !vendors("signed_out_of", o.Connector.Tools) {
+		if o := g.SignedOutOf; o != nil && o.Connector != nil && !vendors("account", o.Connector.Tools) {
 			return
 		}
 		if !granted("tools", g.Tools) || !granted("pending", g.Pending) {

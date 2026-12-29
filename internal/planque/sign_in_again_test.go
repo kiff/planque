@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/permit"
+	"github.com/kiff/planque/internal/store"
 )
 
 // signedOutRig is a connection its vendor signed out, joined one of two ways: through a provider, or by the vendor's own sign-in.
@@ -39,6 +41,14 @@ func signedOutManaged(t *testing.T) *signedOutRig {
 	f.distinct = true
 	first := connectConnector(t, e, f)
 	signOut401(t, e, f, first)
+	g, err := e.s.loadGrant(t.Context(), tenant, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Connector.Tools = []connector.Tool{{Name: "DESK_DEMO_REPLY"}, {Name: "DESK_DEMO_GET_ME"}} // what it knows of its app's
+	if err := e.s.saveGrant(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
 	return rigOf(t, e, f, first.ID)
 }
 
@@ -454,20 +464,46 @@ func TestASignInAgainBegunBeforeItsEndWasKept(t *testing.T) {
 	})
 }
 
-// An app's events that a taf listens for stay asked for while its connection signs in again: an unfinished page ends none.
-func TestAnUnfinishedSignInAgainStopsNoEvents(t *testing.T) {
-	r := signedOutManaged(t)
-	g := r.now()
-	g.TriggerIDs = []string{"trg_1"}
-	if err := r.e.s.saveGrant(t.Context(), g); err != nil {
-		t.Fatal(err)
+// An app's events that a taf listens for stay asked for while its connection signs in again: an unfinished page ends none. A
+// Disconnect meanwhile ends them, though they're of the account that's signed out and not of the new sign-in's.
+func TestTheEventsOfAConnectionThatSignsInAgain(t *testing.T) {
+	listening := func(t *testing.T) (*signedOutRig, func() bool) {
+		r := signedOutManaged(t)
+		g := r.now()
+		rec := triggerRecord{Tenant: tenant, Grant: g.ID, Provider: g.Request.Connector.Provider, Account: g.Connector.Account, User: g.Connector.User, ID: "trg_1", Active: true}
+		if err := putDoc(t.Context(), r.e.s.KV, store.Item{PK: triggerPK(rec.Provider, rec.ID), SK: "-", Ver: 1}, rec, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		g.TriggerIDs = []string{rec.ID}
+		if err := r.e.s.saveGrant(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		_ = r.yes(time.Minute, r.e.phone)
+		return r, func() bool {
+			var now triggerRecord
+			if _, err := getDoc(t.Context(), r.e.s.KV, triggerPK(rec.Provider, rec.ID), "-", &now); err != nil {
+				t.Fatal(err)
+			}
+			return now.Active
+		}
 	}
-	_ = r.yes(time.Minute, r.e.phone)
-	r.e.at(signInTTL + 3*time.Minute)
-	if _, err := r.e.s.Sweep(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if g = r.now(); g.signingInAgain() || !slices.Equal(g.TriggerIDs, []string{"trg_1"}) {
-		t.Fatalf("after its hour: %s, events %v", g.Status, g.TriggerIDs)
-	}
+	t.Run("the page never finished", func(t *testing.T) {
+		r, active := listening(t)
+		r.e.at(signInTTL + 3*time.Minute)
+		if _, err := r.e.s.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if g := r.now(); g.Status != StatusNeedsReconnect || g.signingInAgain() || !slices.Equal(g.TriggerIDs, []string{"trg_1"}) || !active() || len(r.f.triggersEnded) > 0 {
+			t.Fatalf("after its hour: %s, events %v, still sent %v", g.Status, g.TriggerIDs, active())
+		}
+	})
+	t.Run("a disconnect meanwhile", func(t *testing.T) {
+		r, active := listening(t)
+		if st, gone := r.e.do("DELETE", r.path, nil, r.e.phone, ""); st != 200 || gone["status"] != StatusDisconnected {
+			t.Fatalf("disconnect: %d %v", st, gone)
+		}
+		if active() || !slices.Equal(r.f.triggersEnded, []string{"trg_1"}) {
+			t.Fatalf("the events of a disconnected connection: still sent on %v, ended at the provider %v", active(), r.f.triggersEnded)
+		}
+	})
 }
