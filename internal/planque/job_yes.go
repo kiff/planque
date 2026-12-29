@@ -29,9 +29,10 @@ const jobYesLasts = holdTTL
 // jobConnection is g as a taf's draft may name it: signed in, or a browser of planque's own, which nobody signs in to; its
 // tools set and in KIFF, waiting for the owner's yes. A browser is named by its sites, every one of them: where they don't
 // all fit in the name, it's approved by itself, in words that say them.
-// Setup's own reads aren't the taf's and no Card of its draft names them, so they aren't said here. The digest holds
-// them, and one yes gives them to nobody: they're registered with the rest, and KIFF makes no Card for Setup to read on
-// (setupReads). ok is false for any other grant.
+// What Setup reads beside the taf's tools isn't the taf's and no Card of its draft names it, so it isn't said here. The digest
+// holds it, and one yes gives it to nobody: it's registered with the rest, and KIFF makes no Card for Setup to read on
+// (setupReads). Where Setup reads with every tool that was chosen, they're all said: a job that does one read is that read, and
+// reads for Setup alone are never set by themselves (setupReadsAlone). ok is false for any other grant.
 func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	if g.Status != StatusPending || (!g.SignedIn && !ownBrowser(g)) || (!g.Declared && len(g.Pending) == 0) || moneyAccountOf(g) != "" {
 		return kiff.JobConnection{}, false
@@ -40,9 +41,10 @@ func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	if g.Connected != nil {
 		waiting = g.Pending
 	}
+	own := slices.ContainsFunc(waiting, func(t GrantedTool) bool { return !t.SetupReads })
 	c := kiff.JobConnection{Grant: g.ID, Digest: g.Digest, App: plainWords(s.signedApp(g), 100), Account: plainWords(accountLabel(g), 320)}
 	for _, t := range waiting {
-		if !t.SetupReads {
+		if !own || !t.SetupReads {
 			c.Tools = append(c.Tools, t.Name)
 		}
 	}
