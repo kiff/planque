@@ -39,6 +39,10 @@ func writtenRig(t *testing.T, html string, from browser.Start, kept []byte) brow
 			http.Redirect(w, r, "/regions?code=130000", http.StatusFound)
 		case "/back":
 			http.Redirect(w, r, "/p?code=130000", http.StatusFound)
+		case "/in":
+			http.Redirect(w, r, "/via?code=130000", http.StatusFound)
+		case "/via":
+			http.Redirect(w, r, "/p", http.StatusFound)
 		case "/worker.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			fmt.Fprint(w, "postMessage('130000')")
@@ -103,6 +107,7 @@ func TestWhatAPageWroteInItsAddress(t *testing.T) {
 		"it came with the load":                {open: "/p?area_code=130000"},
 		"it was moved from the query to the #": {open: "/p?code=130000", html: `<script>history.replaceState(null, '', '/p#area_code=130000')</script>`},
 		"a redirect brought it":                {open: "/back", html: `<script>history.replaceState(null, '', '/p#area_code=130000')</script>`},
+		"a redirect on the way had it":         {open: "/in", html: shows},
 		"the page before had it": {open: "/start", html: `<script>history.replaceState(null, '', '/p#area_code=130000')</script>`,
 			steps: []browser.Step{press("Go on")}},
 		"a frame's address has it":        {html: `<iframe src="/x?code=130000"></iframe>` + writes("")},
