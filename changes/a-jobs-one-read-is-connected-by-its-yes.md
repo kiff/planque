@@ -1,0 +1,1 @@
+- **A taf whose job in an app is to read one thing is connected by the job's one approval, though the agent that sets it up looked with that read first.** On a sign-in used again, planque took such a read for the setup agent's own and left the app out of what the approval connects. For a job over two apps that was a dead end. ([docs/api.md](../docs/api.md))

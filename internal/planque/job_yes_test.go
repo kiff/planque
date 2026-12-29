@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/oauth"
@@ -27,12 +28,13 @@ type jobRig struct {
 	desk      string
 	shop      string
 	noProfile bool // KIFF's gateway takes no profile
+	app       *connectorFixture
 }
 
 func newJobRig(t *testing.T) *jobRig {
 	t.Helper()
 	e, f := newConnectorFixture(t)
-	r := &jobRig{env: e, t: t, approval: fakes.NewPhone()}
+	r := &jobRig{env: e, t: t, approval: fakes.NewPhone(), app: f}
 	// Beside the managed app, a vendor's own server, as newEnv has it.
 	e.vendor = fakes.NewVendor()
 	t.Cleanup(e.vendor.Close)
@@ -179,6 +181,57 @@ func TestOneYesConnectsEveryAppOfTheJob(t *testing.T) {
 	}
 	if text, isErr := resultText(t, res.Result); isErr {
 		t.Fatalf("a call after the yes: %s", text)
+	}
+}
+
+// Invariant: a job whose one read Setup looked with first is connected by the job's one yes, as any other
+// Category: authority
+// Attack: none: on a sign-in used again, the taf's only tool is marked as Setup's read too, and was left out of what the yes connects
+// Refused: a read that Setup alone makes beside the taf's own tool is still not said as the taf's
+func TestAJobsOneReadIsConnectedThoughSetupLookedWithIt(t *testing.T) {
+	for name, write := range map[string]bool{"the read is the whole job": false, "beside a write": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newJobRig(t)
+			r.app.search, r.app.searchDescribed = true, true
+			st, out := r.do("POST", "/v1/accounts/"+tenant+"/catalog/connector:composio:desk_demo/grants",
+				map[string]any{"agent": "agt_taf", "agent_name": "Tickets", "setup_reads": []string{"desk_demo_search"}}, nil, "k_setup")
+			v, _ := out["grant"].(map[string]any)
+			if st != 201 || v["signed_in"] != true {
+				t.Fatalf("the sign-in used again: %d %v", st, out)
+			}
+			id := v["id"].(string)
+			path := "/v1/accounts/" + tenant + "/grants/" + id
+			if st, catalog := r.do("GET", path+"/catalog", nil, nil, "k_setup"); st != 200 {
+				t.Fatalf("catalog: %d %v", st, catalog)
+			}
+			search := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_SEARCH"}.Alias()
+			reply := connector.Tool{Toolkit: "desk_demo", Slug: "DESK_DEMO_REPLY"}.Alias()
+			tools := []ToolRequest{{Tool: search, Title: "Search tickets", Name: "search_tickets", ReadOnly: true}}
+			p := profile.Profile{V: profile.Version, Vendor: "Support desk", Transport: "rest", Pin: profile.Pin{Kind: "none"}, Source: "drafted", Operations: []profile.Operation{{Tool: "search_tickets", Title: "Search tickets", Kind: "read", Shape: "single"}}}
+			want := []string{"search_tickets"}
+			if write {
+				tools = append(tools, ToolRequest{Tool: reply, Title: "Reply ticket", Name: "answer_ticket"})
+				p.Operations = append(p.Operations, profile.Operation{Tool: "answer_ticket", Title: "Reply to a ticket", Kind: "write", Effect: profile.EffectSends, Shape: "single", Resource: &profile.Resource{Arg: "ticket", Noun: "ticket", Outside: new(true)}, RequiredArguments: []string{"ticket", "text"}})
+				want = []string{"answer_ticket"}
+			}
+			if st, out := r.do("POST", path+"/tools", map[string]any{"tools": tools, "profile": p}, nil, "k_setup"); st != 200 {
+				t.Fatalf("its tools: %d %v", st, out)
+			}
+			if g, err := r.s.loadGrant(t.Context(), tenant, id); err != nil || !g.Request.Tools[0].SetupReads {
+				t.Fatalf("the read isn't marked as Setup's too: %+v %v", g.Request.Tools, err)
+			}
+			c, ok := r.named(id)
+			if !ok || !slices.Equal(c.Tools, want) {
+				t.Fatalf("served for its draft: %v %+v, want %v", ok, c, want)
+			}
+			r.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{c}, r.approval, r.s.now())
+			if st, got := r.connect("drf_1"); st != 200 || got[id] != jobConnected {
+				t.Fatalf("the job's yes: %d %v", st, got)
+			}
+			if slices.ContainsFunc(r.kiff.SetupReads, func(q kiff.SetupReads) bool { return q.Grant == id }) {
+				t.Fatal("the job's yes gave Setup a Card to read on")
+			}
+		})
 	}
 }
 
