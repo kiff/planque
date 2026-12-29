@@ -414,9 +414,9 @@ func (s *Server) entryStates(ctx context.Context, tenant string) (map[string]cat
 		}
 		state := ""
 		switch {
-		case len(g.TriggerIDs) > 0 && g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed && g.Status != StatusNeedsReconnect, g.Status == StatusConnected || g.Status == StatusPending && len(g.Connected) > 0:
+		case len(g.TriggerIDs) > 0 && g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed && !g.signedOut(), g.Status == StatusConnected || g.Status == StatusPending && len(g.Connected) > 0:
 			state = "connected"
-		case g.Status == StatusNeedsReconnect:
+		case g.statusListed() == StatusNeedsReconnect:
 			state = "needs_reconnect"
 		case g.Status == StatusListed || g.Status == StatusSignedIn || g.Status == StatusPending && g.SignedIn:
 			state = "signed_in"
