@@ -5164,7 +5164,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		slog.Int("shares_most", most), slog.Int("shares_named", named),
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
 	if q.Has("grant") || q.Has("digest") {
-		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
+		s.grantByDigest(w, r, gs, q.Get("grant"), q.Get("digest"))
 		return
 	}
 	if !ended {
@@ -5187,10 +5187,17 @@ const CodeDigestNotThis = "digest_not_this"
 // planque's own for this grant, found by working their digest out again, never the asker's; the rest of the row is in the
 // reader's language, as in the list. Every other digest is refused in one way, so nothing is shown in its place and the
 // answer tells nobody which part didn't fit.
-func (s *Server) grantByDigest(w http.ResponseWriter, gs []grantView, id, sum string) {
+func (s *Server) grantByDigest(w http.ResponseWriter, r *http.Request, gs []grantView, id, sum string) {
 	if i := slices.IndexFunc(gs, func(v grantView) bool { return v.ID == id && takesApproval(v.of.Status) }); i >= 0 {
 		v := gs[i]
 		lang, ok := v.of.wordsOf(sum)
+		// The one connection asked for by its digest: a phone asked for the yes that takes up its person's live
+		// sign-in reads those words, which the list's rows never look for (liveSignInFor).
+		if !ok && v.of.Status == StatusNeedsReconnect && v.of.takesUp == nil {
+			if v.of.takesUp = s.liveSignInFor(r.Context(), v.of); v.of.takesUp != nil {
+				lang, ok = v.of.wordsOf(sum)
+			}
+		}
 		if ok = ok && s.DigestV2; ok {
 			v.Lang, v.Text = v.of.shown(lang)
 			v.Digest, v.DigestV = sum, 2

@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +42,15 @@ func TestAYesOnASignedOutConnectionTakesUpTheLiveSignIn(t *testing.T) {
 	v := view()
 	if text, _ := v["text"].(string); !strings.Contains(text, back) || !strings.HasPrefix(text, fmt.Sprintf(words.Approve("en").SignedOutF, vendorName(first))) {
 		t.Fatalf("the words: %q", v["text"])
+	}
+	// A phone asked by a computer reads that yes by its words' digest, as one row of the list, and sees the same words.
+	sum, _ := v["digest"].(string)
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants?grant="+first.ID+"&digest="+url.QueryEscape(sum), nil, e.phone, ""); st != 200 {
+		t.Fatalf("the phone's read by the digest: %d %v", st, out)
+	} else if rows, _ := out["grants"].([]any); len(rows) != 1 {
+		t.Fatalf("the phone's read by the digest: %v", out)
+	} else if row, _ := rows[0].(map[string]any); !strings.Contains(fmt.Sprint(row["text"]), back) || row["digest"] != sum {
+		t.Fatalf("the phone reads: %q, %v", row["text"], row["digest"])
 	}
 	approveWith := func(digest any, p *fakes.Phone) (int, map[string]any) {
 		g, _ := e.s.loadGrant(ctx, tenant, first.ID)
