@@ -198,8 +198,16 @@ func (s *Server) mcpClassify(g *Grant, t mcpTool) kiff.ClassifyTool {
 		ReadOnly bool `json:"readOnlyHint"`
 	}
 	_ = json.Unmarshal(t.Annotations, &hints)
-	return kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: t.InputSchema,
+	c := kiff.ClassifyTool{VendorTool: t.Name, Name: t.Name, App: s.appSlug(g), Description: t.Description, InputSchema: t.InputSchema,
 		OutputSchema: t.OutputSchema, ReadOnlyHint: hints.ReadOnly, DestructiveHint: destructiveHint(t)}
+	// A managed app's tool is listed by planque's own name for it (its alias), which KIFF can't tell from another: it's
+	// asked by its provider's name, as the catalog asks it (classifyOf), so KIFF answers the same before the yes and after.
+	if q := g.Request.Connector; q != nil {
+		if i := slices.IndexFunc(q.Tools, func(d connector.Tool) bool { return d.Alias() == t.Name }); i >= 0 {
+			c.VendorTool, c.Name, c.App = q.Tools[i].Slug, q.Tools[i].Slug, slugOf(q.Tools[i].Toolkit)
+		}
+	}
+	return c
 }
 
 // mcpReads says which of g's server's listed tools KIFF lets be signed as a
