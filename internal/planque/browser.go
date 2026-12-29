@@ -1606,7 +1606,7 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 func answerURL(raw string) string { return browser.AnswerURL(raw) }
 
 // realURL is a page's address as the browser has it (browser.Page.At).
-func realURL(page browser.Page) string { return cmp.Or(page.At, page.URL) }
+func realURL(page browser.Page) string { return behind(page.At, page.URL) }
 
 type sentURLKey struct{}
 

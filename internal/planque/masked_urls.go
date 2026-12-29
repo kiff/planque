@@ -1,7 +1,6 @@
 package planque
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -57,6 +56,16 @@ type maskedRecord struct {
 	Ambiguous bool `json:"ambiguous,omitempty"`
 }
 
+// behind is the real address of one that the hosted browser hid itself: the
+// one it says beside it (browser.Page.At), where that differs in nothing but
+// what's hidden. A hidden address never stands for one that goes elsewhere.
+func behind(at, shown string) string {
+	if at != "" && answerURL(at) == answerURL(shown) {
+		return at
+	}
+	return shown
+}
+
 // keepMasked keeps, for g, the real address behind each of page's addresses
 // that its answer masks: the page's own and its links'. Best effort: a miss
 // only means the taf can't pass that address back.
@@ -69,7 +78,7 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	raws := []string{realURL(page)}
 	told := []string{toldURL(ctx, raws[0])}
 	for _, l := range page.Links {
-		at := cmp.Or(l.At, l.URL)
+		at := behind(l.At, l.URL)
 		raws, told = append(raws, at), append(told, answerURL(at))
 	}
 	kept := 0

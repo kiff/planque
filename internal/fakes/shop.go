@@ -16,6 +16,10 @@ import (
 	"time"
 )
 
+// ShopSession is the session that /checkout/start puts in the checkout's own
+// address, as shops do: no answer may hold it.
+const ShopSession = "cs_live_SECRET123"
+
 // The test shop in HTML (kiff/planque#86): the pages the scripted Browser
 // fakes, served for the real browser worker. planque's end to end runs on
 // it and never touches a merchant. Totals and the currency can be changed
@@ -347,6 +351,10 @@ func (s *Shop) handler() http.Handler {
 <label>Coupon <input name=coupon></label>
 <button formaction=/checkout>Apply coupon</button>
 <button>Place order</button></form>`))
+	})
+	// A shop that begins each checkout with a session of its own, in its address.
+	mux.HandleFunc("/checkout/start", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/checkout?checkout_session_id="+ShopSession, http.StatusSeeOther)
 	})
 	mux.HandleFunc("/place", func(w http.ResponseWriter, r *http.Request) {
 		s.Orders = append(s.Orders, "1001")

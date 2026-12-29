@@ -688,3 +688,18 @@ func TestMaskHidesCredentialsInThePagesAndLinksAddresses(t *testing.T) {
 		t.Errorf("Mask changed the page it was given: %+v", p)
 	}
 }
+
+// The real address that a browser says beside a hidden one ends at the next Mask, which every answer goes through.
+func TestMaskDropsTheRealAddresses(t *testing.T) {
+	raw := Page{URL: "https://shop.example/checkout?checkout_session_id=cs_live_SECRET123",
+		Links: []Link{{URL: "https://shop.example/pay?token=cs_live_SECRET123"}, {URL: "https://shop.example/"}}}
+	m := Mask(raw, 0)
+	KeepAddresses(&m, raw)
+	if m.At != raw.URL || m.URL == raw.URL || m.Links[0].At != raw.Links[0].URL || m.Links[1].At != "" {
+		t.Fatalf("beside the hidden ones: %+v", m)
+	}
+	told, _ := json.Marshal(Mask(m, 0))
+	if strings.Contains(string(told), "SECRET123") || strings.Contains(string(told), `"at"`) {
+		t.Errorf("an answer holds it: %s", told)
+	}
+}
