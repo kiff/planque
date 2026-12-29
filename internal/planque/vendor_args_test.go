@@ -174,7 +174,7 @@ func TestAYesOrNoSettingIsToldToKIFF(t *testing.T) {
 	managed := Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar"}}
 	req := ToolRequest{Tool: "GOOGLECALENDAR_CREATE_EVENT", Name: "book",
 		Arguments: map[string]Argument{"summary": {Path: "summary", Type: "string"}, "start_datetime": {Path: "start_datetime", Type: "string"}},
-		Fixed: map[string]json.RawMessage{"calendar_id": json.RawMessage(`"primary"`), "send_updates": json.RawMessage(`"none"`), "create_meeting_room": json.RawMessage(`false`)}}
+		Fixed:     map[string]json.RawMessage{"calendar_id": json.RawMessage(`"primary"`), "send_updates": json.RawMessage(`"none"`), "create_meeting_room": json.RawMessage(`false`)}}
 	if got := plainSettings(req); len(got) != 3 || got[0] != "calendar_id" || got[1] != "create_meeting_room" || got[2] != "send_updates" {
 		t.Fatalf("settings %v", got)
 	}
