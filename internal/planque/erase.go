@@ -59,20 +59,12 @@ func (s *Server) eraseAll(ctx context.Context, tenant string, e Enrolment, by st
 	}
 	problems := []string{}
 	key, keyErr := s.openConnector(ctx, e)
-	grants := make([]Grant, 0, len(items))
 	for _, it := range items {
 		var g Grant
-		if json.Unmarshal(it.Doc, &g) == nil {
-			grants = append(grants, g)
+		if json.Unmarshal(it.Doc, &g) != nil {
+			continue
 		}
-	}
-	ids := make([]string, len(grants))
-	for i := range grants {
-		ids[i] = grants[i].ID
-	}
-	ctx = endingTogether(ctx, ids) // the account's every connection ends
-	for i := range grants {
-		problems = append(problems, s.eraseGrant(ctx, &grants[i], key, keyErr)...)
+		problems = append(problems, s.eraseGrant(ctx, &g, key, keyErr)...)
 	}
 	all, err := s.KV.Query(ctx, tenantPK(tenant), "")
 	if err != nil {

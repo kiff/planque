@@ -171,3 +171,15 @@ func TestACancelledSignInBesideAnotherTafsIsRevoked(t *testing.T) {
 	}
 	e.live(2, "after the sweep")
 }
+
+// A taf that's removed ends every connection it has at once: two of its own sign-ins on one account keep nothing for each
+// other, and both are revoked, as before.
+func TestRemovingATafWithTwoSignInsOnOneAccountRevokesBoth(t *testing.T) {
+	e := newEnv(t)
+	e.people()
+	twoListedSignIns(t, e)
+	if st, out := e.endAgent(tenant, "agt_taf", "s_owner", ""); st != 200 {
+		t.Fatalf("end: %d %v", st, out)
+	}
+	e.live(0, "after the taf was removed")
+}

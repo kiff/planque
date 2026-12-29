@@ -186,11 +186,6 @@ func (s *Server) haltForDeletion(w http.ResponseWriter, r *http.Request, tenant,
 	// halt again, which skips what's done (haltedForDeletion).
 	var unfinished []string
 	var halted []*Grant
-	ids := make([]string, len(grants))
-	for i, g := range grants {
-		ids[i] = g.ID
-	}
-	ctx = endingTogether(ctx, ids) // the account's every connection ends
 	for _, listed := range grants {
 		if !listed.live() || haltedForDeletion(listed) {
 			continue
