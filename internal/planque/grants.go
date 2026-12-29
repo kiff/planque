@@ -4165,8 +4165,32 @@ func (s *Server) signInUsers(ctx context.Context, g *Grant) ([]string, error) {
 // errUsersUnread: whether another connection uses a sign-in couldn't be read, so nothing was asked of its vendor.
 var errUsersUnread = errors.New("read the connections sharing its sign-in")
 
-// usesSignIn: o is a living connection that g's sign-in is kept for.
-func usesSignIn(g, o *Grant) bool { return sharesSignIn(g, o) && !haltedForDeletion(o) }
+// usesSignIn: o is a living connection that g's sign-in is kept for: one on the same sign-in, or one that may be on the same
+// vendor account, however each was joined, since revoking one sign-in at a vendor can end every other of that account.
+func usesSignIn(g, o *Grant) bool {
+	return (sharesSignIn(g, o) || mayShareOwnAccount(g, o)) && !haltedForDeletion(o)
+}
+
+// mayShareOwnAccount is mayShareVendorAccount for apps joined by the vendor's own sign-in: a and b each signed in at the same
+// vendor, and they may be on the same account there. The account is the one the vendor named in its answer to the sign-in;
+// where it named none for either, the two are taken as possibly one account, as a provider's unnamed connection is. Two the
+// vendor named differently don't share. A key, a bot's token or a browser has no sign-in that the vendor revokes, so none of
+// them is counted. Like mayShareVendorAccount, it only keeps a sign-in from being revoked under another connection: it never
+// lets one connection use the other's, and a connection's row still names only those on its own sign-in (sharesSignIn).
+func mayShareOwnAccount(a, b *Grant) bool {
+	if a.ID == b.ID || b.Status == StatusDisconnected || b.Status == StatusFailed || !revocableSignIn(a) || !revocableSignIn(b) {
+		return false
+	}
+	if va := vendorOf(a); va == "" || va != vendorOf(b) {
+		return false
+	}
+	return a.Account == "" || b.Account == "" || a.Account == b.Account
+}
+
+// revocableSignIn: g was joined by the vendor's own sign-in, whose tokens planque revokes at the vendor when it ends.
+func revocableSignIn(g *Grant) bool {
+	return ownSignIn(g) && g.Request.Kind != KindAPIKey && g.Telegram == nil
+}
 
 // providerFamily groups the apps whose sign-ins are one vendor account's
 // grant to one OAuth client: revoking any one token of it ends them all, so a
