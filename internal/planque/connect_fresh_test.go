@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // siblingOf saves a copy of g as another taf's connection on the same
@@ -304,14 +305,23 @@ func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
 		}
 	}
 	signOut401(t, e, f, first)
-	// Read alone, before the yes, the connection says which it would bring back, each with its taf: never a colleague's.
-	_, view := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_setup")
+	// Read alone by its person's own session, before the yes, the connection says which it would bring back, each with its
+	// taf: never a colleague's.
+	e.kiff.Keys["k_person"] = kiff.Me{TenantID: tenant, Subject: person}
+	_, view := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_person")
 	var moves []string
 	for _, m := range view["fresh_moves"].([]any) {
 		moves = append(moves, m.(map[string]any)["id"].(string)+"/"+m.(map[string]any)["taf"].(string))
 	}
 	if !slices.Equal(moves, []string{first.ID + "/" + label(first.Request.AgentName), mine.ID + "/Win-back offers", wider.ID + "/Asks for more"}) {
 		t.Fatalf("fresh_moves: %v", moves)
+	}
+	// A taf's own key may read its connection, and never learns the others by it; nor does any other key.
+	e.kiff.Keys["k_taf_first"] = kiff.Me{TenantID: tenant, AgentID: first.Request.Agent, APIKey: true}
+	for _, key := range []string{"k_taf_first", "k_setup"} {
+		if st, own := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, key); st != 200 || own["fresh_moves"] != nil {
+			t.Fatalf("read with %s: %d, fresh_moves %v", key, st, own["fresh_moves"])
+		}
 	}
 	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
 	f.noName = false

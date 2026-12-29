@@ -1609,7 +1609,8 @@ type grantView struct {
 	// new sign-in to (connect-fresh instead of approve), else "same". Empty
 	// for any other grant; a reader without it takes "same".
 	Reconnect string `json:"reconnect,omitempty"`
-	// FreshMoves, on a "fresh" connection read alone: every connection that its fresh yes would bring back, this one first,
+	// FreshMoves, on a "fresh" connection read alone by a person's own session (never a key, since it names other tafs):
+	// every connection that its fresh yes would bring back, this one first,
 	// each with the taf that uses it, so the card names each before the yes. Each goes back only where the new sign-in
 	// covers its tools, which no one can tell before it's made; the list is never the apps' to work out.
 	FreshMoves []freshMove `json:"fresh_moves,omitempty"`
@@ -1858,7 +1859,9 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	// asks the provider for its rows (liveSignInFor).
 	g.takesUp = s.liveSignInFor(r.Context(), g)
 	v := s.view(r, g)
-	if v.Reconnect == "fresh" {
+	// It names the person's other tafs, so only their own session reads it: never a taf's key, which could read its own
+	// connection, nor any other key.
+	if v.Reconnect == "fresh" && !me.APIKey && me.AgentID == "" {
 		v.FreshMoves = s.freshMovesFor(r.Context(), g)
 	}
 	writeJSON(w, http.StatusOK, v)
