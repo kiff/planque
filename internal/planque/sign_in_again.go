@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
+	"github.com/kiff/planque/internal/logerr"
 )
 
 // A signed-out connection whose person said yes to a new sign-in has two states at once: signed out, which is what it is to
@@ -153,7 +154,7 @@ func (s *Server) signInFailed(ctx context.Context, g *Grant, reason string) {
 	g.backToSignedOut()
 	g.event(s.now(), reason+"; still waiting for the owner to sign in again")
 	if err := s.saveGrant(ctx, g); err != nil {
-		s.log().WarnContext(ctx, "a sign-in that failed isn't saved", slog.String("grant", g.ID), slog.String("error", err.Error()))
+		s.log().WarnContext(ctx, "a sign-in that failed isn't saved", slog.String("grant", g.ID), logerr.Err(err))
 	}
 }
 
