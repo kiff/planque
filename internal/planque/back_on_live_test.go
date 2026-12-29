@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/words"
@@ -87,6 +88,7 @@ func TestASignedOutConnectionTakesUpNothingThatIsntOnlyTheirs(t *testing.T) {
 		{"a colleague's sign-in", func(o *Grant) { o.SignedInBy = "cy" }, false},
 		{"two accounts at the app", func(o *Grant) {}, true},
 		{"one signed out too", func(o *Grant) { o.Status = StatusNeedsReconnect }, false},
+		{"one the vendor refused a call for too little access", func(o *Grant) { o.Connector.ScopesRefused = true }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, f := newConnectorFixture(t)
@@ -117,5 +119,66 @@ func TestASignedOutConnectionTakesUpNothingThatIsntOnlyTheirs(t *testing.T) {
 				t.Fatalf("the words say it goes back on a live sign-in: %q", text)
 			}
 		})
+	}
+}
+
+// The owner's list asks the provider nothing for a signed-out row: whether its yes takes up a live sign-in is looked for
+// where that one connection is read or approved. A yes over the list's words, which say a new sign-in, opens one.
+func TestTheOwnersListAsksNothingForASignedOutRow(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	e.s.DigestV2 = true
+	ctx := context.Background()
+	first := connectConnector(t, e, f)
+	live := siblingOf(t, e, first, "grt_live", "Win-back offers")
+	live.Connector.Account, live.Request.Connector.Account = "account_demo_live", "account_demo_live"
+	if err := e.s.saveGrant(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	list := func() (int, map[string]any) {
+		t.Helper()
+		n++
+		at := time.Duration(n) * time.Second
+		e.phone.Now = func() time.Time { return time.Now().Add(at) }
+		return e.do("GET", "/v1/accounts/"+tenant+"/grants", nil, e.phone, "")
+	}
+	// What the list reads of the provider with every row connected: a signed-out row adds nothing to it.
+	reads := f.accountReads
+	list()
+	baseline := f.accountReads - reads
+	signOut401(t, e, f, first)
+	back := fmt.Sprintf(words.Approve("en").BackOnLiveF, live.Connector.AccountName)
+	reads = f.accountReads
+	st, out := list()
+	if st != 200 {
+		t.Fatalf("the list: %d %v", st, out)
+	}
+	var row map[string]any
+	for _, x := range out["grants"].([]any) {
+		if m, _ := x.(map[string]any); m["id"] == first.ID {
+			row = m
+		}
+	}
+	if row == nil || f.accountReads-reads > baseline {
+		t.Fatalf("the list asked the provider %d times, %d with every row connected (row found: %v)", f.accountReads-reads, baseline, row != nil)
+	}
+	if text, _ := row["text"].(string); strings.Contains(text, back) {
+		t.Fatalf("the list's row says it goes back on a live sign-in: %q", text)
+	}
+	// Read alone, it's looked for.
+	_, v := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_setup")
+	if text, _ := v["text"].(string); !strings.Contains(text, back) || f.accountReads == reads {
+		t.Fatalf("read alone: %q, %d reads", text, f.accountReads-reads)
+	}
+	// A yes over the list's words is a new sign-in, as they said.
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	body := reapprove(g)
+	body["digest"] = row["digest"]
+	links := f.links
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+first.ID+"/approve", body, e.phone, ""); st >= 400 || f.links == links {
+		t.Fatalf("a yes over the list's words: %d %v, %d new links", st, out, f.links-links)
+	}
+	if g, _ := e.s.loadGrant(ctx, tenant, first.ID); g.Connector.Account == "account_demo_live" {
+		t.Fatalf("taken up from words that said a new sign-in")
 	}
 }

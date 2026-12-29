@@ -131,10 +131,45 @@ func (s *Server) liveSignInFor(ctx context.Context, g *Grant) *Grant {
 	if found == nil || len(accounts) != 1 || len(signIns) != 1 {
 		return nil
 	}
+	// What the sign-in may do must cover this connection's tools, by the check that an ordinary reuse makes (heldSignIn):
+	// its scopes granted, a refusal for too little access, and a narrowed one's own tools. One that covers less is a new
+	// sign-in, and never words that say it's back.
+	// The app's usual access passed over for a tool that writes counts where a new sign-in would be that very one
+	// (sameSignIn), as there; one the vendor refused for too little access is never that.
+	held, usual, err := s.heldSignIn(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, connectionTools(g), found.ID, who)
+	if err != nil {
+		return nil
+	}
+	if held == nil && usual != nil && usual.Request.Connector.sameSignIn(g.Request.Connector) {
+		held = usual
+	}
+	if held == nil || held.ID != found.ID {
+		return nil
+	}
 	if s.checkConnector(ctx, found) != nil || s.reuseSignInWorks(ctx, found) != nil {
 		return nil
 	}
 	return found
+}
+
+// connectionTools are the slugs of the provider's tools g's connection was asked for, or holds.
+func connectionTools(g *Grant) []string {
+	c := g.Request.Connector
+	if c != nil && len(c.AskedTools) > 0 {
+		return c.AskedTools
+	}
+	var out []string
+	tools := []connector.Tool(nil)
+	switch {
+	case c != nil && len(c.Tools) > 0:
+		tools = c.Tools
+	case g.Connector != nil:
+		tools = g.Connector.Tools
+	}
+	for _, t := range tools {
+		out = append(out, t.Slug)
+	}
+	return out
 }
 
 // takeUpLive is g's yes taking up its person's live sign-in (g.takesUp) at the same account: g is connected on it again,
@@ -146,8 +181,10 @@ func (s *Server) takeUpLive(w http.ResponseWriter, r *http.Request, sr signedReq
 	if g.Connector != nil {
 		tools = g.Connector.Tools
 	}
-	g.Connector = &ConnectorState{User: o.Connector.User, Session: o.Connector.Session, Account: o.Connector.Account, Tools: tools,
-		AccountName: o.Connector.AccountName, Granted: o.Connector.Granted, Mode: o.Connector.Mode, ModeSeenAt: o.Connector.ModeSeenAt}
+	// What's known of the sign-in's access goes over whole: the connection keeps only its own tools.
+	c := *o.Connector
+	c.Tools = tools
+	g.Connector = &c
 	g.Request.Connector.Account = o.Connector.Account
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
