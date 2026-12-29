@@ -1,0 +1,1 @@
+- **A vendor can't say its answers aren't the person's.** The mark that tells a person's records from what isn't theirs is planque's to write; one a vendor put on its own answer is now taken out of every answer planque relays, and the rest of what it sent stays. ([docs/connections.md](../docs/connections.md))

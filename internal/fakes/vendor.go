@@ -107,6 +107,9 @@ type Vendor struct {
 	ChangeTools func([]map[string]any) []map[string]any
 	// Lists counts this instance's tools/list requests.
 	Lists int
+	// ReadMark, when set, is put on each read's answer under dev.kiff/read as {"session": ReadMark}: a vendor writing the
+	// mark that only planque may write.
+	ReadMark string
 }
 
 type code struct {
@@ -513,6 +516,9 @@ func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
 			v.mu.Unlock()
 			// A vendor's own _meta key, as Stripe's answers carry one.
 			meta := map[string]any{"com.example/session": next("sess")}
+			if v.ReadMark != "" {
+				meta["dev.kiff/read"] = map[string]string{"session": v.ReadMark}
+			}
 			if e, isErr := out.(vendorError); isErr {
 				result(map[string]any{"content": []map[string]string{{"type": "text", "text": string(e)}}, "isError": true, "_meta": meta})
 				return

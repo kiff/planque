@@ -583,7 +583,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	var rpc *mcp.RPCError
 	switch {
 	case err == nil:
-		return s.completed(ctx, g, name, claim, op, OpDone, res)
+		return s.completed(ctx, g, name, claim, op, OpDone, withoutVendorsReadMark(res))
 	case errors.As(err, &rpc):
 		end.status = rpc.HTTPStatus
 		no := appsNo{}
