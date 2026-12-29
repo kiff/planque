@@ -37,8 +37,9 @@ import (
 const whoTool = `{"slug":"DESK_DEMO_GET_ME","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Get my profile","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{}}}`
 
 type connectorFixture struct {
-	listed, named int  // pages of the app's tools read, and requests for some by their slugs
-	endless       bool // its list goes on for ever
+	triggersEnded []string // the events its provider was asked to end
+	listed, named int      // pages of the app's tools read, and requests for some by their slugs
+	endless       bool     // its list goes on for ever
 	// mails lists OUTLOOK_SEND_EMAIL, a mail tool the contract knows field by field, with a field beside them that it doesn't.
 	mails bool
 	// replyTags are the provider's own tags on DESK_DEMO_REPLY, as JSON; none when empty.
@@ -401,6 +402,9 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.executeBody != "" {
 			return profileResponse(cmp.Or(f.executeStatus, 200), f.executeBody), nil
 		}
+	case r.Method == "DELETE" && strings.HasPrefix(path, "/trigger_instances/manage/"):
+		f.triggersEnded = append(f.triggersEnded, strings.TrimPrefix(path, "/trigger_instances/manage/"))
+		body = `{"status":"success"}`
 	default:
 		f.t.Fatalf("unexpected provider request %s %s", r.Method, r.URL)
 	}

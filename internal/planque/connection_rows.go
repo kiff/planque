@@ -181,6 +181,9 @@ func usedBy(g *Grant) []string {
 }
 
 func inUse(g *Grant) bool {
+	if g.signingInAgain() {
+		return true
+	}
 	switch g.Status {
 	case StatusConnected, StatusNeedsReconnect:
 		return true
@@ -207,7 +210,7 @@ func healthOf(g *Grant, rc rowContext) connectionHealth {
 		return connectionHealth{State: HealthEnded, Words: statusIn(rc.lang, g)}
 	case g.Paused != nil:
 		return connectionHealth{State: HealthPaused, Words: statusIn(rc.lang, g)}
-	case g.Status == StatusNeedsReconnect:
+	case g.statusListed() == StatusNeedsReconnect:
 		// "Expired" only for a sign-in that really ran out; a revoke, a removed
 		// shared sign-in and a cause planque doesn't know read "signed out".
 		expired := g.SignedOutCause == CauseNoRefreshToken
@@ -248,12 +251,12 @@ func healthOf(g *Grant, rc rowContext) connectionHealth {
 // with a new one; never one that uses another connection's sign-in, which is
 // signed in again there.
 func signInAgainHow(g *Grant) string {
-	if g.Status != StatusNeedsReconnect {
+	if g.statusListed() != StatusNeedsReconnect {
 		return ""
 	}
 	switch {
 	case g.Request.Connector != nil:
-		if g.Connector != nil && (g.Connector.AccountName != "" || freshOnly(g)) {
+		if was := g.signedOutOf(); was != nil && (was.AccountName != "" || freshOnly(g)) {
 			return "approve"
 		}
 		return ""
