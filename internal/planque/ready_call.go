@@ -97,8 +97,10 @@ func stepOnRead(page browser.Page, salt string, st browser.Step) (code, why stri
 	ref := st.Ref()
 	said := st
 	digested := ""
+	// Which labels are digests is the kept field's own rule (personalLabel, on its kind and whether it's personal), never a
+	// sign a page could write.
 	for _, f := range page.Fields {
-		if f.Ref == ref && strings.HasPrefix(f.Label, "#") && st.Label != "" {
+		if f.Ref == ref && personalLabel(f) && strings.TrimSpace(f.Label) != "" && st.Label != "" {
 			said.Label, digested = labelDigest(salt, st.Label), f.Label
 		}
 	}
@@ -117,17 +119,25 @@ func stepOnRead(page browser.Page, salt string, st browser.Step) (code, why stri
 		return "", ""
 	}
 	// A press that sends a form the read marks, with the form unnamed: its
-	// send would be the page's own, held after the yes and asked again.
+	// send would be the page's own, held after the yes and asked again. Only
+	// where a step could name it: a mark with no host can't be (namedForm).
 	for _, c := range page.Controls {
-		if c.Ref == ref && c.Form != nil && (st.Click != "" && browser.ControlSubmits(c) || st.Press != "" && st.Key == "Enter") {
+		if c.Ref == ref && namedForm(c.Form) && (st.Click != "" && browser.ControlSubmits(c) || st.Press != "" && st.Key == "Enter") {
 			return browser.CodeFormMismatch, fmt.Sprintf("%s sends its form: say form as the read gives it, so the send goes on your person's yes", ref)
 		}
 	}
 	for _, f := range page.Fields {
 		enter := st.Press != "" && st.Key == "Enter" || st.Fill != "" && st.Keys && strings.ContainsAny(st.Value, "\r\n") && f.Kind != "textarea"
-		if f.Ref == ref && f.Form != nil && enter {
+		if f.Ref == ref && namedForm(f.Form) && enter {
 			return browser.CodeFormMismatch, fmt.Sprintf("%s sends its form on Enter: say form as the read gives it, so the send goes on your person's yes", ref)
 		}
 	}
 	return "", ""
+}
+
+// namedForm says a step could name mark: there is one, and it isn't a mark
+// whose host can't be read (its address isn't https, or can't be read), which
+// browser.Matches refuses in any step.
+func namedForm(mark *browser.FormMark) bool {
+	return mark != nil && !(mark.HostOnly() && mark.Host == "")
 }

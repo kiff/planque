@@ -189,3 +189,62 @@ func TestTheQuestionAnswersAsTodayWithNoCallToCheck(t *testing.T) {
 	_, osc := older.call(og, browseOpen, map[string]any{"url": fakes.ShopCheckoutFR})
 	ready("a browser that doesn't tell the taf", readyOn(older, og, osc["read"], unsaid))
 }
+
+// Invariant: every field, control and link of a read, written in a step just as the read gives it, is ready: no call that can't be written better is turned back
+//
+// Category: authority
+// Attack: a call written as the read gives it, refused before its yes each time, so its person is never asked
+// Refused: nothing; a label that begins with "#" is the page's own words, and a form no step can name isn't asked for
+func TestEachPartWrittenAsTheReadGivesItIsReady(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	const book = "https://shop.example/book"
+	nowhere := &browser.FormMark{Host: ""}
+	e.b.Pages = map[string]browser.Page{book: {URL: book, Title: "Book", Text: "A table.",
+		Fields: []browser.Field{
+			{Ref: "n", Label: "# of guests", Kind: "number", Form: nowhere},
+			{Ref: "mail", Label: "Email", Kind: "email", Personal: true},
+			{Ref: "pick", Label: "12 Rue des Lilas", Kind: "radio"},
+			{Ref: "note", Label: "#1 wish", Kind: "text"}},
+		Controls: []browser.Control{{Ref: "go", Label: "Book", Submits: true, Form: nowhere}, {Ref: "more", Label: "Show more"}},
+		Links:    []browser.Link{{Ref: "help", Label: "Help", URL: "https://shop.example/help"}}}}
+	_, sc := e.call(g, browseOpen, map[string]any{"url": book})
+	page := sc["page"].(map[string]any)
+	steps := map[string]map[string]any{}
+	for _, f := range page["fields"].([]any) {
+		f := f.(map[string]any)
+		st := map[string]any{"fill": f["ref"], "value": "x", "label": f["label"]}
+		switch {
+		case f["kind"] == "radio":
+			st = map[string]any{"check": f["ref"], "label": f["label"]}
+		case f["personal"] == true:
+			st["submits"] = true
+		}
+		steps["field "+f["ref"].(string)] = st
+	}
+	for _, c := range page["controls"].([]any) {
+		c := c.(map[string]any)
+		st := map[string]any{"click": c["ref"], "label": c["label"]}
+		if c["submits"] == true {
+			st["submits"] = true
+		}
+		for _, k := range []string{"may_place_an_order", "saved_way_to_pay"} {
+			if c[k] != nil {
+				st[k] = c[k]
+			}
+		}
+		steps["control "+c["ref"].(string)] = st
+	}
+	for _, l := range page["links"].([]any) {
+		l := l.(map[string]any)
+		steps["link "+l["ref"].(string)] = map[string]any{"click": l["ref"], "label": l["label"], "to": "shop.example"}
+	}
+	if len(steps) != 7 {
+		t.Fatalf("the read gave %d parts: %v", len(steps), page)
+	}
+	for name, st := range steps {
+		if out := readyOn(e, g, sc["read"], st); out["ready"] != true {
+			t.Errorf("%s, written as the read gives it: %v", name, out)
+		}
+	}
+}
