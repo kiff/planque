@@ -60,7 +60,7 @@ func TestAFieldThatLetsItsHolderActIsNeverHandedOver(t *testing.T) {
 			for door, res := range map[string]any{
 				"as text":             toolResult(b.body, false),
 				"in structured parts": map[string]any{"content": []any{}, "structuredContent": whole},
-				"cut short":           toolResult(b.body[:len(b.body)-2]+"\n(cut at 256 KB)", false),
+				"cut short":           toolResult(b.body[:len(b.body)-2]+partOfIt, false),
 				"told in a sentence":  toolResult("Here it is: "+b.body+" That's all.", false),
 			} {
 				for named, app := range map[string]string{"its own server": b.app, "an address nobody named": ""} {
@@ -83,7 +83,7 @@ func TestAFieldThatLetsItsHolderActIsNeverHandedOver(t *testing.T) {
 	const order = `{"data":{"order":"1001","payment":{"id":"pi_9","client_secret":"pi_9_secret_GhI"}}}`
 	relayed, _ := withoutLinks("a_shop", "A_SHOP_GET_ORDER", asked{look: true}, json.RawMessage(order))
 	left(t, "a shop, managed", string(relayed), []string{"1001", "pi_9"}, []string{"pi_9_secret"})
-	for how, said := range map[string]string{"whole": order, "cut short": order[:len(order)-2] + "\n(cut at 256 KB)"} {
+	for how, said := range map[string]string{"whole": order, "cut short": order[:len(order)-2] + partOfIt} {
 		sent, _ := json.Marshal(withoutLinksIn("api.a-shop.example", "a-shop", "get_order", asked{look: true}, toolResult(said, false)))
 		left(t, "a shop's own server, "+how, string(sent), []string{"1001", "pi_9"}, []string{"pi_9_secret"})
 	}
