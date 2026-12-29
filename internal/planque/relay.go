@@ -306,7 +306,11 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 		for name, pin := range t.kiffFixed() {
 			var v any
 			_ = json.Unmarshal(pin, &v)
-			props[name] = map[string]any{"type": "string", "const": v, "description": "Set by KIFF: fixed by the grant."}
+			typ := settingType(pin)
+			if typ == "" {
+				typ = "string"
+			}
+			props[name] = map[string]any{"type": typ, "const": v, "description": "Set by KIFF: fixed by the grant."}
 		}
 		schema["properties"] = props
 		req, _ := schema["required"].([]any)
