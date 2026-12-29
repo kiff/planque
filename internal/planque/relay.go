@@ -188,8 +188,9 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		// KIFF's question before it asks a person to approve a call on this connection: is it signed in now? Not a tool, so no
 		// taf, Card or catalog sees it, and the transport credential above lets only KIFF's gateway ask. It reads nothing of
 		// the app, takes no permit and writes nothing. It says signed out and nothing more: a paused, halted or ended
-		// connection answers ready, and the call meets the refusal it meets today after a yes.
-		rpcResult(w, req.ID, readyAnswer(g))
+		// connection answers ready, and the call meets the refusal it meets today after a yes. Asked with the call itself, it
+		// also says what the page's read already knows a press needs (readyOrder), so no yes is given to what then stops.
+		rpcResult(w, req.ID, s.readyAnswer(r.Context(), g, req.Params))
 	case "tools/list":
 		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(r.Context(), g)})
 	case "tools/call":
@@ -262,12 +263,16 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 const methodReady = "kiff/ready"
 
 // readyAnswer is what the relay answers KIFF's question (methodReady): ready, or signed out with the words a call gets then. A
-// new sign-in that isn't confirmed yet is signed out too (signedOut).
-func readyAnswer(g *Grant) map[string]any {
-	if !g.signedOut() {
-		return map[string]any{"ready": true}
+// new sign-in that isn't confirmed yet is signed out too (signedOut). Where the question carries the call, a press that the
+// page's read marks as one that may place an order, and that the call doesn't say so of as the read shows it, is said too.
+func (s *Server) readyAnswer(ctx context.Context, g *Grant, params json.RawMessage) map[string]any {
+	if g.signedOut() {
+		return map[string]any{"ready": false, "code": CodeSignedOut, "words": signedOutErr(g).Error()}
 	}
-	return map[string]any{"ready": false, "code": CodeSignedOut, "words": signedOutErr(g).Error()}
+	if code, words := s.readyOrder(ctx, g, params); code != "" {
+		return map[string]any{"ready": false, "code": code, "words": words}
+	}
+	return map[string]any{"ready": true}
 }
 
 // relayTools lists the granted tools with planque's operation argument,

@@ -37,6 +37,10 @@ type shownRead struct {
 	Parts []shownPart `json:"parts,omitempty"`
 	// Checkout is the checkout as read: its lines, its total, where it goes.
 	Checkout string `json:"checkout"`
+	// Orders says a press on the page may place an order, so each part says
+	// what a step that presses it has to say (shownPart's Click and Enter).
+	// A read kept before it was known says nothing of it, and asks as before.
+	Orders bool `json:"orders,omitempty"`
 }
 
 // shownPart is one field, control or link of a shown read: its ref and its
@@ -50,6 +54,27 @@ type shownPart struct {
 	Kind  string `json:"k"`
 	Seen  string `json:"f,omitempty"`
 	Sends string `json:"s,omitempty"`
+	// Click and Enter are what a step that presses the part, by a click or by
+	// Enter, has to say of an order (browser.MayOrder and browser.SavedWay), as a
+	// digest, "" where such a press may place none.
+	Click string `json:"oc,omitempty"`
+	Enter string `json:"oe,omitempty"`
+}
+
+// saltedDigest is v's digest under salt: a read's own, so it says nothing of
+// what it's made from to anybody who doesn't have the value.
+func saltedDigest(salt string, v any) string {
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(append([]byte(salt+"\n"), b...))
+	return hex.EncodeToString(sum[:12])
+}
+
+// orderSaid is what a step says of an order, as r keeps it: "" for nothing.
+func (r shownRead) orderSaid(mayOrder string, saved bool) string {
+	if mayOrder == "" && !saved {
+		return ""
+	}
+	return saltedDigest(r.Salt, []any{"order", mayOrder, saved})
 }
 
 // skShownRead is where a read shown to g's taf is kept, its showings under it:
@@ -58,11 +83,7 @@ func skShownRead(g *Grant, read string) string { return skChromeRead(g) + "#SHOW
 
 // shownAs is page as shown, with its digests under salt.
 func shownAs(page browser.Page, salt string) shownRead {
-	digest := func(v any) string {
-		b, _ := json.Marshal(v)
-		sum := sha256.Sum256(append([]byte(salt+"\n"), b...))
-		return hex.EncodeToString(sum[:12])
-	}
+	digest := func(v any) string { return saltedDigest(salt, v) }
 	sends := func(said string) string {
 		if said == "" {
 			return ""
@@ -99,6 +120,15 @@ func shownAs(page browser.Page, salt string) shownRead {
 	for _, l := range page.Links {
 		at := digest(l.URL)
 		r.Parts = append(r.Parts, shownPart{Ref: l.Ref, Kind: "link", Seen: at, Sends: at})
+	}
+	for i := range r.Parts {
+		click, enter := browser.Step{Click: r.Parts[i].Ref}, browser.Step{Press: r.Parts[i].Ref, Key: "Enter"}
+		if r.Parts[i].Kind != "control" && r.Parts[i].Kind != "link" {
+			click = browser.Step{}
+		}
+		r.Parts[i].Click = r.orderSaid(browser.MayOrder(page, click), browser.SavedWay(page, click))
+		r.Parts[i].Enter = r.orderSaid(browser.MayOrder(page, enter), browser.SavedWay(page, enter))
+		r.Orders = r.Orders || r.Parts[i].Click != "" || r.Parts[i].Enter != ""
 	}
 	return r
 }
