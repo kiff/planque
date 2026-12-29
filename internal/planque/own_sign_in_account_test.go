@@ -148,3 +148,26 @@ func TestWhoMayShareAnAccountByItsOwnSignIn(t *testing.T) {
 }
 
 func vendorMeta(issuer string) oauth.Metadata { return oauth.Metadata{Issuer: issuer} }
+
+// A new sign-in that ends while its own connection goes on (cancelled, or never confirmed) keeps nothing for another taf on the
+// same account: only an ended connection's sign-in is given back by the sweep, so one kept there would stay live at the
+// vendor for good, while its record said it was revoked. It's revoked at once, as before.
+func TestACancelledSignInBesideAnotherTafsIsRevoked(t *testing.T) {
+	e := newEnv(t)
+	a, _ := twoListedSignIns(t, e)
+	_ = a
+	_, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_other", "tools": []any{}}, nil, "k_setup")
+	id := out["id"].(string)
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	_, out = e.do("POST", path+"/approve", map[string]string{"digest": out["digest"].(string)}, e.phone, "")
+	e.signIn(out["sign_in_url"].(string))
+	e.live(3, "after the third sign-in came back, unconfirmed")
+	if st, out := e.do("POST", path+"/sign-in/cancel", map[string]any{}, e.phone, ""); st != 200 {
+		t.Fatalf("cancel: %d %v", st, out)
+	}
+	e.live(2, "after the unconfirmed sign-in was cancelled")
+	if n, err := e.s.SweepKept(context.Background()); err != nil || n != 0 {
+		t.Fatalf("the sweep: %d given back, %v", n, err)
+	}
+	e.live(2, "after the sweep")
+}

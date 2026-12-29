@@ -149,7 +149,7 @@ func TestWhoStillUsesAVendorAccountIsReadForTheTenantAndTheFamily(t *testing.T) 
 	}
 	users := func(g *Grant) int {
 		t.Helper()
-		ids, err := e.s.signInUsers(ctx, g)
+		ids, err := e.s.signInUsers(ctx, g, true)
 		if err != nil {
 			t.Fatal(err)
 		}

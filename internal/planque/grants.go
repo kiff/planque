@@ -2607,7 +2607,10 @@ func (s *Server) revokeUnlessUsed(ctx context.Context, g *Grant) (kept bool, err
 	}
 	// A sign-in another grant uses is theirs too: it stays, indexed so the
 	// sweep revokes it once no live grant uses it.
-	if users, err := s.signInUsers(ctx, g); err != nil {
+	// A sign-in kept for another connection only because the two may be on one account is given back by the sweep once g has
+	// ended. One that ends while g goes on (cancelled, or never confirmed in time) would wait there for nothing, so it's
+	// revoked as before: only the same sign-in keeps it then.
+	if users, err := s.signInUsers(ctx, g, !g.live()); err != nil {
 		return false, errors.Join(renewal, fmt.Errorf("%w: %w", errUsersUnread, err))
 	} else if len(users) > 0 {
 		return true, errors.Join(renewal, s.markKept(ctx, g, users[0]))
@@ -4090,7 +4093,7 @@ func (s *Server) revokeTokens(ctx context.Context, g *Grant) []string {
 	// A sign-in another taf still uses stays: only this connection ends
 	// (its tools are out of KIFF already). Disconnecting one taf never
 	// signs another out.
-	users, err := s.signInUsers(ctx, g)
+	users, err := s.signInUsers(ctx, g, isRemoving(ctx))
 	if err != nil {
 		// Kept, and indexed: the sweep revokes it once no live grant uses it.
 		if kerr := s.markKept(ctx, g, ""); kerr != nil {
@@ -4147,8 +4150,10 @@ func (s *Server) revokeTokens(ctx context.Context, g *Grant) []string {
 // signInUsers are the account's other live grants on g's sign-in: those
 // that reuse its token (TokenOf, kiff/planque#36), or for a provider's app,
 // those that pin the same connected account. A disconnected or failed grant
-// uses nothing, so only the living ones are read (livingGrants).
-func (s *Server) signInUsers(ctx context.Context, g *Grant) ([]string, error) {
+// uses nothing, so only the living ones are read (livingGrants). With
+// byAccount, those that may be on the same account at the vendor by their own
+// sign-in count too (mayShareOwnAccount): only where g's connection ends.
+func (s *Server) signInUsers(ctx context.Context, g *Grant, byAccount bool) ([]string, error) {
 	all, err := s.livingGrants(ctx, g.Tenant)
 	if err != nil {
 		return nil, err
@@ -4157,12 +4162,26 @@ func (s *Server) signInUsers(ctx context.Context, g *Grant) ([]string, error) {
 	for _, o := range all {
 		// One ending in the same act (a taf's end, an account's deletion) keeps nothing only because it may be on the same
 		// account: they all go. One on the same sign-in still does, so its last revokes it.
-		if usesSignIn(g, o) && (sharesSignIn(g, o) || !endsTogether(ctx, o.ID)) {
+		if usesSignIn(g, o) && (sharesSignIn(g, o) || byAccount && !endsTogether(ctx, o.ID)) {
 			out = append(out, o.ID)
 		}
 	}
 	return out, nil
 }
+
+// removingKey marks a context with a removal: a person's Disconnect, or a taf's end.
+type removingKey struct{}
+
+// removing marks ctx as a removal of the connection it revokes for. Only a removal keeps a sign-in for another connection
+// that may be on the same vendor account: the connection ends, and the sweep gives back what an ended one kept. A sign-in
+// that ends while its connection goes on (cancelled, refused, never confirmed) is revoked as it always was, since nothing
+// would ever give it back.
+func removing(ctx context.Context) context.Context {
+	return context.WithValue(ctx, removingKey{}, true)
+}
+
+// isRemoving: ctx is a removal's (removing).
+func isRemoving(ctx context.Context) bool { r, _ := ctx.Value(removingKey{}).(bool); return r }
 
 // endingTogetherKey marks a context with the connections that end in one act.
 type endingTogetherKey struct{}
@@ -4455,7 +4474,7 @@ func (s *Server) endGrant(ctx context.Context, g *Grant, said, by string) error 
 	// ending until a signed retry ends the rest (finishEnding).
 	kept, problems := s.kiffDelete(ctx, g.Tenant, names)
 	g.KIFFKept = kept
-	problems = append(problems, s.revoke(ctx, g)...)
+	problems = append(problems, s.revoke(removing(ctx), g)...)
 	from := g.Status
 	g.Status, g.Transport, g.Transports, g.Connected, g.Declared = StatusDisconnected, "", nil, nil, false
 	g.Pending, g.PendingTransport = nil, ""

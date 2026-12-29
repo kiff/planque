@@ -126,7 +126,7 @@ func TestARowsSharedSignInsAreRemovalsUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, g := range all {
-		users, err := e.s.signInUsers(ctx, g)
+		users, err := e.s.signInUsers(ctx, g, true)
 		if err != nil {
 			t.Fatal(err)
 		}

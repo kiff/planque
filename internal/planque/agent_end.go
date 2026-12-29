@@ -190,7 +190,7 @@ func (s *Server) endAgent(w http.ResponseWriter, r *http.Request) {
 	for i, g := range mine {
 		ids[i] = g.ID
 	}
-	ctx = endingTogether(ctx, ids)
+	ctx = removing(endingTogether(ctx, ids))
 	for _, g := range mine {
 		var problems []string
 		if len(g.inKIFF()) > 0 {
