@@ -355,6 +355,38 @@
     const own = submitter && submitter.hasAttribute('formenctype') ? SUBMITTER_GETS[submitter.tagName] : null;
     return own ? own.enctype.call(submitter) : FORM_GETS.enctype.call(form);
   };
+  // The kinds of a person's detail a form has a field for (browser.FormHolds,
+  // in that order), for a mark that says its host alone: by the field's input
+  // type and autocomplete token, never a word on it; a password, card or code
+  // field as kindOf finds it. A box to tick, a radio or a select sends one of
+  // the page's own values, and a hidden field the page's own: neither is a
+  // detail of anybody's. Any other field it can't place is "other".
+  const HOLDS = ['name', 'address', 'email', 'phone', 'password', 'card', 'code', 'file', 'other'];
+  const NAME_AUTOCOMPLETE = ['name', 'given-name', 'additional-name', 'family-name', 'honorific-prefix', 'honorific-suffix', 'nickname'];
+  const ADDRESS_AUTOCOMPLETE = ['street-address', 'address-line1', 'address-line2', 'address-line3', 'address-level1', 'address-level2', 'address-level3', 'address-level4', 'postal-code', 'country', 'country-name'];
+  const holdOf = x => {
+    const t = (x.getAttribute('type') || '').toLowerCase();
+    if (x.tagName === 'INPUT' && t === 'file') return 'file';
+    const k = kindOf(x);
+    if (secret(k)) return k;
+    const ac = (x.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+    if (ac.includes('email') || x.tagName === 'INPUT' && t === 'email') return 'email';
+    if (ac.some(w => w.startsWith('tel')) || x.tagName === 'INPUT' && t === 'tel') return 'phone';
+    if (ac.some(w => NAME_AUTOCOMPLETE.includes(w))) return 'name';
+    if (ac.some(w => ADDRESS_AUTOCOMPLETE.includes(w))) return 'address';
+    if (x.tagName === 'SELECT' || x.tagName === 'INPUT' && (t === 'checkbox' || t === 'radio')) return null;
+    return 'other';
+  };
+  const holdsOf = fields => {
+    const kinds = new Set();
+    for (const x of fields) {
+      const t = (x.getAttribute('type') || '').toLowerCase();
+      if (x.disabled || x.tagName === 'INPUT' && FORM_UNHELD.includes(t)) continue;
+      const k = holdOf(x);
+      if (k) kinds.add(k);
+    }
+    return HOLDS.filter(k => kinds.has(k));
+  };
   const formMark = (submitter, form) => {
     if (!(form instanceof HTMLFormElement)) return null;
     const fields = [...document.querySelectorAll('input, textarea, select')].filter(x => x.form === form);
@@ -369,6 +401,7 @@
     const {method, to} = goes;
     if (held && method === 'dialog') return null;
     const host = {host: to.protocol === 'https:' ? to.origin : ''};
+    if (held && host.host) host.holds = holdsOf(fields);
     if (method !== 'dialog' && !host.host || held || method === 'get' && !fields.some(shownField)) return host;
     to.search = '';
     to.hash = '';

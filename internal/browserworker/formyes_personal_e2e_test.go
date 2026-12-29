@@ -41,8 +41,8 @@ func TestAYesSendsAnAddressItsStepsWrote(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newFormRig(t)
 			_, err, got := r.yes(t, c.html, c.press, c.fill, true, func(s *browser.Step) {
-				if string(s.Form) != `{"host":"https://shop.example"}` {
-					t.Fatalf("the read's mark is %s: this form holds an address, so it says its site alone", s.Form)
+				if f, ok := browser.SaidForm(s.Form); !ok || !f.HostOnly() || f.Host != "https://shop.example" || !slices.Contains(f.Holds, "address") {
+					t.Fatalf("the read's mark is %s: this form holds an address, so it says its site alone, and that it holds one", s.Form)
 				}
 			})
 			if err != nil || len(posts(got)) != 1 {
