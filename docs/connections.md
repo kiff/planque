@@ -1361,6 +1361,19 @@ changed total that pays nothing, a card number that never reaches the
 agent. The image is `deploy/browserworker/Dockerfile`: Chromium and the
 binary, nothing else.
 
+## An answer that's too long
+
+An answer's text is at most 1 MB when it leaves planque, however its app is
+joined (`whole_records.go`). A longer one in JSON stays JSON: it holds the first
+records of its longest list, each whole, and all that the app says beside that
+list, with `not_the_whole_answer`, which says how many came, how many are
+missing and how to go on. The list stands under another name, `data (the first
+394 of 600)`, so nothing that looks for the whole list takes a part of it for
+all of it. planque reads at most 4 MB from a vendor's API: past that, how many
+came isn't known, and it says so. Any other text ends at a whole line, and says
+that it goes on. What an app's own server puts in `structuredContent` isn't
+shortened.
+
 ## A call whose outcome comes later
 
 A write can answer later, as one of the app's events: a call placed ends
