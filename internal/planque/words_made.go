@@ -23,6 +23,9 @@ const (
 	// saidSignedOut is a connection its app signed out, asked again: that the app did, then the words of a request asked with
 	// nothing signed in, since that's what a yes does. Never stored as what a grant says: it's how one reads while signed out.
 	saidSignedOut = "signed out"
+	// saidBackOnLive is a connection its app signed out whose yes takes up the live sign-in the person's other tafs use at the
+	// same account (takesUp): no new sign-in.
+	saidBackOnLive = "back on live"
 )
 
 // saidAs makes each sentence from a grant's record alone.
@@ -30,6 +33,10 @@ var saidAs = map[string]func(w words.Approval, g *Grant) string{
 	saidAsked:  func(w words.Approval, g *Grant) string { return requestText(w, g.Request, false, "") },
 	saidNamed:  func(w words.Approval, g *Grant) string { return accountWords(w, g.Request, accountLabel(g)) },
 	saidChosen: chosenText,
+	saidBackOnLive: func(w words.Approval, g *Grant) string {
+		return fmt.Sprintf(w.SignedOutF, vendorName(g)) + fmt.Sprintf(w.BackOnLiveF, accountLabel(g.takesUp)) +
+			connectorTextSaid(w, g.Request, true) + appWords(w, g.Request)
+	},
 	saidSignedOut: func(w words.Approval, g *Grant) string {
 		return fmt.Sprintf(w.SignedOutF, vendorName(g)) + requestText(w, g.Request, false, "")
 	},
@@ -63,6 +70,8 @@ func (g *Grant) saying() string {
 // sign-in"). Once the vendor's callback names the account, the words name it, as for any sign-in.
 func (g *Grant) wording() string {
 	switch {
+	case g.Status == StatusNeedsReconnect && g.takesUp != nil:
+		return saidBackOnLive
 	case g.Status == StatusNeedsReconnect:
 		return saidSignedOut
 	case g.Reconnect && g.Status == StatusApproved:

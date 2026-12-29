@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "Použije sa kľúč, ktorý ste dali: žiadny druhý kľúč.\n\n",
 		SignedInToF:         "Už ste prihlásení, k účtu %s: žiadne druhé prihlásenie.\n\n",
 		SignedOutF:          "Toto pripojenie bolo odhlásené službou %s.\n",
+		BackOnLiveF:         "Vaše áno ho vráti k prihláseniu, ktoré používajú vaše ďalšie tafy, k účtu %s: žiadne nové prihlásenie.\n\n",
 		SignedIn:            "Už ste prihlásení: žiadne druhé prihlásenie.\n\n",
 		WillSignInF:         "Prihlásite sa u %s.\n\n",
 		MayF:                "%s smie:\n",

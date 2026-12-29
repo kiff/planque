@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "Koristi se ključ koji ste dali: nema drugog ključa.\n\n",
 		SignedInToF:         "Već ste prijavljeni, na nalog %s: nema druge prijave.\n\n",
 		SignedOutF:          "Ova veza je odjavljena na %s.\n",
+		BackOnLiveF:         "Vaše da je vraća na prijavu koju koriste vaši ostali tafovi, na nalog %s: nema nove prijave.\n\n",
 		SignedIn:            "Već ste prijavljeni: nema druge prijave.\n\n",
 		WillSignInF:         "Prijavićete se na %s.\n\n",
 		MayF:                "%s sme da:\n",

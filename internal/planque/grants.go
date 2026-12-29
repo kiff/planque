@@ -1663,6 +1663,9 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	if r != nil {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
+	if r != nil && g.takesUp == nil {
+		g.takesUp = s.liveSignInFor(r.Context(), g)
+	}
 	lang, text := g.shown(asked)
 	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(asked, g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(words.Approve(lang), g, text), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), FailedCause: failedCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
@@ -2758,6 +2761,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 	said := words.ApproveRefused(askedLang(r, g))
+	g.takesUp = s.liveSignInFor(r.Context(), g)
 	lang, text, ok := g.signed(req.Digest)
 	if !ok {
 		writeWorded(w, http.StatusConflict, CodeApprovalNotThis, "the signed digest is not this grant's: nothing was granted", said.NotThis)
@@ -2837,6 +2841,18 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	if fresh && !g.signingInAgain() {
 		s.connectFreshConnector(w, r, sr, g)
+		return
+	}
+	if g.takesUp != nil && !fresh && g.Status == StatusNeedsReconnect && !g.Reconnect {
+		switch {
+		case text == "":
+			// Only over the words that say so: a yes to the request alone never takes a sign-in up.
+			writeWorded(w, http.StatusConflict, CodeApprovalNotThis, "a yes that takes up a live sign-in is signed over its words (digest_v 2): nothing was granted", said.NotThis)
+		case sr.approval.Subject == "" || sr.approval.Subject != g.takesUp.signedInBy():
+			writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+		default:
+			s.takeUpLive(w, r, sr, g)
+		}
 		return
 	}
 	if g.Request.Connector != nil {

@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "使用您提供的金鑰：不會有第二把金鑰。\n\n",
 		SignedInToF:         "您已登入帳號 %s：不需要第二次登入。\n\n",
 		SignedOutF:          "%s 已將此連線登出。\n",
+		BackOnLiveF:         "您同意後，它會回到您其他 taf 使用的登入，帳號 %s：不需要新的登入。\n\n",
 		SignedIn:            "您已登入：不需要第二次登入。\n\n",
 		WillSignInF:         "您將在 %s 登入。\n\n",
 		MayF:                "%s 可以：\n",
