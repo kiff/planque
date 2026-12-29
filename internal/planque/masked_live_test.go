@@ -57,3 +57,30 @@ func TestALinkTheBrowserHidOpensItsPage(t *testing.T) {
 		t.Errorf("the link as it was told: %s", out)
 	}
 }
+
+// An address said beside a hidden one stands behind it only where the two differ in nothing but what's hidden.
+func TestAHiddenAddressStandsForNoOther(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	hidden := fakes.ShopCheckout + "?checkout_session_id=%5Bmasked%5D"
+	for _, at := range []string{
+		"https://evil.example/checkout?checkout_session_id=cs_A",
+		fakes.ShopCheckout + "/other?checkout_session_id=cs_A",
+		fakes.ShopCheckout + "?checkout_session_id=cs_A&to=elsewhere",
+		strings.Replace(fakes.ShopCheckout, "https:", "http:", 1) + "?checkout_session_id=cs_A",
+	} {
+		e.s.dropMasked(t.Context(), g)
+		e.s.keepMasked(t.Context(), g, browser.Page{URL: hidden, At: at, Links: []browser.Link{{URL: hidden, At: at}}})
+		if u, ok := e.s.unmaskURL(t.Context(), g, hidden); ok {
+			t.Errorf("the hidden address opens %s", u)
+		}
+		if u, ok := e.s.unmaskURL(t.Context(), g, answerURL(at)); ok && isMasked(answerURL(at)) {
+			t.Errorf("%s opens %s, which nobody was told", answerURL(at), u)
+		}
+	}
+	real := fakes.ShopCheckout + "?checkout_session_id=cs_A"
+	e.s.keepMasked(t.Context(), g, browser.Page{URL: hidden, At: real})
+	if u, ok := e.s.unmaskURL(t.Context(), g, hidden); !ok || u != real {
+		t.Errorf("its own: %q %v", u, ok)
+	}
+}
