@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/egress"
+	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
 )
 
@@ -84,6 +85,15 @@ func TestAServerThatAsksNoSignInConnectsOnItsYes(t *testing.T) {
 		t.Errorf("what the server ran: %+v, want list_charges with its own arguments alone", reads)
 	}
 	nothingOfOurs(t, heard)
+	// Nor in what it was sent: no account, connection or taf of ours, on connecting or on the call.
+	g, _ = e.s.loadGrant(context.Background(), tenant, id)
+	for i, b := range e.vendor.HeardBodies {
+		for _, ours := range []string{tenant, id, "agt_taf", "agt_setup", g.Transport, g.Audience, e.url} {
+			if ours != "" && strings.Contains(string(b), ours) {
+				t.Errorf("request %d's body carries %q: %s", i, ours, b)
+			}
+		}
+	}
 	if g, _ = e.s.loadGrant(context.Background(), tenant, id); signInAgainHow(g) != "" {
 		t.Errorf("a connection with no sign-in offers to sign in again: %q", signInAgainHow(g))
 	}
@@ -182,5 +192,25 @@ func TestOnlyPlanqueMarksWhoseSessionAnAnswerWasReadWith(t *testing.T) {
 		if got := string(ownReadMark(json.RawMessage(c.in), c.noSignIn)); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// A server connected with no sign-in is reached by the client planque runs with at every request, not only at connect: one
+// whose address is local by the time a call goes (its name moved, or it was always) gets nothing, and the call isn't sent.
+func TestACallToAServerWithNoSignInAtALocalAddressIsntSent(t *testing.T) {
+	e := newEnv(t)
+	out := e.openRequest()
+	id, signed := out["id"].(string), out["digest"].(string)
+	if st, view := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": signed}, e.phone, ""); st != 200 || view["status"] != StatusConnected {
+		t.Fatalf("approve: %d %v", st, view)
+	}
+	heard := len(e.vendor.Heard)
+	e.s.MCP = &mcp.Client{HTTP: egress.Client(5 * time.Second)}
+	res, err := e.kiff.Call(context.Background(), "k_taf", "list_charges", map[string]any{"limit": 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(res.Result), "ch_") || len(e.vendor.Reads) != 0 || len(e.vendor.Heard) != heard {
+		t.Errorf("the call reached a local address: %s, %d reads, %d requests after connecting", res.Result, len(e.vendor.Reads), len(e.vendor.Heard)-heard)
 	}
 }

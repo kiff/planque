@@ -4,6 +4,7 @@
 package fakes
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -115,6 +117,8 @@ type Vendor struct {
 	// each MCP request it was sent, so a test reads what reached it.
 	Open, AsksSignIn bool
 	Heard            []http.Header
+	// HeardBodies are the bodies of the MCP requests in Heard, in the same order.
+	HeardBodies [][]byte
 }
 
 type code struct {
@@ -467,8 +471,10 @@ var vendorTools = []map[string]any{
 }
 
 func (v *Vendor) mcp(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	v.mu.Lock()
-	v.Heard = append(v.Heard, r.Header.Clone())
+	v.Heard, v.HeardBodies = append(v.Heard, r.Header.Clone()), append(v.HeardBodies, body)
 	open := v.Open && !v.AsksSignIn
 	v.mu.Unlock()
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
