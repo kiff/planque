@@ -63,7 +63,7 @@ func (s *Server) lookRefusal(ctx context.Context, g *Grant) (string, string) {
 
 // hostedLook takes the covered picture on the open session and answers it as
 // an image, with the site and address beside it, or why there's none.
-func hostedLook(ctx context.Context, sess browser.Session, site, url, ref string) (string, map[string]any) {
+func hostedLook(ctx context.Context, sess browser.Session, site, told, ref string) (string, map[string]any) {
 	p, ok := sess.(browser.Picturer)
 	if !ok {
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "the hosted browser doesn't take pictures yet: it needs its next roll", false)
@@ -81,7 +81,7 @@ func hostedLook(ctx context.Context, sess browser.Session, site, url, ref string
 		}
 		return OpNotSent, browserRefusal(why, words, false)
 	}
-	v := map[string]any{"site": site, "url": answerURL(url), "picture": "image/jpeg", "covered": "password, card and code fields, and other sites' frames"}
+	v := map[string]any{"site": site, "url": told, "picture": "image/jpeg", "covered": "password, card and code fields, and other sites' frames"}
 	r := browserAnswer(v)
 	// The text first, as every answer has it; the picture after it.
 	r["content"] = append(r["content"].([]map[string]string), map[string]string{"type": "image", "data": base64.StdEncoding.EncodeToString(jpg), "mimeType": "image/jpeg"})
