@@ -184,6 +184,12 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 			"serverInfo": map[string]string{"name": "planque", "version": "1"}})
 	case "ping":
 		rpcResult(w, req.ID, map[string]any{})
+	case methodReady:
+		// KIFF's question before it asks a person to approve a call on this connection: is it signed in now? Not a tool, so no
+		// taf, Card or catalog sees it, and the transport credential above lets only KIFF's gateway ask. It reads nothing of
+		// the app, takes no permit and writes nothing. It says signed out and nothing more: a paused, halted or ended
+		// connection answers ready, and the call meets the refusal it meets today after a yes.
+		rpcResult(w, req.ID, readyAnswer(g))
 	case "tools/list":
 		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(r.Context(), g)})
 	case "tools/call":
@@ -250,6 +256,18 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 	default:
 		rpcError(w, http.StatusOK, req.ID, -32601, "method not found")
 	}
+}
+
+// methodReady is KIFF's question to a connection before a call on it waits for a person's yes.
+const methodReady = "kiff/ready"
+
+// readyAnswer is what the relay answers KIFF's question (methodReady): ready, or signed out with the words a call gets then. A
+// new sign-in that isn't confirmed yet is signed out too (signedOut).
+func readyAnswer(g *Grant) map[string]any {
+	if !g.signedOut() {
+		return map[string]any{"ready": true}
+	}
+	return map[string]any{"ready": false, "code": CodeSignedOut, "words": signedOutErr(g).Error()}
 }
 
 // relayTools lists the granted tools with planque's operation argument,
