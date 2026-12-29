@@ -46,7 +46,7 @@ func TestAComputersFreshAskIsTheSharedFiles(t *testing.T) {
 		canonical, cerr := jcs.Canonical([]byte(a.Body))
 		fresh := strings.HasSuffix(a.Path, "/connect-fresh")
 		askable := a.Method == "POST" && cerr == nil && bytes.Equal(canonical, []byte(a.Body)) &&
-			json.Unmarshal([]byte(a.Body), &body) == nil && fresh == (body.With != nil)
+			json.Unmarshal([]byte(a.Body), &body) == nil && fresh == (body.With != nil) && (body.With == nil || lowerHex64(*body.With))
 		if askable != a.Askable {
 			t.Errorf("%s: askable %v, the file says %v", a.Name, askable, a.Askable)
 		}
@@ -70,4 +70,17 @@ func TestAComputersFreshAskIsTheSharedFiles(t *testing.T) {
 	if drawn < 2 || refused < 3 {
 		t.Errorf("%d drawn and %d never asked: the file wants both kinds", drawn, refused)
 	}
+}
+
+// lowerHex64 is a SHA-256 as KIFF takes one: 64 lower-case hex characters.
+func lowerHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }
