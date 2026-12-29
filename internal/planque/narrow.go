@@ -543,6 +543,25 @@ func settingType(pin json.RawMessage) string {
 	return ""
 }
 
+// kiffFixedJSONWithoutYesOrNo is kiffFixedJSON with no setting that's fixed at a yes or no: what KIFF was told of t before a
+// yes or no was told (stamp 6), which KIFF keeps where its reviewed row takes no further setting. ok is false where t fixes
+// none, since nothing differs then.
+func (t GrantedTool) kiffFixedJSONWithoutYesOrNo() (json.RawMessage, bool) {
+	f := t.kiffFixed()
+	cut := false
+	for _, name := range t.Settings {
+		if v, ok := f[name]; ok && settingType(v) == "boolean" {
+			delete(f, name)
+			cut = true
+		}
+	}
+	if !cut || len(f) == 0 {
+		return nil, cut
+	}
+	b, _ := json.Marshal(f)
+	return b, true
+}
+
 // kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.
 func (t GrantedTool) kiffFixedJSON() json.RawMessage {
 	f := t.kiffFixed()

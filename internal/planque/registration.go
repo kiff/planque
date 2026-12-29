@@ -168,6 +168,33 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 			// false): final for this tool. Said once, in the log a sweep reads, and never asked again on a call.
 			s.log().WarnContext(ctx, "registration update refused", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
 			refused[t.Name] = sent[t.Name]
+			// KIFF takes a setting beside those a tool keeps only where its reviewed row names it harmless at that value,
+			// and refuses the whole update otherwise. So the rest of it (the app, the vendor's hint) is told again without
+			// the yes or no, as KIFF took it before: a fact that changes later still reaches KIFF, and the refusal stands.
+			fixed, ok := t.kiffFixedJSONWithoutYesOrNo()
+			if !ok || a.Status != http.StatusConflict {
+				break
+			}
+			back := u
+			back.FixedArgs = fixed
+			select {
+			case registrationWrites <- struct{}{}:
+			case <-ctx.Done():
+				done = false
+				continue
+			}
+			asked++
+			err := s.KIFF.UpdateConnection(ctx, key, t.Name, back)
+			<-registrationWrites
+			switch {
+			case err == nil:
+				told[t.Name] = sentDigest(back)
+			case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
+				s.log().WarnContext(ctx, "registration update refused without its yes or no", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
+			default:
+				s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
+				done = false
+			}
 		default:
 			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 			done = false
