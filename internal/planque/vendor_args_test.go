@@ -163,3 +163,56 @@ func TestAToolsSettingsAreKeptWhenItsGranted(t *testing.T) {
 		t.Fatalf("an app's own server's tool keeps %v (%s)", got.Settings, refused)
 	}
 }
+
+// Invariant: a setting a calendar's tool fixes at a yes or no is told to KIFF as one, typed boolean, beside its text settings; a call at the other value is refused; and a tool granted before learns it, keeping what it told
+//
+// Category: authority
+// Attack: a booking with no guest held for the worst it could do, since one of its settings was a yes or no that KIFF wasn't told
+// Refused: every top-level text or yes-or-no setting is told at its pinned value, and the relay holds it to that value
+func TestAYesOrNoSettingIsToldToKIFF(t *testing.T) {
+	const create = `{"type":"object","properties":{"calendar_id":{"type":"string"},"send_updates":{"type":"string"},"create_meeting_room":{"type":"boolean"},"summary":{"type":"string"},"start_datetime":{"type":"string"}}}`
+	managed := Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar"}}
+	req := ToolRequest{Tool: "GOOGLECALENDAR_CREATE_EVENT", Name: "book",
+		Arguments: map[string]Argument{"summary": {Path: "summary", Type: "string"}, "start_datetime": {Path: "start_datetime", Type: "string"}},
+		Fixed: map[string]json.RawMessage{"calendar_id": json.RawMessage(`"primary"`), "send_updates": json.RawMessage(`"none"`), "create_meeting_room": json.RawMessage(`false`)}}
+	if got := plainSettings(req); len(got) != 3 || got[0] != "calendar_id" || got[1] != "create_meeting_room" || got[2] != "send_updates" {
+		t.Fatalf("settings %v", got)
+	}
+	told := GrantedTool{ToolRequest: req, InputSchema: json.RawMessage(create), Settings: plainSettings(req)}
+	g := &Grant{Request: managed, Tools: []GrantedTool{told}}
+	if !sendsAsNamed(g, told) {
+		t.Error("a tool whose every setting KIFF is told isn't read by its own arguments")
+	}
+	var fixed map[string]any
+	if err := json.Unmarshal(kiffConnection(g, told, "", "googlecalendar").FixedArgs, &fixed); err != nil || fixed["create_meeting_room"] != false || fixed["calendar_id"] != "primary" || fixed["send_updates"] != "none" {
+		t.Errorf("KIFF is told %v (%v)", fixed, err)
+	}
+	if err := told.takeKIFFFixed(map[string]any{"create_meeting_room": true}); err == nil {
+		t.Error("a call at the other yes or no was taken")
+	}
+	if err := told.takeKIFFFixed(map[string]any{"create_meeting_room": false}); err != nil {
+		t.Errorf("a call at the pinned no: %v", err)
+	}
+	// The relay's listing types each as it is, so KIFF reads a yes or no as one.
+	s := &Server{}
+	for _, tool := range s.relayTools(context.Background(), g) {
+		var schema struct {
+			Properties map[string]map[string]any `json:"properties"`
+		}
+		_ = json.Unmarshal(tool.InputSchema, &schema)
+		if p := schema.Properties["create_meeting_room"]; p["type"] != "boolean" || p["const"] != false {
+			t.Errorf("listed as %v", p)
+		}
+		if p := schema.Properties["calendar_id"]; p["type"] != "string" || p["const"] != "primary" {
+			t.Errorf("calendar_id listed as %v", p)
+		}
+	}
+	// Granted before, with its two text settings told: it learns the yes or no, keeping both.
+	before := &Grant{Request: managed, Tools: []GrantedTool{{ToolRequest: req, InputSchema: json.RawMessage(create), Settings: []string{"calendar_id", "send_updates"}, Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlecalendar"}}}}
+	if changed := before.keepSettings(); !changed["book"] || len(before.Tools[0].Settings) != 3 {
+		t.Errorf("a tool granted before: %v, settings %v", changed, before.Tools[0].Settings)
+	}
+	if changed := before.keepSettings(); len(changed) != 0 {
+		t.Errorf("told again: %v", changed)
+	}
+}
