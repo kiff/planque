@@ -707,6 +707,7 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	// that names the masked one opens that page again (masked_urls.go).
 	m := browser.Mask(p, 0)
 	browser.KeepAddresses(&m, p)
+	s.confirmAddresses(ctx, &m)
 	m.Product, m.ImageHosts, m.Waiting, m.Short = p.Product, p.ImageHosts, s.c.waiting(), s.c.short()
 	keepSends(&m, []byte(ev.Result.Value))
 	for i := range m.Fields {
@@ -714,6 +715,51 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 		m.Fields[i].Name = p.Fields[i].Name
 	}
 	return m, nil
+}
+
+// hasAddressesJS says of each address asked whether it's the document's own, or
+// where one of its links goes. It runs in a world of its own, where nothing a
+// page's script put in place of the browser's own functions stands.
+const hasAddressesJS = `((asked) => {
+  const has = new Set([location.href]);
+  for (const a of Document.prototype.querySelectorAll.call(document, 'a[href]')) has.add(a.href);
+  return asked.map(u => has.has(u));
+})`
+
+// confirmAddresses leaves on m only the real addresses (browser.Page.At) that
+// the browser itself has for the tab's page. The page's read runs beside the
+// page's own scripts, and what one of them says in the browser's place is never
+// an address that planque keeps. One that can't be asked about isn't kept.
+func (s *session) confirmAddresses(ctx context.Context, m *browser.Page) {
+	var at []*string
+	if m.At != "" {
+		at = append(at, &m.At)
+	}
+	for i := range m.Links {
+		if m.Links[i].At != "" {
+			at = append(at, &m.Links[i].At)
+		}
+	}
+	if len(at) == 0 {
+		return
+	}
+	asked := make([]string, len(at))
+	for i, u := range at {
+		asked[i] = *u
+	}
+	var has []bool
+	if arg, err := json.Marshal(asked); err == nil {
+		if world, err := s.treeContext(ctx); err == nil {
+			if said, err := s.treeEval(ctx, world, hasAddressesJS+"("+string(arg)+")"); err == nil {
+				_ = json.Unmarshal(said, &has)
+			}
+		}
+	}
+	for i, u := range at {
+		if len(has) != len(at) || !has[i] {
+			*u = ""
+		}
+	}
 }
 
 // Do runs one step on the open page and returns the page after.
