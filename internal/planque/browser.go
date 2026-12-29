@@ -1483,6 +1483,17 @@ func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Sess
 	s.keepSessionState(ctx, g, state, &from, read == readPerson, "")
 }
 
+// unreadTotal is why a checkout has no total to pay: none was read (says), or
+// one was and the page names no currency for it, as a "$" that could be one of
+// several dollars. That's no fault of the read, and reading again changes
+// nothing.
+func unreadTotal(co *browser.Checkout, says string) string {
+	if co != nil && co.Total != "" && co.Currency == "" {
+		return "the page shows a total and doesn't say in which currency, so nothing can be paid from here: tell your person the total as the page writes it, and that they can finish this order themselves"
+	}
+	return says
+}
+
 // browseCheckout answers what the page shows as a checkout. A total is
 // given, and kept for a pay, only in the grant's currency: KIFF counts the
 // total it reads here as that currency, so one in another is never given.
@@ -1490,7 +1501,7 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
 		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
-			"why": "no checkout with a total and a currency could be read on this page"}, page))
+			"why": unreadTotal(co, "no checkout with a total and a currency could be read on this page")}, page))
 	}
 	currency := ""
 	if g.Request.Browser != nil {
@@ -2473,7 +2484,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 	}
 	switch {
 	case co == nil || co.Total == "" || co.Currency == "":
-		return nil, OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total and currency can be read on the checkout now", false)
+		return nil, OpNotSent, browserRefusal(browser.CodeTotalUnread, unreadTotal(co, "no total and currency can be read on the checkout now"), false)
 	case co.Currency != currency:
 		return nil, OpNotSent, browserRefusal(browser.CodeCurrencyOther, "the checkout is in "+co.Currency+"; this connection pays in "+currency+" only", false)
 	}
