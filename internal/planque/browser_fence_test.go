@@ -42,6 +42,10 @@ func TestAHeldSendStopsTheStepsAndSaysWhatWasHeld(t *testing.T) {
 		if code(sc) == browser.CodeHeldSend || !strings.Contains(out, "isn't known") || strings.Contains(out, "Nothing was sent") {
 			t.Fatalf("a step that may have sent (%+v): %s %v", h, out, sc)
 		}
+		// Its form went: said so, with what was stopped after it.
+		if went := strings.Contains(out, "Step 1 sent its form, as approved") && strings.Contains(out, "POST to https://shop.example"); went != h.Passed {
+			t.Fatalf("whether its form went (%+v): %s", h, out)
+		}
 	}
 }
 

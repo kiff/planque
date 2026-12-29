@@ -1304,6 +1304,10 @@ func Pays(c Control) bool { return c.PlacesOrder || payWords.MatchString(c.Label
 // page's own data, a payment provider's button), and by no word.
 func paysByFact(c Control) bool { return c.PlacesOrder && !c.OrderWords }
 
+// PaysByFact says p takes a payment by what's on it (a card field, a payment
+// frame, a press that places an order by what it is), and by no word.
+func PaysByFact(p Page) bool { return paysHere(p) }
+
 // paysHere says p takes a payment by a fact, so nothing on it is pressed but
 // by browse_pay.
 func paysHere(p Page) bool {

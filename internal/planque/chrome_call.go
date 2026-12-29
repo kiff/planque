@@ -633,6 +633,8 @@ var dontRoute = map[string]bool{browser.CodeConsentWall: true, "paused_by_owner"
 
 // chromeWhy is planque's words for each code the extension answers with.
 var chromeWhy = map[string]string{
+	// Not a refusal (chromeNotRun): the step's form went, and only the page after it was stopped.
+	"sent_page_stopped":      "the step's form went, and the page after it, which went to another site, was stopped",
 	"bad_step":               "the owner's Chrome refused the step as not planque's, expired or malformed",
 	"bad_url":                "the address isn't an https URL the Chrome opens",
 	"address_private":        "the address is a local or private one",

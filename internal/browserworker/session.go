@@ -793,9 +793,10 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	heldSend := s.fence.step(cut)
 	defer heldSend()
 	// What the step types is kept before it's typed: a page can send it as
-	// each key goes in (typed.go).
+	// each key goes in (typed.go). A page whose site can't be read has nowhere
+	// to hold it to, so it isn't typed there either.
 	if step.Fill != "" && step.Value != "" && !step.TypedFree {
-		if page, _ := s.c.untouched(s.target); page != nil && !s.fence.typedOn(step.Value, sendOrigin(page)) {
+		if page, _ := s.c.untouched(s.target); page == nil || !s.fence.typedOn(step.Value, sendOrigin(page)) {
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeBrowserDown}
 		}
 	}

@@ -645,12 +645,13 @@ func TestSealsAreCarriedOnlyToTheChrome(t *testing.T) {
 
 // Every refusal the extension makes before typing anything comes back as
 // not sent, with its code: never as an outcome nobody knows. A refusal after
-// typing (sent_data) stays unknown.
+// typing (sent_data) stays unknown, and so does a step whose form went and
+// whose next page was stopped (sent_page_stopped), which says its form went.
 func TestTheChromesRefusalsBeforeFillingAreNotSent(t *testing.T) {
 	for _, c := range []struct {
 		code    string
 		unknown bool
-	}{{"seal_invalid", false}, {"seal_origin", false}, {"sealed_field", false}, {"read_only", false}, {"release_missing", false}, {"sent_data", true}} {
+	}{{"seal_invalid", false}, {"seal_origin", false}, {"sealed_field", false}, {"read_only", false}, {"release_missing", false}, {"sent_data", true}, {"sent_page_stopped", true}} {
 		t.Run(c.code, func(t *testing.T) {
 			rig, g, read := sealedRig(t)
 			block, _ := rig.describe(t, g, "op_fill", read)
@@ -665,6 +666,10 @@ func TestTheChromesRefusalsBeforeFillingAreNotSent(t *testing.T) {
 			if c.unknown {
 				if code(sc) != "" || !strings.Contains(out, "isn't known") {
 					t.Fatalf("a refusal after typing: %s", out)
+				}
+				// A form that went, and only the page after it was stopped: said so.
+				if went := strings.Contains(out, "the step's form went"); went != (c.code == "sent_page_stopped") {
+					t.Fatalf("whether its form went: %s", out)
 				}
 				return
 			}
