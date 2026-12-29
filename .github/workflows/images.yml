@@ -57,7 +57,7 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           # The account id stays out of this public repository.
           role-to-assume: ${{ secrets.AWS_IMAGES_ROLE }}
@@ -90,7 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_WORKER_CHECK_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
@@ -140,7 +140,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # whether the live worker is newer
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_WORKER_ROLL_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
@@ -179,7 +179,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # whether the live pay task is newer
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_PAY_ROLL_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
@@ -211,7 +211,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_WORKER_CHECK_ROLE }}
           aws-region: ${{ vars.PLANQUE_AWS_REGION || 'eu-west-1' }}
