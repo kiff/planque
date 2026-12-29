@@ -770,7 +770,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 	s.log().InfoContext(r.Context(), "grant requested", slog.String("grant", id), slog.String("server", hostOf(server)), slog.Bool("reuse_refused", refusedReuse != ""))
 	if refused := s.declare(r.Context(), g, reusedTools); refused != "" {
 		// What the key or the yes would meet: said now, before anybody is asked, and the request ends here.
-		if err := s.failGrant(r.Context(), g, refused); err != nil && err.Error() != refused {
+		if err := s.failGrant(r.Context(), g, FailedNotAsAsked, refused); err != nil && err.Error() != refused {
 			s.log().WarnContext(r.Context(), "declare: the refused grant wasn't saved", slog.String("grant", g.ID), logerr.Err(err))
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"grant": g.ID,
@@ -1539,9 +1539,9 @@ type grantView struct {
 	// words it from the cause. Empty for a connection that isn't signed out,
 	// and for one signed out before planque kept it.
 	SignedOutCause string `json:"signed_out_cause,omitempty"`
-	// FailedCause is "declined" for a request that failed because its person
-	// said no to it, so an app shows a no and not a fault. Empty for every other
-	// failed one, and an app reads a code it doesn't know as failed.
+	// FailedCause is why a failed connection failed, as a code (FailedDeclined and the others beside it): "declined" for a
+	// request its person said no to, so an app shows a no and not a fault, and for the rest status_words says what happened
+	// and what to do. Empty for one that failed before planque kept it, and an app reads a code it doesn't know as failed.
 	FailedCause string `json:"failed_cause,omitempty"`
 	// SignIn says whether approving this grant now takes a sign-in at the
 	// vendor ("needed") or none ("none"): worked out from the same state its
@@ -1808,8 +1808,12 @@ func statusIn(lang string, g *Grant) string {
 	case StatusSignedIn:
 		return w.WaitingToConfirm
 	case StatusFailed:
-		if failedCauseOf(g) == FailedDeclined {
+		cause := failedCauseOf(g)
+		if cause == FailedDeclined {
 			return words.DeclinedIn(lang)
+		}
+		if said := words.FailedCauseIn(cause, lang, vendorName(g)); said != "" {
+			return said
 		}
 		return w.NotConnected
 	case StatusDisconnected:
@@ -2418,7 +2422,7 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 		// Unless what it had is Setup's reads alone: the owner approved those
 		// for a draft, not a taf, so no taf is using the sign-in and it goes.
 		if g.connectFirst() && onlySetupReads(g.Connected) {
-			return s.endDraft(ctx, g, "its tools were not approved within a day; the sign-in was revoked")
+			return s.endDraft(ctx, g, FailedToolsNotApprovedInTime, "its tools were not approved within a day; the sign-in was revoked")
 		}
 		if err := s.dropAddition(ctx, g, "the added tools were not approved within a day; what it had stays connected"); err != nil {
 			return false, err
@@ -2426,22 +2430,22 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 		return false, nil
 	}
 	if g.abandonedDraft(s.now()) {
-		return s.endDraft(ctx, g, "no tools were asked for within a week of Setup's reads; the sign-in was revoked")
+		return s.endDraft(ctx, g, FailedNoToolsAsked, "no tools were asked for within a week of Setup's reads; the sign-in was revoked")
 	}
 	if g.signingInAgain() && s.overdue(g) {
 		// A new sign-in for a signed-out connection that wasn't finished, or never confirmed: it goes, and the connection
 		// waits signed out as it was. It never fails: its tools and its Card weren't the new sign-in's to lose.
 		return false, s.endNewSignIn(ctx, g, "the new sign-in wasn't finished in time; still waiting for the owner to sign in again")
 	}
-	var reason string
+	var reason, cause string
 	held := g.SignedIn && (g.Status == StatusListed || g.Status == StatusPending)
 	switch {
 	case g.Request.Connector != nil && g.Status == StatusApproved && !g.HeldUntil.IsZero() && s.now().After(g.HeldUntil):
-		reason = "the sign-in deadline passed; the connector was disabled"
+		reason, cause = "the sign-in deadline passed; the connector was disabled", FailedNoSignInInTime
 	case held && !g.HeldUntil.IsZero() && s.now().After(g.HeldUntil):
-		reason = "its tools were not approved within a day; the sign-in was revoked"
+		reason, cause = "its tools were not approved within a day; the sign-in was revoked", FailedToolsNotApprovedInTime
 	case g.Status == StatusSignedIn && s.now().After(g.ConfirmBy):
-		reason = "the sign-in was not confirmed in time; its token was revoked"
+		reason, cause = "the sign-in was not confirmed in time; its token was revoked", FailedNoSignInInTime
 	case g.waitsForSignIn() && s.overdue(g):
 		// Approved and never signed in within pendingTTL: it holds no sign-in
 		// or key to revoke, so it only ends, its record kept, and tools
@@ -2452,7 +2456,7 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 		was := *g
 		g.HeldUntil = time.Time{}
 		from := g.Status
-		g.Status, g.Reason = StatusFailed, "nobody signed in within 7 days of the owner's approval"
+		g.Status, g.FailedCause, g.Reason = StatusFailed, FailedNoSignInInTime, "nobody signed in within 7 days of the owner's approval"
 		g.event(s.now(), "failed: "+g.Reason)
 		if err := s.saveGrant(ctx, g); err != nil {
 			*g = was
@@ -2474,7 +2478,7 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 		was := *g
 		g.HeldUntil = time.Time{}
 		from := g.Status
-		g.Status, g.Reason = StatusFailed, "not approved in time: nobody signed the request within 7 days"
+		g.Status, g.FailedCause, g.Reason = StatusFailed, FailedNoYesInTime, "not approved in time: nobody signed the request within 7 days"
 		g.event(s.now(), "failed: "+g.Reason)
 		if err := s.saveGrant(ctx, g); err != nil {
 			*g = was
@@ -2499,7 +2503,7 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 	was := *g
 	g.HeldUntil, g.ConfirmHash, g.ConfirmBy = time.Time{}, "", time.Time{}
 	from := g.Status
-	g.Status, g.Reason = StatusFailed, reason
+	g.Status, g.FailedCause, g.Reason = StatusFailed, cause, reason
 	g.event(s.now(), "failed: "+reason)
 	if err := s.saveGrant(ctx, g); err != nil {
 		*g = was
@@ -2552,7 +2556,7 @@ func (g *Grant) abandonedDraft(now time.Time) bool {
 // sweep to revoke). The tools it declared and Setup's reads leave KIFF, the
 // sign-in is revoked, and the grant fails; an error leaves g as stored, for
 // the next sweep or read to try again.
-func (s *Server) endDraft(ctx context.Context, g *Grant, reason string) (ended bool, err error) {
+func (s *Server) endDraft(ctx context.Context, g *Grant, cause, reason string) (ended bool, err error) {
 	was := *g
 	if err := s.undeclareAddition(ctx, g); err != nil {
 		*g = was
@@ -2576,7 +2580,7 @@ func (s *Server) endDraft(ctx context.Context, g *Grant, reason string) (ended b
 	from := g.Status
 	g.Tools, g.Connected, g.Pending, g.Transport, g.Transports, g.PendingTransport, g.Declared = nil, nil, nil, "", nil, "", false
 	g.HeldUntil = time.Time{}
-	g.Status, g.Reason = StatusFailed, reason
+	g.Status, g.FailedCause, g.Reason = StatusFailed, cause, reason
 	g.event(s.now(), "failed: "+reason)
 	if err := s.saveGrant(ctx, g); err != nil {
 		*g = was
@@ -3627,11 +3631,11 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 	listed, all, server, err := s.listedTools(ctx, g, access)
 	if err != nil {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
+		return s.failGrant(ctx, g, FailedAppUnreachable, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	if len(listed) == 0 && all > 0 {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, noneServed(serverOf(g), all))
+		return s.failGrant(ctx, g, FailedToolNotOffered, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
 	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), servedRule
@@ -3674,7 +3678,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	}
 	if err != nil {
 		s.revoke(ctx, g)
-		return s.failGrant(ctx, g, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
+		return s.failGrant(ctx, g, FailedAppUnreachable, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
 	}
 	if n := s.serverVendorName(g, server); n != "" {
 		g.VendorName = n
@@ -3684,7 +3688,7 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 		gt, why := granted(g, t, listed, s.requestRead(ctx, g, t, listed))
 		if why != "" {
 			s.revoke(ctx, g)
-			return s.failGrant(ctx, g, why)
+			return s.failGrant(ctx, g, FailedToolNotOffered, why)
 		}
 		g.Tools = append(g.Tools, gt)
 	}
@@ -4019,8 +4023,20 @@ func (s *Server) withdrawTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
+// A failed connection's cause (failed_cause), which every app words by words.FailedCauseIn: what happened, and what to do.
 // FailedDeclined is a request's cause once its person said no to it. declineRequest alone sets it.
-const FailedDeclined = "declined"
+const (
+	FailedDeclined               = "declined"
+	FailedNoYesInTime            = "no_yes_in_time"             // nobody approved the request in time
+	FailedNoSignInInTime         = "no_sign_in_in_time"         // approved, and nobody signed in, or finished it, in time
+	FailedNotAsAsked             = "not_as_asked"               // KIFF won't take a tool as it was asked
+	FailedToolsNotApprovedInTime = "tools_not_approved_in_time" // Setup's reads held, and its tools never approved
+	FailedNoToolsAsked           = "no_tools_asked"             // Setup's reads held, and no tool asked for
+	FailedAppUnreachable         = "app_unreachable"            // the app's tools couldn't be listed
+	FailedToolNotOffered         = "tool_not_offered"           // the app doesn't offer a tool as it was approved
+	FailedSignInFailed           = "sign_in_failed"             // the sign-in came back and couldn't be kept
+	FailedNotRegistered          = "not_registered"             // KIFF couldn't be told of its tools: ours
+)
 
 // failedCauseOf is g's cause for the view: only while it's failed.
 func failedCauseOf(g *Grant) string {
@@ -4388,12 +4404,12 @@ func (s *Server) undo(ctx context.Context, g *Grant, registered []string, reason
 	}
 	s.revoke(ctx, g)
 	g.Transport, g.Transports, g.Connected = "", nil, nil
-	return s.failGrant(ctx, g, reason)
+	return s.failGrant(ctx, g, FailedNotRegistered, reason)
 }
 
-func (s *Server) failGrant(ctx context.Context, g *Grant, reason string) error {
+func (s *Server) failGrant(ctx context.Context, g *Grant, cause, reason string) error {
 	from := g.Status
-	g.Status, g.Reason, g.Registering, g.RegisterBy = StatusFailed, reason, false, time.Time{}
+	g.Status, g.FailedCause, g.Reason, g.Registering, g.RegisterBy = StatusFailed, cause, reason, false, time.Time{}
 	g.event(s.now(), "failed: "+reason)
 	if err := s.saveGrant(ctx, g); err != nil {
 		return err

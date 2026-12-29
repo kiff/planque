@@ -18,7 +18,7 @@ func FailedCauseIn(cause, lang, app string) string {
 }
 
 // FailedCauses are the causes FailedCauseIn has a line for.
-var FailedCauses = []string{"no_yes_in_time", "no_sign_in_in_time", "time_over", "not_as_asked", "tools_not_approved_in_time", "no_tools_asked", "app_unreachable", "tool_not_offered", "sign_in_failed", "not_registered"}
+var FailedCauses = []string{"no_yes_in_time", "no_sign_in_in_time", "not_as_asked", "tools_not_approved_in_time", "no_tools_asked", "app_unreachable", "tool_not_offered", "sign_in_failed", "not_registered"}
 
 var failedCause = map[string]map[string]string{
 	"no_yes_in_time": {
@@ -114,53 +114,6 @@ var failedCause = map[string]map[string]string{
 		"tr": "%s bağlanmadı: onaydan sonraki 7 gün içinde kimse oturum açmadı. Oturum açmak için onu yeniden bağlayın.",
 		"vi": "%s chưa được kết nối: không ai đăng nhập trong vòng 7 ngày sau khi phê duyệt. Hãy kết nối lại để đăng nhập.",
 		"zh": "%s 未連線：核准後 7 天內無人登入。若要登入，請重新連線。",
-	},
-	"time_over": {
-		"en": "%s was disconnected: the time it was approved for is over, and its access is turned off. Connect it again to go on.",
-		"de": "%s wurde getrennt: Die genehmigte Zeit ist vorbei, und der Zugriff ist abgeschaltet. Verbinde die App neu, um weiterzumachen.",
-		"fr": "%s a été déconnectée : la durée approuvée est terminée et son accès est coupé. Connectez-la à nouveau pour continuer.",
-		"es": "%s se desconectó: el tiempo aprobado terminó y su acceso está desactivado. Vuelve a conectarla para seguir.",
-		"it": "%s è stata disconnessa: il tempo approvato è finito e il suo accesso è disattivato. Connettila di nuovo per continuare.",
-		"pt": "%s foi desligada: o tempo aprovado terminou e o acesso foi desativado. Ligue-a de novo para continuar.",
-		"nl": "%s is losgekoppeld: de goedgekeurde tijd is voorbij en de toegang staat uit. Koppel de app opnieuw om verder te gaan.",
-		"pl": "%s została rozłączona: zatwierdzony czas się skończył, a dostęp jest wyłączony. Połącz ją ponownie, aby kontynuować.",
-		"ar": "تم قطع اتصال %s: انتهت المدة التي تمت الموافقة عليها، وأُوقف وصوله. اتصل به من جديد للمتابعة.",
-		"az": "%s ayrıldı: təsdiqlənmiş müddət bitib və girişi söndürülüb. Davam etmək üçün onu yenidən qoşun.",
-		"bg": "%s беше прекъснато: одобреното време изтече и достъпът му е изключен. Свържете го отново, за да продължите.",
-		"bn": "%s-এর সংযোগ বিচ্ছিন্ন হয়েছে: অনুমোদিত সময় শেষ, এবং এর অ্যাক্সেস বন্ধ করা হয়েছে। চালিয়ে যেতে এটি আবার সংযুক্ত করুন।",
-		"ca": "%s s'ha desconnectat: el temps aprovat s'ha acabat i el seu accés està desactivat. Torna-la a connectar per continuar.",
-		"cs": "%s byla odpojena: schválená doba skončila a její přístup je vypnutý. Připojte ji znovu a pokračujte.",
-		"dv": "%s ގުޅުން ކެނޑިއްޖެއެވެ: ހުއްދަ ދީފައިވާ މުއްދަތު ހަމަވެ، އޭގެ އެކްސެސް ނިއްވާލެވިއްޖެއެވެ. ކުރިއަށް ދިއުމަށް އަނެއްކާވެސް ގުޅުއްވާށެވެ.",
-		"dz": "%s མཐུད་ལམ་ཆད་ཡོད། གནང་བ་བྱིན་མི་དུས་ཚོད་ཚར་ཏེ་ འཛུལ་སྤྱོད་བཀག་ཡོད། འཕྲོ་མཐུད་ནིའི་དོན་ལུ་ ལོག་མཐུད།",
-		"el": "Το %s αποσυνδέθηκε: ο χρόνος που εγκρίθηκε τελείωσε και η πρόσβασή του απενεργοποιήθηκε. Συνδέστε το ξανά για να συνεχίσετε.",
-		"et": "%s ühendus katkestati: kinnitatud aeg on läbi ja selle ligipääs on välja lülitatud. Ühenda see uuesti, et jätkata.",
-		"he": "החיבור של %s נותק: הזמן שאושר הסתיים, והגישה שלה כובתה. יש לחבר אותה מחדש כדי להמשיך.",
-		"hr": "%s je odspojena: odobreno vrijeme je isteklo i njezin pristup je isključen. Ponovno je povežite da biste nastavili.",
-		"hu": "A(z) %s kapcsolata megszűnt: a jóváhagyott idő lejárt, és a hozzáférése ki van kapcsolva. Csatlakoztasd újra a folytatáshoz.",
-		"hy": "%s-ն անջատվեց. հաստատված ժամկետն ավարտվել է, և նրա հասանելիությունն անջատված է։ Նորից միացրեք այն՝ շարունակելու համար։",
-		"id": "%s terputus: waktu yang disetujui sudah habis, dan aksesnya dimatikan. Sambungkan lagi untuk melanjutkan.",
-		"ja": "%sの接続が切れました。承認された期間が終わり、アクセスはオフになっています。続けるには、接続し直してください。",
-		"ka": "%s გაითიშა: დამტკიცებული დრო ამოიწურა და მისი წვდომა გამორთულია. გასაგრძელებლად კვლავ დააკავშირეთ.",
-		"km": "%s ត្រូវបានផ្ដាច់៖ រយៈពេលដែលបានយល់ព្រមបានចប់ ហើយការចូលប្រើរបស់វាត្រូវបានបិទ។ ភ្ជាប់វាម្ដងទៀត ដើម្បីបន្ត។",
-		"ko": "%s의 연결이 끊어졌습니다: 승인된 기간이 끝나 접근이 꺼졌습니다. 계속하려면 다시 연결하세요.",
-		"lo": "%s ຖືກຕັດການເຊື່ອມຕໍ່: ເວລາທີ່ອະນຸມັດໝົດແລ້ວ ແລະການເຂົ້າເຖິງຂອງມັນຖືກປິດ. ເຊື່ອມຕໍ່ມັນອີກຄັ້ງເພື່ອສືບຕໍ່.",
-		"lt": "%s atjungta: patvirtintas laikas baigėsi, o jos prieiga išjungta. Prijunkite ją iš naujo, kad tęstumėte.",
-		"lv": "%s tika atvienota: apstiprinātais laiks ir beidzies, un tās piekļuve ir izslēgta. Savienojiet to vēlreiz, lai turpinātu.",
-		"mk": "%s е исклучена: одобреното време истече и нејзиниот пристап е исклучен. Поврзете ја повторно за да продолжите.",
-		"mn": "%s салгагдлаа: зөвшөөрсөн хугацаа дууссан бөгөөд хандалт нь унтарсан. Үргэлжлүүлэхийн тулд дахин холбоно уу.",
-		"ne": "%s विच्छेद भयो: स्वीकृत समय सकियो, र यसको पहुँच बन्द गरिएको छ। जारी राख्न यसलाई फेरि जोड्नुहोस्।",
-		"ro": "%s a fost deconectată: timpul aprobat s-a încheiat, iar accesul ei este oprit. Conectați-o din nou ca să continuați.",
-		"si": "%s විසන්ධි විය: අනුමත කළ කාලය අවසන් වී, එහි ප්‍රවේශය ක්‍රියාවිරහිත කර ඇත. ඉදිරියට යාමට එය නැවත සම්බන්ධ කරන්න.",
-		"sk": "%s bola odpojená: schválená doba skončila a jej prístup je vypnutý. Pripojte ju znova a pokračujte.",
-		"sl": "%s je prekinjena: odobreni čas je potekel in njen dostop je izklopljen. Znova jo povežite, da nadaljujete.",
-		"sq": "%s u shkëput: koha e miratuar mbaroi dhe qasja e tij u çaktivizua. Lidheni sërish për të vazhduar.",
-		"sr": "%s je isključena: odobreno vreme je isteklo i njen pristup je isključen. Ponovo je povežite da biste nastavili.",
-		"ta": "%s துண்டிக்கப்பட்டது: ஒப்புக்கொண்ட காலம் முடிந்தது, அதன் அணுகல் முடக்கப்பட்டது. தொடர அதை மீண்டும் இணைக்கவும்.",
-		"tg": "%s ҷудо карда шуд: вақти тасдиқшуда ба охир расид ва дастрасии он хомӯш шуд. Барои идома додан онро аз нав пайваст кунед.",
-		"th": "%s ถูกตัดการเชื่อมต่อ: เวลาที่อนุมัติไว้หมดแล้ว และการเข้าถึงถูกปิด เชื่อมต่ออีกครั้งเพื่อดำเนินการต่อ",
-		"tr": "%s bağlantısı kesildi: onaylanan süre bitti ve erişimi kapatıldı. Devam etmek için onu yeniden bağlayın.",
-		"vi": "%s đã bị ngắt kết nối: thời gian được phê duyệt đã hết, và quyền truy cập của nó đã bị tắt. Hãy kết nối lại để tiếp tục.",
-		"zh": "%s 已中斷連線：核准的期限已結束，其存取權已關閉。若要繼續，請重新連線。",
 	},
 	"not_as_asked": {
 		"en": "%s wasn't connected: one of its actions couldn't be allowed as it was asked. Connect it again, and approve what that action does.",
