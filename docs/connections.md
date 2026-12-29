@@ -36,6 +36,25 @@ leading segments, as a server at `https://mcp.example.com/mcp` may name
 `https://mcp.example.com`. The sign-in is bound to the resource the metadata names. Another
 host, a port, a query or a sibling path (`/mcpx` for `/mcp`) is refused.
 
+**A server that asks no sign-in.** A server given by its address that takes
+`initialize` with no token (a 2xx, no 401) and has no protected-resource
+metadata (its well-known address answers 404 or 410) asks no sign-in. Its
+request says so (`no_sign_in: true`), so the yes signs it with the address;
+approving it connects at once, with no sign-in to open and nothing kept to
+refresh or sign out of, so "Sign in again" is never offered. It's told by
+that answer alone: a server that takes the call but has metadata, one whose
+metadata can't be read, any other status, and a 401 with metadata that can't
+be read stay errors, as before. Its tools are listed, and each call relayed,
+with no credential, through the client every vendor's call goes through
+(public addresses only, checked after DNS, redirects included), and nothing
+of ours is on the request but the call's own arguments. Every answer it
+gives is marked as read with no session of the person's (`_meta`
+`dev.kiff/read` `{"session": "none"}`), and planque takes out that mark
+wherever a vendor wrote it itself. If it answers 401 later, the call isn't
+sent (`asks_sign_in`), its tools leave KIFF, and the connection fails with
+`failed_cause` `asks_sign_in`: its person connects it again to sign in. A
+yes that finds it asking for a sign-in already fails the same way.
+
 **A vendor that refuses planque's client.** Some authorization servers let
 only the clients they allow register (some allow-list the redirect URIs of
 MCP clients). When one refuses planque's registration with a 4xx, approving

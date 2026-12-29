@@ -340,6 +340,9 @@ func (s *Server) lookThrough(ctx context.Context, g *Grant, tool string, args js
 		return nil, err
 	}
 	res, err := s.callServed(ctx, g.Request.Server, access, tool, args)
+	if errors.Is(err, mcp.ErrUnauthorized) && g.Request.NoSignIn {
+		return nil, s.asksSignIn(ctx, g)
+	}
 	if errors.Is(err, mcp.ErrUnauthorized) {
 		if access, _, err = s.accessToken(ctx, g, ver); err != nil {
 			return nil, err

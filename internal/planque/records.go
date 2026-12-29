@@ -169,6 +169,10 @@ type Request struct {
 	// Browser is what a browser grant (kiff/planque#86) is limited to: its
 	// sites and the currency it pays in. Left out for any other kind.
 	Browser *BrowserRequest `json:"browser,omitempty"`
+	// NoSignIn: the server, given by its address, took a call with no token and names no sign-in (oauth.ErrNoSignIn).
+	// It connects on its person's yes with nothing to sign in to, and planque relays each call with no credential.
+	// Signed with the rest, so the yes covers it; left out when false, so every other request signs as before.
+	NoSignIn bool `json:"no_sign_in,omitempty"`
 }
 
 // APIRequest is the API an API-key grant calls.

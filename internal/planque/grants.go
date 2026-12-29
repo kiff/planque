@@ -673,8 +673,13 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		writeRefusal(w, refused)
 		return
 	}
+	noSignIn := false
 	if discovers {
 		meta, err = s.OAuth.Discover(r.Context(), server)
+		if errors.Is(err, oauth.ErrNoSignIn) {
+			// It asks no sign-in, by its own answer: nothing to discover or keep.
+			meta, err, noSignIn = oauth.Metadata{}, nil, true
+		}
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, "Couldn't find how to sign in to "+server+": "+err.Error())
 			return
@@ -717,7 +722,7 @@ func (s *Server) requestGrantFrom(w http.ResponseWriter, r *http.Request, entry 
 		Request: Request{Version: "planque.grant.v1", Grant: id, Tenant: tenant, Server: server, SignInAt: meta.Issuer,
 			Agent: req.Agent, AgentName: req.AgentName, Tools: tools, AskedBy: asked, CreatedAt: s.now().UTC().Format(time.RFC3339),
 			Kind: req.Kind, API: api, Reuse: req.Reuse, Application: application, Profile: req.Profile, Browser: req.Browser,
-			SetupReads: slices.Clone(req.SetupReads)},
+			SetupReads: slices.Clone(req.SetupReads), NoSignIn: noSignIn},
 		Audience: s.BaseURL + "/mcp/" + url.PathEscape(tenant) + "/" + id}
 	if entry != nil {
 		g.Request.CatalogEntry = entry.ID
@@ -2931,6 +2936,20 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		writeJSON(w, http.StatusOK, s.view(r, g))
 		return
 	}
+	if g.Request.NoSignIn && g.Status == StatusPending && g.Connected == nil {
+		// A server that asks no sign-in: approving it connects at once, as a browser grant does. Its tools are listed
+		// with no credential, and nothing is kept to refresh or sign out of.
+		a := sr.approval
+		g.Approval = &a
+		g.event(s.now(), "approved "+a.Who()+"; the server asks no sign-in")
+		if err := s.connect(r.Context(), g, ""); err != nil {
+			s.log().WarnContext(r.Context(), "connect failed", slog.String("grant", g.ID), logerr.Err(err))
+			writeErr(w, http.StatusBadGateway, g.Reason)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	}
 	if g.SignedIn && g.Status == StatusPending {
 		// Tools set on a grant whose sign-in is held: approving them
 		// connects at once, with no second sign-in.
@@ -3693,6 +3712,10 @@ func (s *Server) connect(ctx context.Context, g *Grant, access string) error {
 	} else {
 		listed, server, err = s.vendorTools(ctx, g, access)
 	}
+	if errors.Is(err, errAsksSignIn) {
+		// Asked for with no sign-in, it asks for one now: nothing was given, and its person connects it again.
+		return s.failGrant(ctx, g, FailedAsksSignIn, serverOf(g)+" asks for a sign-in now, which it didn't when it was asked for: connect it again to sign in")
+	}
 	if err != nil {
 		s.revoke(ctx, g)
 		return s.failGrant(ctx, g, FailedAppUnreachable, "Couldn't list the tools at "+serverOf(g)+": "+err.Error())
@@ -4053,6 +4076,7 @@ const (
 	FailedToolNotOffered         = "tool_not_offered"           // the app doesn't offer a tool as it was approved
 	FailedSignInFailed           = "sign_in_failed"             // the sign-in came back and couldn't be kept
 	FailedNotRegistered          = "not_registered"             // KIFF couldn't be told of its tools: ours
+	FailedAsksSignIn             = "asks_sign_in"               // a server connected with no sign-in now asks for one
 )
 
 // failedCauseOf is g's cause for the view: only while it's failed.
