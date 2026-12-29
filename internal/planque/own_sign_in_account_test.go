@@ -137,6 +137,8 @@ func TestWhoMayShareAnAccountByItsOwnSignIn(t *testing.T) {
 		{"a provider's app", other(func(g *Grant) { g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "stripe"} }), false},
 		{"disconnected", other(func(g *Grant) { g.Status = StatusDisconnected }), false},
 		{"failed", other(func(g *Grant) { g.Status = StatusFailed }), false},
+		{"asked for, never signed in to", other(func(g *Grant) { g.Status = StatusPending }), false},
+		{"signed in to, its tools not chosen", other(func(g *Grant) { g.Status = StatusListed }), true},
 		{"itself", a, false},
 	} {
 		if got := mayShareOwnAccount(a, c.b); got != c.want {

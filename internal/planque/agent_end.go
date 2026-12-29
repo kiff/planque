@@ -186,6 +186,11 @@ func (s *Server) endAgent(w http.ResponseWriter, r *http.Request) {
 		key, keyErr = s.connectorKey(ctx, tenant)
 	}
 	var unfinished []string
+	ids := make([]string, len(mine))
+	for i, g := range mine {
+		ids[i] = g.ID
+	}
+	ctx = endingTogether(ctx, ids)
 	for _, g := range mine {
 		var problems []string
 		if len(g.inKIFF()) > 0 {

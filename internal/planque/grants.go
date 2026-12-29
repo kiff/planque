@@ -4155,11 +4155,32 @@ func (s *Server) signInUsers(ctx context.Context, g *Grant) ([]string, error) {
 	}
 	var out []string
 	for _, o := range all {
-		if usesSignIn(g, o) {
+		// One ending in the same act (a taf's end, an account's deletion) keeps nothing only because it may be on the same
+		// account: they all go. One on the same sign-in still does, so its last revokes it.
+		if usesSignIn(g, o) && (sharesSignIn(g, o) || !endsTogether(ctx, o.ID)) {
 			out = append(out, o.ID)
 		}
 	}
 	return out, nil
+}
+
+// endingTogetherKey marks a context with the connections that end in one act.
+type endingTogetherKey struct{}
+
+// endingTogether marks ctx with the connections ids, which end in one act: one of them never keeps another's sign-in at the
+// vendor because the two may be on the same account, since neither will use it.
+func endingTogether(ctx context.Context, ids []string) context.Context {
+	set := map[string]bool{}
+	for _, id := range ids {
+		set[id] = true
+	}
+	return context.WithValue(ctx, endingTogetherKey{}, set)
+}
+
+// endsTogether: id ends in the same act as the connection ctx is for (endingTogether).
+func endsTogether(ctx context.Context, id string) bool {
+	set, _ := ctx.Value(endingTogetherKey{}).(map[string]bool)
+	return set[id]
 }
 
 // errUsersUnread: whether another connection uses a sign-in couldn't be read, so nothing was asked of its vendor.
@@ -4178,7 +4199,7 @@ func usesSignIn(g, o *Grant) bool {
 // them is counted. Like mayShareVendorAccount, it only keeps a sign-in from being revoked under another connection: it never
 // lets one connection use the other's, and a connection's row still names only those on its own sign-in (sharesSignIn).
 func mayShareOwnAccount(a, b *Grant) bool {
-	if a.ID == b.ID || b.Status == StatusDisconnected || b.Status == StatusFailed || !revocableSignIn(a) || !revocableSignIn(b) {
+	if a.ID == b.ID || b.Status == StatusDisconnected || b.Status == StatusFailed || !revocableSignIn(a) || !revocableSignIn(b) || !holdsSignIn(b) {
 		return false
 	}
 	if va := vendorOf(a); va == "" || va != vendorOf(b) {
