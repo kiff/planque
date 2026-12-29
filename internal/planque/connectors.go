@@ -800,7 +800,11 @@ func (s *Server) resumeConnectorSignIn(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if g.Approval == nil || !g.Approval.SameSigner(sr.approval) {
-		writeErr(w, http.StatusForbidden, "only the device that approved this connection may finish its sign-in")
+		if g.sameSubjectElsewhere(sr.approval) {
+			s.signInAgainHere(w, r, sr, g, p)
+			return
+		}
+		writeCoded(w, http.StatusForbidden, CodeSignInByAnother, "this connection's sign-in was started by someone else: only they finish it, or it's removed and connected again; nothing changed")
 		return
 	}
 	text := sr.approval.Text
@@ -858,6 +862,42 @@ func (s *Server) restartConnectorSignIn(w http.ResponseWriter, r *http.Request, 
 			s.log().WarnContext(r.Context(), "unfinished sign-in not revoked", append([]any{slog.String("grant", g.ID)}, errAttrs(err)...)...)
 		}
 	}
+}
+
+// CodeSignInByAnother: a yes on a connection whose unfinished sign-in another person started; it names nobody.
+const CodeSignInByAnother = "sign_in_by_another"
+
+// sameSubjectElsewhere says that a, a yes signed by a device KIFF verified (never a tap, which takes no signature's place), is
+// the same person's as the one that started g's
+// unfinished sign-in, on another device of theirs. The person is KIFF's record of each signing device, never the request's.
+func (g *Grant) sameSubjectElsewhere(a Approval) bool {
+	return g.Approval != nil && g.Approval.Subject != "" && a.Subject == g.Approval.Subject && a.DeviceID != "" && !a.Tap && !g.Approval.SameSigner(a)
+}
+
+// signInAgainHere ends g's unfinished sign-in, started on another device of the same person's, and starts this device's own:
+// in planque first, so the first link connects nothing from here on (SignInsAfter, cancelledBefore), and at the provider,
+// before this device's link is given. The grant moves by its version, so a callback of the first link that lands at the same
+// moment either finished before (and this yes meets a sign-in that's no longer unfinished) or is refused after.
+func (s *Server) signInAgainHere(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant, p connector.Provider) {
+	old := *g.Connector
+	// Ended in planque first, by the grant's version: a callback of the first link saved since makes this save fail, and
+	// nothing is revoked or started; one that lands after is refused (cancelledBefore).
+	g.SignInsAfter = s.now().UTC()
+	g.event(s.now(), "the unfinished sign-in started "+g.Approval.Who()+" was ended "+sr.approval.Who()+", who started their own")
+	if err := s.saveGrant(r.Context(), g); err != nil {
+		if errors.Is(err, store.ErrCondition) {
+			writeErr(w, http.StatusConflict, "this connection changed meanwhile: read it again")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	if old.Account != "" {
+		if _, err := p.Revoke(r.Context(), s.connectorIdentity(g), old.Account); err != nil {
+			s.log().WarnContext(r.Context(), "unfinished sign-in not revoked", append([]any{slog.String("grant", g.ID)}, errAttrs(err)...)...)
+		}
+	}
+	s.startConnectorSignIn(w, r, sr.approval, g, p, "sign-in started again "+sr.approval.Who()+", on another device of theirs")
 }
 
 // errNoAppReturn: planque has no app to send a finished sign-in's code to.
