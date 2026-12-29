@@ -425,8 +425,9 @@ func (s *Server) open(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Step browser.Step     `json:"step"`
-		Yes  *browser.FormYes `json:"yes"`
+		Step      browser.Step     `json:"step"`
+		Yes       *browser.FormYes `json:"yes"`
+		TypedFree bool             `json:"typed_free"`
 	}
 	if err := decode(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad body")
@@ -437,7 +438,7 @@ func (s *Server) step(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.release(h)
-	in.Step.Yes = in.Yes
+	in.Step.Yes, in.Step.TypedFree = in.Yes, in.TypedFree
 	p, err := h.sess.Do(r.Context(), in.Step)
 	if held := (*browser.HeldSendError)(nil); errors.As(err, &held) {
 		// What was held, by what it is: never the page's words.

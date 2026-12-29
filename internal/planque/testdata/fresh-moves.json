@@ -1,0 +1,61 @@
+{
+ "about": "The connections a fresh sign-in's yes brings back, as planque serves them (fresh_moves) and as a phone draws them, and the hash the phone signs of them (with_sha256): sha256 in lowercase hex of each one's id, a tab, its taf's name and a line break, in the list's order, as UTF-8. planque and every phone that draws the list read this file, byte for byte, so no side writes the hash its own way.",
+ "cases": [
+  {
+   "name": "one connection, the one signed out",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    }
+   ],
+   "sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30"
+  },
+  {
+   "name": "three, the one signed out first and the others by id",
+   "moves": [
+    {
+     "id": "grt_m7",
+     "taf": "Invoices"
+    },
+    {
+     "id": "grt_b2",
+     "taf": "Office pens buyer"
+    },
+    {
+     "id": "grt_c3",
+     "taf": "Second office"
+    }
+   ],
+   "sha256": "51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366"
+  },
+  {
+   "name": "one with no taf's name",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    },
+    {
+     "id": "grt_d4",
+     "taf": ""
+    }
+   ],
+   "sha256": "0478aa600b2d9d95c75610685fc502cd1378dfaba30c3e736e50d2009480f4a9"
+  },
+  {
+   "name": "names not in ASCII",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Comptabilité"
+    },
+    {
+     "id": "grt_e5",
+     "taf": "請求書の確認"
+    }
+   ],
+   "sha256": "437452da57f01ada5a88505fb327b71b67a1ddfa2325c0b802ec4bf3c267c6f9"
+  }
+ ]
+}

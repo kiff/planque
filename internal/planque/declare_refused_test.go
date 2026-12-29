@@ -55,6 +55,9 @@ func TestADeclareKIFFRefusesFailsTheRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if g.FailedCause != FailedNotAsAsked {
+		t.Fatalf("its cause: %q, want %q", g.FailedCause, FailedNotAsAsked)
+	}
 	if st, give := e.giveKey(id, g.Digest, "k_vendor"); st < 400 || len(e.kiff.Connections(tenant)) != 0 {
 		t.Fatalf("a key was taken for a refused request: %d %v", st, give)
 	}

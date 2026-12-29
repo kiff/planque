@@ -51,6 +51,9 @@ func TestAPendingGrantNobodySignsEndsAfterSevenDays(t *testing.T) {
 	if s := e.status(id); s != StatusFailed {
 		t.Fatalf("past the deadline: %s, want failed (not approved in time)", s)
 	}
+	if g, _ := e.s.loadGrant(t.Context(), tenant, id); g.FailedCause != FailedNoYesInTime {
+		t.Fatalf("its cause: %q, want %q", g.FailedCause, FailedNoYesInTime)
+	}
 	// The record stays, as the account's history, and can't be approved now.
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+id+"/approve", map[string]string{"digest": digest}, e.phone, ""); st == 200 {
 		t.Fatalf("a request past its deadline was approved: %v", out)

@@ -273,7 +273,7 @@ func (s *Server) giveBackNewSignIn(ctx context.Context, g *Grant) error {
 // signed-out connection leaves it signed out.
 func (s *Server) signInFailed(ctx context.Context, g *Grant, reason string) {
 	if !g.Reconnect {
-		_ = s.failGrant(ctx, g, reason)
+		_ = s.failGrant(ctx, g, FailedSignInFailed, reason)
 		return
 	}
 	g.backToSignedOut()
