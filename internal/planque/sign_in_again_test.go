@@ -137,9 +137,12 @@ func open(t *testing.T, e *env, link string) (int, string) {
 }
 
 // listed holds that every list says the connection is signed out, with its button.
-func (r *signedOutRig) listed(when string) {
+func (r *signedOutRig) listed(when string, newSignIn any) {
 	r.t.Helper()
 	row := listRow(r.t, r.e, r.was.ID, "")
+	if row["new_sign_in"] != newSignIn {
+		r.t.Fatalf("%s, the list says of the new sign-in: %v", when, row["new_sign_in"])
+	}
 	if row["status"] != StatusNeedsReconnect || !strings.HasPrefix(row["status_words"].(string), "Signed out") || health(row)["state"] != HealthSignedOut || action(row, ActionSignInAgain) == nil {
 		r.t.Fatalf("%s, the list says: %v, %v, health %v, actions %v", when, row["status"], row["status_words"], health(row), actionIDs(row))
 	}
@@ -154,7 +157,7 @@ func (r *signedOutRig) listed(when string) {
 // asItWas holds that the connection is signed out as it stood before the new sign-in, and nothing of the new one is left.
 func (r *signedOutRig) asItWas(when string) {
 	r.t.Helper()
-	r.listed(when)
+	r.listed(when, nil)
 	g := r.now()
 	if g.Status != StatusNeedsReconnect || g.Reconnect || g.SignedOutOf != nil || g.ReconnectName != "" || g.FreshFrom != "" || !g.HeldUntil.IsZero() || g.ConfirmHash != "" {
 		r.t.Fatalf("%s: %s, reconnect %v, kept %v, name %q, from %q, held until %v", when, g.Status, g.Reconnect, g.SignedOutOf, g.ReconnectName, g.FreshFrom, g.HeldUntil)
@@ -214,13 +217,13 @@ func (r *signedOutRig) sent() int {
 func TestAYesToSignInAgainIsntASignIn(t *testing.T) {
 	eachWay(t, func(t *testing.T, r *signedOutRig) {
 		out := r.yes(time.Minute, r.e.phone)
-		r.listed("after the yes")
+		r.listed("after the yes", StatusApproved)
 		r.refused("after the yes")
 		if _, own := r.e.do("GET", r.path, nil, nil, "k_setup"); own["status"] != StatusApproved {
 			t.Fatalf("the connection's own answer: %v", own["status"])
 		}
 		code := r.e.signIn(r.page(out))
-		r.listed("before the confirm")
+		r.listed("before the confirm", StatusSignedIn)
 		r.refused("before the confirm")
 		if _, own := r.e.do("GET", r.path, nil, nil, "k_setup"); own["status"] != StatusSignedIn {
 			t.Fatalf("the connection's own answer: %v", own["status"])
@@ -448,7 +451,7 @@ func TestASignInAgainBegunBeforeItsEndWasKept(t *testing.T) {
 		if err := r.e.s.saveGrant(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		r.listed("under way")
+		r.listed("under way", StatusApproved)
 		r.at(signInTTL+3*time.Minute, r.e.phone)
 		if _, err := r.e.s.expire(t.Context(), r.now()); err != nil {
 			t.Fatal(err)

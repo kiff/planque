@@ -1476,6 +1476,9 @@ type grantView struct {
 	Title  string `json:"title"`
 	Since  string `json:"since,omitempty"`
 	Status string `json:"status"`
+	// NewSignIn is, on a list's signed-out connection whose person said yes to a new sign-in, how far that one is: approved,
+	// or signed_in while the device that made it hasn't confirmed it. So a reader tells "not yet" from "never finished".
+	NewSignIn string `json:"new_sign_in,omitempty"`
 	// Entry is the catalog entry for the grant's app: the one its request
 	// names, else the one planque recorded or finds for it (entry.go), empty
 	// when that's unclear. Provider is the connection provider behind it. So
@@ -4514,9 +4517,8 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 	for _, g := range all {
 		v := s.view(r, g)
 		if g.signingInAgain() {
-			// Signed out until the new sign-in is done. How far that one is, the grant's own answer says, to the device that
-			// makes it.
-			v.Status, v.StatusWords = StatusNeedsReconnect, signedOutWords(words.Approve(words.Pick("", r.Header.Get("Accept-Language"))), g)
+			// Signed out until the new sign-in is done, and how far that one is.
+			v.NewSignIn, v.Status, v.StatusWords = g.Status, StatusNeedsReconnect, signedOutWords(words.Approve(words.Pick("", r.Header.Get("Accept-Language"))), g)
 		}
 		s.fillRow(r, g, &v, uses[g.ID], true, chromes)
 		shared := sharedSignInsOf(g, all)
