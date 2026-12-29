@@ -324,6 +324,50 @@ func TestANumberThatWentUnaskedIsToldAfterIt(t *testing.T) {
 	}
 }
 
+// callToBuy makes one call as a purchase's own step, which the Card that buys let go.
+func (e *browserEnv) callToBuy(g *Grant, at time.Time, args map[string]any) (string, map[string]any) {
+	e.t.Helper()
+	defer e.clock(func() time.Time { return at })()
+	op := "op_buy_" + randomSuffix()
+	args[IdempotencyArg] = op
+	raw := mustJSON(args)
+	return textOf(e.s.call(context.Background(), g, browseAct, raw, e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: browseAct,
+		Sub: g.Request.Agent, Op: op, Args: raw, Run: "run_a", ToBuy: true, IssuedAt: at})))
+}
+
+// Invariant: a purchase's own step that nobody was asked about sends no number that its page doesn't show, before a call names it
+// Category: money
+// Attack: a shop's button puts twenty in the cart where its page says none, and the taf's Card buys by itself
+// Refused: the request stays paused until the call that says the number; one that may be a code is its person's to send
+func TestAPurchasesStepSaysItsNumberBeforeItGoes(t *testing.T) {
+	for name, c := range map[string]struct {
+		body   string
+		fields []browser.Field
+		state  string // "" where it goes at once
+	}{
+		"a number of no field":       {"id=70417&packs=20", nil, "waits"},
+		"none":                       {"id=70417&pack=blue", nil, ""},
+		"under a code's own name":    {"id=70417&pin=123", []browser.Field{{Ref: "f1", Label: "Code", Name: "pin", Kind: "code"}}, "handed"},
+		"a number the page does say": {"id=70417&packs=2", []browser.Field{{Ref: "f1", Label: "Packs", Name: "packs", Value: "2"}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, g, start, args := namedCart(t, c.body, c.fields...)
+			out, sc := e.callToBuy(g, start, args)
+			if went := len(e.b.Arrived) == 1; went != (c.state == "") || !went && sc["state"] != c.state || sc["sent"] != nil && went {
+				t.Fatalf("%s %v, arrived %q", out, sc, e.b.Arrived)
+			}
+			if c.state != "waits" {
+				return
+			}
+			args["steps"].([]map[string]any)[0]["form"] = sc["form"]
+			out, sc = e.callToBuy(g, start.Add(time.Second), args)
+			if told, _ := json.Marshal(sc["sent"]); len(e.b.Arrived) != 1 || string(told) != `{"packs":"20"}` || !strings.Contains(out, "nobody was asked") || strings.Contains(out, "the yes") {
+				t.Fatalf("named, and then: %s %v, arrived %q", out, sc, e.b.Arrived)
+			}
+		})
+	}
+}
+
 // Invariant: a yes to a form whose page says no number under one of its names doesn't send that number: it's said first, and goes on the yes to it
 func TestAScriptWhoseNumberNobodyWasToldWaits(t *testing.T) {
 	e, g, start, args := namedCart(t, "id=70417&packs=20")

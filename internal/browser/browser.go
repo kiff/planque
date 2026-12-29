@@ -31,7 +31,13 @@ import (
 // work from. Values of secret fields are masked by Mask before an agent
 // sees them, whatever the worker sent.
 type Page struct {
+	// URL is the page's address, with a part that reads as a key hidden by the
+	// worker (Mask). At is the address as it is, where that hid something: for
+	// planque alone, which keeps it sealed for the connection's next hour and
+	// opens it when the taf names the one it was told (masked_urls.go). Mask
+	// drops it, so no answer has it.
 	URL   string `json:"url"`
+	At    string `json:"at,omitempty"`
 	Title string `json:"title"`
 	// Text is the page's readable text, cut by the worker at a size.
 	Text     string    `json:"text,omitempty"`
@@ -297,6 +303,8 @@ type Link struct {
 	Ref   string `json:"ref"`
 	Label string `json:"label"`
 	URL   string `json:"url"`
+	// At is as a page's.
+	At string `json:"at,omitempty"`
 	// MayOrder is as a control's.
 	MayOrder string `json:"may_place_an_order,omitempty"`
 }
@@ -889,11 +897,11 @@ func Mask(p Page, maxText int) Page {
 	out.Text = MaskShown(p.Text, "")
 	// The page's own address and every link's, as the tree read already masks links: a sign-in, reset or magic link's
 	// token= or key= never reaches the taf whole.
-	out.URL = maskAddress(p.URL)
+	out.URL, out.At = maskAddress(p.URL), ""
 	if p.Links != nil {
 		out.Links = make([]Link, len(p.Links))
 		for i, l := range p.Links {
-			l.URL = maskAddress(l.URL)
+			l.URL, l.At = maskAddress(l.URL), ""
 			l.Label = MaskShown(l.Label, "")
 			l.MayOrder = ""
 			out.Links[i] = l
@@ -939,6 +947,19 @@ func Mask(p Page, maxText int) Page {
 		}
 	}
 	return out
+}
+
+// KeepAddresses puts on masked, which is p masked, the real address behind
+// each one that the mask changed (Page.At), for planque alone.
+func KeepAddresses(masked *Page, p Page) {
+	if masked.URL != p.URL {
+		masked.At = p.URL
+	}
+	for i := range masked.Links {
+		if masked.Links[i].URL != p.Links[i].URL {
+			masked.Links[i].At = p.Links[i].URL
+		}
+	}
 }
 
 // maskForm is a form mark as a read shows it: its action masked as any

@@ -599,14 +599,14 @@
     figure + '\\s?(?:(' + codes + ')|([€$£])(?:\\s?(' + codes + '|US|CA|AU|NZ)(?![A-Za-z]))?)', 'g');
   const beside = {US: 'USD', C: 'CAD', CA: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', S: 'SGD', SG: 'SGD', MX: 'MXN', R: 'BRL'};
   // One that stands alone is the one dollar that the page names: in what it
-  // tells machines of its prices, else by its code in its text, else by the
-  // country of its language. None, or two, and the amount has no currency:
-  // it's said as the page shows it, and never as US dollars.
-  const dollars = {US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', SG: 'SGD', MX: 'MXN'};
+  // tells machines of its prices, else by its code in its text. None, or two,
+  // and the amount has no currency: it's said as the page shows it. What a
+  // page's language says is who reads it, and never what it charges.
+  const dollars = ['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD', 'MXN'];
   const dollar = (() => {
     const one = list => {
       const said = [...new Set(list)];
-      return said.length === 1 && Object.values(dollars).includes(said[0]) ? said[0] : '';
+      return said.length === 1 && dollars.includes(said[0]) ? said[0] : '';
     };
     const told = [...document.querySelectorAll('meta[property$="price:currency"], [itemprop="priceCurrency"]')]
       .map(el => clean(el.getAttribute('content') || el.textContent).toUpperCase());
@@ -615,9 +615,8 @@
     }
     if (told.length) return one(told);
     const text = document.body ? document.body.innerText : '';
-    const named = [...text.matchAll(new RegExp('\\b(' + Object.values(dollars).join('|') + ')\\b', 'g'))].map(m => m[1]);
-    if (named.length) return one(named);
-    return dollars[(document.documentElement.lang.split('-')[1] || '').toUpperCase()] || '';
+    const named = [...text.matchAll(new RegExp('\\b(' + dollars.join('|') + ')\\b', 'g'))].map(m => m[1]);
+    return one(named);
   })();
   const currencyOf = (sign, near) => sign === '€' ? 'EUR' : sign === '£' ? 'GBP' : near ? beside[near] || (codes.split('|').includes(near) ? near : '') : dollar;
   // Each amount is written at its currency's ISO 4217 exponent, as planque

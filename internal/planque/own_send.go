@@ -218,7 +218,7 @@ func (s *Server) sendOwnKept(ctx context.Context, g *Grant, p permit.Permit, ses
 		return OpDone, order.says(res), true
 	}
 	order.sent(last, a.own.Orders, page)
-	order.counts = a.counts
+	order.button(a.counts, true, p)
 	return OpDone, order.says(s.acted(ctx, g, p, sess, browser.Page{URL: a.own.Before.URL, Title: a.own.Before.Title}, page, n, nil)), true
 }
 
@@ -254,9 +254,10 @@ func ownSendGone(p permit.Permit, ran int) map[string]any {
 // names (own_send.go), by its digest, or one that is no more than the form
 // that the step said. held is then no longer open. sent is false for any
 // other, and it stays held. unsaid are the numbers in it that no field of the
-// page shows: on a yes there's none, and on a Card's word alone the answer
-// tells them.
-func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, approved bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, unsaid map[string]string, err error) {
+// page shows. Where they're to be said first, there's none: on a yes, and on
+// a purchase's own step that its Card let go (Permit.ToBuy), since money follows
+// it. Any other step goes, and the answer tells them.
+func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, first bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, unsaid map[string]string, err error) {
 	if held.Hold == "" || held.Digest == "" {
 		return browser.Page{}, false, nil, nil
 	}
@@ -268,7 +269,7 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 		return browser.Page{}, false, nil, nil
 	} else {
 		var ok bool
-		if unsaid, ok = asShown(ctx, sess, a.Steps, page, mark); approved && (!ok || len(unsaid) > 0) {
+		if unsaid, ok = asShown(ctx, sess, a.Steps, page, mark); first && (!ok || len(unsaid) > 0) {
 			return browser.Page{}, false, nil, nil
 		}
 	}

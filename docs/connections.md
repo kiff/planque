@@ -378,6 +378,13 @@ total or a control that a word marks. It also refuses a fill of a password
 or code field (`secret_field`), and a ref the page doesn't have
 (`ref_unknown`).
 
+An address that holds a key (a checkout's session, a sign-in link's token) is
+told with that part hidden, and the taf opens the page again by the address it
+was told: planque keeps the real one, sealed, for that connection alone, for an
+hour. The hosted browser hides it before planque reads it, and says the real one
+to planque beside it. One that planque didn't tell this connection is refused
+(`masked_address`).
+
 **A press that may place an order** is another thing: the page shows an
 order's total, or a word says so (the control's own, in en, fr, de, es, it,
 nl or pt, one in its attributes, or one in the address its form goes to), or
@@ -586,7 +593,11 @@ it, in the address, or on a page that holds a filled card or one-time code
 field: that request is its person's to see and send. The answer after it has the
 numbers under `sent`, and tells the taf to read the cart. Where a Card let the
 step go with nobody asked, a number that no field showed is told there too, and
-never one that may be a card's or a one-time code. A quantity is any whole number under 1,000. And where a field shows a
+never one that may be a card's or a one-time code. **A purchase's own step says
+its number first,** as on a yes, though nobody is asked: its permit has
+`to_buy: true`, which KIFF signs only where a Card that buys by itself let the
+call go. Its request waits for the call that names the number, and one that
+can't be said is the person's to send. A quantity is any whole number under 1,000. And where a field shows a
 number, nothing goes under its name but what it shows, however it's written
 ("1,000", "20 pcs", another script's digits). With a whole mark the step answers
 `held_send` with `state: "waits"` and the `form`, both the form and the next step
@@ -690,7 +701,8 @@ exponent), not from a read or an argument: KIFF's gateway describes the pay
 owner. No tool is an amount lookup, so a browser pay meets no lookup check
 when it connects. A "$" is the dollar the page says, beside the amount or of
 its prices, and never US dollars for want of a word: with none said, the total
-has no currency and isn't paid. A checkout in another currency, or a page that isn't a
+has no currency and isn't paid, and the taf is told that this is why. A page's
+language never says it. A checkout in another currency, or a page that isn't a
 checkout, gives no total, so there's nothing to describe. With the permit,
 planque opens the checkout again and reads it again. It sends nothing when the
 pay wasn't described on the checkout as last read (a new read replaces the

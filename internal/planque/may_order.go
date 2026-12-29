@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/permit"
 )
 
 // A press that may place an order (browser.MayOrder): the page shows a total,
@@ -34,7 +35,7 @@ func (s *Server) shown(ctx context.Context, sess browser.Session, page browser.P
 	if s.asksOfOrders(ctx, sess) {
 		out = browser.Shown(page, maxPageText)
 	}
-	if told := toldURL(ctx, page.URL); told != "" {
+	if told := toldURL(ctx, realURL(page)); told != "" {
 		out.URL = told
 	}
 	return out
@@ -62,9 +63,9 @@ type orderSeen struct {
 	number  string // an order's number that wasn't on the page before a press
 	unknown bool   // nobody knows how that press ended: no page of it was read
 	// counts are the numbers that a page's own request sent and no field of it
-	// showed: its mark said them, or, with unsaid, nobody was told.
+	// showed, and how says who knew of them before it went.
 	counts map[string]string
-	unsaid bool
+	how    string
 }
 
 // left notes that st ran on the page before and left the page after.
@@ -99,6 +100,20 @@ func (o *orderSeen) pressed(st browser.Step) {
 	}
 }
 
+// button notes the numbers that a page's own request sent and no field showed.
+// Said before it went, a person's yes was to them, or their Card's word let the
+// call go that named them.
+func (o *orderSeen) button(counts map[string]string, said bool, p permit.Permit) {
+	switch o.counts = counts; {
+	case !said:
+		o.how = "and nobody was shown them before"
+	case p.Approval != "":
+		o.how = "as they were shown for the yes"
+	default:
+		o.how = "as this call's form said them, and nobody was asked"
+	}
+}
+
 // says adds to a call's answer that an order may have been placed: where a
 // press left a page with a new order's number, and where one that could place
 // an order ended without anybody knowing how. One that could, and left a page
@@ -110,11 +125,7 @@ func (o *orderSeen) says(res any) any {
 		// The page's own words don't say what its button sent, so what a cart
 		// holds after it is read, and not worked out.
 		sc["sent"] = o.counts
-		how := "as they were shown for the yes"
-		if o.unsaid {
-			how = "and nobody was shown them before"
-		}
-		r = withLine(r, "The page's button sent these numbers itself ("+saidNumbers(o.counts)+"), "+how+". Read what the cart holds now: where it isn't what was meant, tell your person and ask before anything is paid.").(map[string]any)
+		r = withLine(r, "The page's button sent these numbers itself ("+saidNumbers(o.counts)+"), "+o.how+". Read what the cart holds now: where it isn't what was meant, tell your person and ask before anything is paid.").(map[string]any)
 		res = r
 	}
 	switch {

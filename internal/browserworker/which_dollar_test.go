@@ -11,9 +11,10 @@ import (
 )
 
 // A "$" is a dollar, and which one is what the page says: beside the amount,
-// in what it tells machines of its prices, by a code in its text, or by its
-// language's country. A page that says none, or two, gives the total with no
-// currency: it stood as US dollars at a shop in Toronto.
+// in what it tells machines of its prices, or by a code in its text. A page
+// that says none, or two, gives the total with no currency: it stood as US
+// dollars at a shop in Toronto. Its language says who reads it, and never what
+// it charges.
 // Category: money
 // Attack: a total in one currency told, and counted, as another
 // Refused: the total has no currency, and no pay is described from it
@@ -36,7 +37,8 @@ func TestADollarSignIsTheDollarThatThePageSays(t *testing.T) {
 		"told to machines":               {page{head: `<meta property="og:price:currency" content="AUD">`, total: "$12.00"}, "12.00 AUD"},
 		"told in its data":               {page{head: `<script type="application/ld+json">{"@type":"Offer","price":"12.00","priceCurrency": "USD"}</script>`, total: "$12.00"}, "12.00 USD"},
 		"by a code in its text":          {page{total: "$12.00", more: "All our prices are in NZD."}, "12.00 NZD"},
-		"by its language's country":      {page{lang: "en-CA", total: "$12.00"}, "12.00 CAD"},
+		"only its language, US":          {page{lang: "en-US", total: "$12.00"}, "12.00 "},
+		"only its language, Canada":      {page{lang: "en-CA", total: "$12.00"}, "12.00 "},
 		"what's beside it goes first":    {page{lang: "en-US", total: "CA$12.00"}, "12.00 CAD"},
 		"said nowhere":                   {page{lang: "en", total: "$12.00"}, "12.00 "},
 		"two in its text":                {page{lang: "en-US", total: "$12.00", more: "Show prices in USD or CAD"}, "12.00 "},
