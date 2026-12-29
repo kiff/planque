@@ -277,3 +277,53 @@ func TestAnExpiredFreshSignInLeavesNoFreshMarker(t *testing.T) {
 		t.Fatalf("after expiry: %s, reconnect %v, fresh from %q", g.Status, g.Reconnect, g.FreshFrom)
 	}
 }
+
+// A fresh sign-in moves only its own person's connections, and each only where it covers that connection's tools: a
+// colleague's connection on the same old account, and one that asks for a tool the new sign-in wasn't asked for, stay signed
+// out with nothing changed, for their own sign-in; the person's own that it covers comes back.
+// Category: authority
+// Attack: one person's fresh yes moving a colleague's connection to whatever account they signed in to, or a connection to a sign-in that covers less than its tools
+// Refused: only the signer's own connections that the new sign-in covers move; the others stay signed out, unchanged
+func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	person := first.signedInBy()
+	if person == "" {
+		t.Fatal("the connection's person isn't known")
+	}
+	mine := siblingOf(t, e, first, "grt_mine", "Win-back offers")
+	colleague := siblingOf(t, e, first, "grt_colleague", "A colleague's taf")
+	colleague.SignedInBy = "cy"
+	wider := siblingOf(t, e, first, "grt_wider", "Asks for more")
+	wider.Request.Connector.AskedTools = append(slices.Clone(connectionTools(first)), "DEMO_DELETE_EVERYTHING")
+	for _, o := range []*Grant{colleague, wider} {
+		if err := e.s.saveGrant(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signOut401(t, e, f, first)
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	f.noName = false
+	if st, out := connectFresh(t, e, f, g); st != 200 {
+		t.Fatalf("connect fresh: %d %v", st, out)
+	}
+	code := e.signIn(f.callback + "&status=ACTIVE")
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+first.ID+"/confirm", map[string]string{"confirm": code}, e.phone, "")
+	if st != 200 {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	if got := idsOf(out["grants"]); !slices.Equal(got, []string{first.ID, mine.ID}) {
+		t.Fatalf("the connections brought back: %v", got)
+	}
+	for _, id := range []string{colleague.ID, wider.ID} {
+		o, _ := e.s.loadGrant(ctx, tenant, id)
+		if o.Status != StatusNeedsReconnect || o.Connector.Account != first.Connector.Account || o.Request.Connector.Account != first.Request.Connector.Account {
+			t.Fatalf("%s moved: %s, account %q (was %q)", id, o.Status, o.Connector.Account, first.Connector.Account)
+		}
+	}
+	if o, _ := e.s.loadGrant(ctx, tenant, colleague.ID); o.signedInBy() != "cy" {
+		t.Fatalf("the colleague's connection is now %q's", o.signedInBy())
+	}
+}

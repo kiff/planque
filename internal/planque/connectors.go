@@ -2019,8 +2019,11 @@ func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, s
 // the new sign-in with the tools it had, in KIFF as they were, and so is
 // every other signed-out connection of the tenant that was on the same old
 // provider account, each with its own tools, registration and Card as they
-// were. It answers their ids, g's first. A connection that can't be saved
-// stays signed out, for the next fresh sign-in.
+// were, where it's the same person's who signed this yes and the new sign-in
+// covers its tools by the check an ordinary reuse makes (heldSignIn). It
+// answers their ids, g's first. A connection that can't be saved, that's
+// somebody else's, or that the new sign-in covers less stays signed out, for
+// its own sign-in.
 func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	ctx := r.Context()
 	from := g.FreshFrom
@@ -2042,10 +2045,27 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		s.log().WarnContext(ctx, "fresh sign-in: the account's other connections couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		return ids, nil
 	}
+	// Whose yes it was: only their own connections go over with it. Where that isn't known, none does.
+	person := ""
+	if g.Approval != nil {
+		person = g.Approval.Subject
+	}
 	onOld := func(o *Grant) bool {
 		return o.ID != g.ID && o.Status == StatusNeedsReconnect && !o.Reconnect && o.Request.Connector != nil && o.Connector != nil &&
 			o.Connector.Account == from && o.Connector.AccountName == "" && o.Request.Connector.Provider == g.Request.Connector.Provider &&
-			o.Request.Connector.Toolkit == g.Request.Connector.Toolkit
+			o.Request.Connector.Toolkit == g.Request.Connector.Toolkit && person != "" && o.signedInBy() == person
+	}
+	// What the new sign-in may do must cover o's tools, as for any reuse: its scopes granted, a call refused for too little
+	// access, a narrowed one's own tools; the app's usual access only where a new sign-in of o's would be that very one.
+	covers := func(o *Grant) bool {
+		held, usual, err := s.heldSignIn(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, connectionTools(o), g.ID, person)
+		if err != nil {
+			return false
+		}
+		if held == nil && usual != nil && usual.Request.Connector.sameSignIn(o.Request.Connector) {
+			held = usual
+		}
+		return held != nil && held.ID == g.ID
 	}
 	for _, it := range items {
 		var seen Grant
@@ -2055,6 +2075,13 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		// Read again, for its version: a grant someone else just changed isn't moved.
 		o, err := s.loadGrant(ctx, g.Tenant, seen.ID)
 		if err != nil || !onOld(o) {
+			continue
+		}
+		if !covers(o) {
+			o.event(s.now(), "not moved to the fresh sign-in of "+g.ID+": it covers less than this connection's tools; it signs in again by itself")
+			if err := s.saveGrant(ctx, o); err != nil {
+				s.log().WarnContext(ctx, "fresh sign-in: a connection it covers less wasn't marked", slog.String("grant", o.ID), logerr.Err(err))
+			}
 			continue
 		}
 		o.Connector = &ConnectorState{User: g.Connector.User, Session: g.Connector.Session, Account: g.Connector.Account, Tools: o.Connector.Tools,
