@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "Kunci yang Anda berikan dipakai: tidak ada kunci kedua.\n\n",
 		SignedInToF:         "Anda sudah masuk, ke akun %s: tidak ada proses masuk kedua.\n\n",
 		SignedOutF:          "%s mengeluarkan koneksi ini.\n",
+		BackOnLiveF:         "Persetujuan Anda mengembalikannya ke proses masuk yang dipakai taf Anda yang lain, di akun %s: tidak ada proses masuk baru.\n\n",
 		SignedIn:            "Anda sudah masuk: tidak ada proses masuk kedua.\n\n",
 		WillSignInF:         "Anda akan masuk di %s.\n\n",
 		MayF:                "%s boleh:\n",

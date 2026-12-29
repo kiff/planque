@@ -126,7 +126,8 @@ func TestANarrowedToolTellsKIFFTheSettingsItFixes(t *testing.T) {
 	if err := told.takeKIFFFixed(map[string]any{"insertDataOption": "OVERWRITE"}); err == nil {
 		t.Error("KIFF's call at another value than the grant's was taken")
 	}
-	// Granted before: nothing more is told, and KIFF holds it for the worst, as it did.
+	// Granted before, as its grant stands: the tool tells nothing more by itself, and its grant's next refresh gives it its
+	// settings (TestAnOlderManagedToolIsToldTheSettingsItFixesInPlace).
 	before := GrantedTool{ToolRequest: req, InputSchema: json.RawMessage(appendRow)}
 	if sendsAsNamed(&Grant{Request: managed}, before) || kiffConnection(&Grant{Request: managed}, before, "", "googlesheets").FixedArgs != nil {
 		t.Error("a tool granted before tells KIFF something new")

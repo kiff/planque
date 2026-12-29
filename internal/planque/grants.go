@@ -1850,6 +1850,9 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	// narrowed read until it holds its operation, so a call can't be the only
 	// way in. It sends the stored grant's own values, once (the stamp).
 	s.refreshRegistration(r.Context(), g)
+	// Read alone, a signed-out connection says whether its yes takes up its person's live sign-in; the owner's list never
+	// asks the provider for its rows (liveSignInFor).
+	g.takesUp = s.liveSignInFor(r.Context(), g)
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
@@ -2758,7 +2761,14 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 	said := words.ApproveRefused(askedLang(r, g))
+	g.takesUp = s.liveSignInFor(r.Context(), g)
 	lang, text, ok := g.signed(req.Digest)
+	if !ok && g.takesUp != nil {
+		// Signed over the words that say a new sign-in (the list's row, or before the live one was there): a new sign-in,
+		// as they read.
+		g.takesUp = nil
+		lang, text, ok = g.signed(req.Digest)
+	}
 	if !ok {
 		writeWorded(w, http.StatusConflict, CodeApprovalNotThis, "the signed digest is not this grant's: nothing was granted", said.NotThis)
 		return
@@ -2837,6 +2847,18 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	if fresh && !g.signingInAgain() {
 		s.connectFreshConnector(w, r, sr, g)
+		return
+	}
+	if g.takesUp != nil && !fresh && g.Status == StatusNeedsReconnect && !g.Reconnect {
+		switch {
+		case text == "":
+			// Only over the words that say so: a yes to the request alone never takes a sign-in up.
+			writeWorded(w, http.StatusConflict, CodeApprovalNotThis, "a yes that takes up a live sign-in is signed over its words (digest_v 2): nothing was granted", said.NotThis)
+		case sr.approval.Subject == "" || sr.approval.Subject != g.takesUp.signedInBy():
+			writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+		default:
+			s.takeUpLive(w, r, sr, g)
+		}
 		return
 	}
 	if g.Request.Connector != nil {
@@ -5142,7 +5164,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		slog.Int("shares_most", most), slog.Int("shares_named", named),
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
 	if q.Has("grant") || q.Has("digest") {
-		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
+		s.grantByDigest(w, r, gs, q.Get("grant"), q.Get("digest"))
 		return
 	}
 	if !ended {
@@ -5165,10 +5187,17 @@ const CodeDigestNotThis = "digest_not_this"
 // planque's own for this grant, found by working their digest out again, never the asker's; the rest of the row is in the
 // reader's language, as in the list. Every other digest is refused in one way, so nothing is shown in its place and the
 // answer tells nobody which part didn't fit.
-func (s *Server) grantByDigest(w http.ResponseWriter, gs []grantView, id, sum string) {
+func (s *Server) grantByDigest(w http.ResponseWriter, r *http.Request, gs []grantView, id, sum string) {
 	if i := slices.IndexFunc(gs, func(v grantView) bool { return v.ID == id && takesApproval(v.of.Status) }); i >= 0 {
 		v := gs[i]
 		lang, ok := v.of.wordsOf(sum)
+		// The one connection asked for by its digest: a phone asked for the yes that takes up its person's live
+		// sign-in reads those words, which the list's rows never look for (liveSignInFor).
+		if !ok && v.of.Status == StatusNeedsReconnect && v.of.takesUp == nil {
+			if v.of.takesUp = s.liveSignInFor(r.Context(), v.of); v.of.takesUp != nil {
+				lang, ok = v.of.wordsOf(sum)
+			}
+		}
 		if ok = ok && s.DigestV2; ok {
 			v.Lang, v.Text = v.of.shown(lang)
 			v.Digest, v.DigestV = sum, 2

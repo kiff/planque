@@ -2,8 +2,11 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/connector"
@@ -88,6 +91,117 @@ func (g *Grant) backToSignedOut() {
 	askedWordsBack(g)
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.SignedOutOf = StatusNeedsReconnect, false, "", "", nil
 	g.HeldUntil, g.ConfirmHash, g.ConfirmBy, g.Picking = time.Time{}, "", time.Time{}, nil
+}
+
+// liveSignInFor is the sign-in that g's yes takes up in place of a new one, or nil: g is a managed app's connection its app
+// signed out, and its person holds one other sign-in at that app that works now, at the same account, on four conditions:
+// the same person's own, never a colleague's; one account at the app, so where they're signed in at two none is
+// picked; one sign-in there; and the app's provider and the app itself still take it (reuseSignInWorks). Nothing more is
+// granted: the connection keeps its tools and Card, and each call is decided as before.
+func (s *Server) liveSignInFor(ctx context.Context, g *Grant) *Grant {
+	if g.Status != StatusNeedsReconnect || g.Reconnect || g.Request.Connector == nil {
+		return nil
+	}
+	who, account := g.signedInBy(), accountLabel(g)
+	if who == "" || account == "" {
+		return nil
+	}
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
+	if err != nil {
+		return nil
+	}
+	var found *Grant
+	accounts, signIns := map[string]bool{}, map[string]bool{}
+	for _, it := range items {
+		var o Grant
+		if json.Unmarshal(it.Doc, &o) != nil || o.ID == g.ID || o.Request.Connector == nil || o.Status != StatusConnected ||
+			!o.holdsSignIn(s.now()) || o.signedInBy() != who || o.Request.Connector.Provider != g.Request.Connector.Provider ||
+			o.Request.Connector.Toolkit != g.Request.Connector.Toolkit {
+			continue
+		}
+		accounts[strings.ToLower(accountLabel(&o))] = true
+		if strings.EqualFold(accountLabel(&o), account) {
+			signIns[o.Connector.Account] = true
+			if found == nil {
+				c := o
+				found = &c
+			}
+		}
+	}
+	if found == nil || len(accounts) != 1 || len(signIns) != 1 {
+		return nil
+	}
+	// What the sign-in may do must cover this connection's tools, by the check that an ordinary reuse makes (heldSignIn):
+	// its scopes granted, a refusal for too little access, and a narrowed one's own tools. One that covers less is a new
+	// sign-in, and never words that say it's back.
+	// The app's usual access passed over for a tool that writes counts where a new sign-in would be that very one
+	// (sameSignIn), as there; one the vendor refused for too little access is never that.
+	held, usual, err := s.heldSignIn(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, connectionTools(g), found.ID, who)
+	if err != nil {
+		return nil
+	}
+	if held == nil && usual != nil && usual.Request.Connector.sameSignIn(g.Request.Connector) {
+		held = usual
+	}
+	if held == nil || held.ID != found.ID {
+		return nil
+	}
+	if s.checkConnector(ctx, found) != nil || s.reuseSignInWorks(ctx, found) != nil {
+		return nil
+	}
+	return found
+}
+
+// connectionTools are the slugs of the provider's tools g's connection was asked for, or holds.
+func connectionTools(g *Grant) []string {
+	c := g.Request.Connector
+	if c != nil && len(c.AskedTools) > 0 {
+		return c.AskedTools
+	}
+	var out []string
+	tools := []connector.Tool(nil)
+	switch {
+	case c != nil && len(c.Tools) > 0:
+		tools = c.Tools
+	case g.Connector != nil:
+		tools = g.Connector.Tools
+	}
+	for _, t := range tools {
+		out = append(out, t.Slug)
+	}
+	return out
+}
+
+// takeUpLive is g's yes taking up its person's live sign-in (g.takesUp) at the same account: g is connected on it again,
+// with its own tools and Card, and no vendor page is opened. The sign-in g was signed out of is ended by nothing here: it's
+// on the same account as the live one, and at the app ending one sign-in of an account ends them all, so it goes with that
+// account's last connection, by the removal that ends it.
+func (s *Server) takeUpLive(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant) {
+	ctx := r.Context()
+	o := g.takesUp
+	tools := []connector.Tool(nil)
+	if g.Connector != nil {
+		tools = g.Connector.Tools
+	}
+	// What's known of the sign-in's access goes over whole: the connection keeps only its own tools.
+	c := *o.Connector
+	c.Tools = tools
+	g.Connector = &c
+	g.Request.Connector.Account = o.Connector.Account
+	var err error
+	if g.Digest, err = digest(g.Request); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	a := sr.approval
+	g.Approval, g.SignedIn, g.SignedInBy = &a, true, o.signedInBy()
+	g.Status, g.Reason, g.HeldUntil, g.SignedOutAt, g.SignedOutCause, g.SignedOutOf = StatusConnected, "", time.Time{}, time.Time{}, "", nil
+	g.event(s.now(), "back on the live sign-in of "+o.ID+" at the same account, approved "+a.Who()+": no new sign-in, its tools and Card as they were")
+	if err := s.saveGrant(ctx, g); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
 // signedInAgain is g's new sign-in done: what the connection knows of its app's tools goes over to it.

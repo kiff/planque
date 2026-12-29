@@ -16,10 +16,10 @@ import (
 // kiffRegistration names the relay-owned fields planque registers each tool
 // with: its app (K4), the name its people know it by, its vendor's destructive hint, its vendor pins
 // (step 3), the operation a broad tool is narrowed to (kiffFixed), and whether
-// its arguments are the vendor's own (sendsAsNamed). A
+// its arguments are the vendor's own (sendsAsNamed), with the plain settings a managed app's narrowed tool fixes (Settings). A
 // grant whose tools were registered before them carries an older stamp, and
 // is updated in place (refreshRegistration).
-const kiffRegistration = "app-pins-fixed-args-4"
+const kiffRegistration = "app-pins-fixed-args-5"
 
 // skRegistration keeps, beside a grant, the version its tools were last
 // updated with in KIFF. It's its own item, never the grant's record, so the
@@ -74,6 +74,14 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 	if err != nil {
 		s.log().WarnContext(ctx, "registration not updated: no connector key", slog.String("grant", g.ID))
 		return
+	}
+	// Saved on the grant before KIFF is told, so a call that KIFF sends them back on is taken (takeKIFFFixed). A save that
+	// another write beat tells KIFF nothing, and the next call or read tries again.
+	if g.keepSettings() {
+		if err := s.saveGrant(ctx, g); err != nil {
+			s.log().InfoContext(ctx, "registration not updated: the settings its tools fix weren't kept", slog.String("grant", g.ID), logerr.Err(err))
+			return
+		}
 	}
 	app, name, done := s.appSlug(g), s.signedAppName(g), true
 	for _, t := range g.Tools {
@@ -133,4 +141,21 @@ func (s *Server) refreshAll(ctx context.Context, gs []*Grant) {
 		}(g)
 	}
 	wg.Wait()
+}
+
+// keepSettings gives each of g's managed app's narrowed tools that was granted before its settings were kept the ones its grant
+// already fixes, as a tool granted today has them (plainSettings): nothing it calls with changes, and KIFF is told what the
+// vendor will do (a row added), not the worst it could (cells written over). It says whether any tool changed.
+func (g *Grant) keepSettings() bool {
+	changed := false
+	for i := range g.Tools {
+		t := &g.Tools[i]
+		if t.Connector == nil || !t.narrowed() || len(t.Settings) > 0 {
+			continue
+		}
+		if kept := plainSettings(t.ToolRequest); len(kept) > 0 {
+			t.Settings, changed = kept, true
+		}
+	}
+	return changed
 }

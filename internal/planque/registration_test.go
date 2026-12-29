@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/store"
@@ -284,5 +285,58 @@ func TestReadingAGrantThatIsNotConnectedSendsKIFFNothing(t *testing.T) {
 				t.Fatalf("a %s grant's read sent KIFF %s, %d PATCHes", status, c.FixedArgs, e.kiff.PatchTries)
 			}
 		})
+	}
+}
+
+// A managed app's narrowed tool granted before its settings were kept (a sheet's row added, which KIFF held as a delete) gets
+// them at its grant's next refresh, once: kept on the grant before KIFF is told, so the relay takes KIFF's call that carries them
+// back, and KIFF is told each at the value the grant pins. Nothing it calls with changes.
+//
+// Fails when the refresh tells KIFF nothing new for it, tells KIFF before the grant keeps them, or asks again once stamped.
+func TestAnOlderManagedToolIsToldTheSettingsItFixesInPlace(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}
+	req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: "add_row",
+		Arguments: map[string]Argument{"spreadsheet_id": {Path: "spreadsheet_id", Type: "string"}, "values": {Path: "values", Type: "array"}},
+		Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`), "range.sheet": json.RawMessage(`"Quotes"`)}}
+	add := GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}}
+	g.Tools = append(g.Tools, add)
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: add.Name, Tool: add.Name, URL: g.Audience}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-fixed-args-4"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.refreshRegistration(ctx, g)
+	c, _ := e.kiff.Connection(tenant, add.Name)
+	if string(c.FixedArgs) != `{"insertDataOption":"INSERT_ROWS"}` {
+		t.Fatalf("KIFF holds %s, want the setting the grant fixes, and not the one inside another argument", c.FixedArgs)
+	}
+	stored, err := e.s.loadGrant(ctx, tenant, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept *GrantedTool
+	for i := range stored.Tools {
+		if stored.Tools[i].Name == add.Name {
+			kept = &stored.Tools[i]
+		}
+	}
+	if kept == nil || len(kept.Settings) != 1 || kept.Settings[0] != "insertDataOption" {
+		t.Fatalf("the grant keeps %+v", kept)
+	}
+	args := map[string]any{"insertDataOption": "INSERT_ROWS", "values": []any{}}
+	if err := kept.takeKIFFFixed(args); err != nil || args["insertDataOption"] != nil {
+		t.Fatalf("KIFF's call with the setting back: %v, %v", err, args)
+	}
+	for _, other := range stored.Tools {
+		if other.Name != add.Name && len(other.Settings) > 0 {
+			t.Fatalf("%s: settings %v for a tool that isn't a managed app's", other.Name, other.Settings)
+		}
+	}
+	tries := e.kiff.PatchTries
+	e.s.refreshRegistration(ctx, stored)
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("asked again: %d PATCHes, was %d", e.kiff.PatchTries, tries)
 	}
 }
