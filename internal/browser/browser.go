@@ -928,8 +928,9 @@ func Read(p Page) string {
 // agent: a password, a card number or security code, a one-time code.
 // TypedFree says that what step types goes into a field of p that isn't a
 // person's detail: not one by its input type or autocomplete token
-// (Personal), nor a password, card or code, nor any field of a form whose
-// mark says its host alone because it holds a person's details. A search box,
+// (Personal), in a form or in none, nor a password, card or code, nor any
+// field of a form whose mark says its host alone, whether for the details it
+// holds, for a host that can't be read, or with no kinds read. A search box,
 // or a field of a form the mark can say ahead, is free; any other step, or a
 // field the read doesn't have, isn't.
 func TypedFree(p Page, step Step) bool {
@@ -938,7 +939,7 @@ func TypedFree(p Page, step Step) bool {
 	}
 	for _, f := range p.Fields {
 		if f.Ref == step.Fill {
-			return !f.Personal && !Secret(f) && (f.Form == nil || !f.Form.HostOnly() || len(f.Form.Holds) == 0)
+			return !f.Personal && !Secret(f) && (f.Form == nil || !f.Form.HostOnly())
 		}
 	}
 	return false
