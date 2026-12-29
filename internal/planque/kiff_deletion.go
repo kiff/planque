@@ -196,7 +196,10 @@ func (s *Server) haltForDeletion(w http.ResponseWriter, r *http.Request, tenant,
 			continue
 		}
 		held := *g
-		g.Status, g.TokenOf, g.Reconnect, g.FreshFrom = StatusNeedsReconnect, "", false, ""
+		if g.Reconnect {
+			g.backToSignedOut()
+		}
+		g.Status, g.TokenOf = StatusNeedsReconnect, ""
 		g.Reason = "the account was deleted; restored, it needs a new sign-in"
 		g.SignedOutAt = s.now().UTC().Truncate(time.Second)
 		g.SignedOutCause = CauseAccountDeleted

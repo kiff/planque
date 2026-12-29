@@ -1476,6 +1476,9 @@ type grantView struct {
 	Title  string `json:"title"`
 	Since  string `json:"since,omitempty"`
 	Status string `json:"status"`
+	// NewSignIn is, on a list's signed-out connection whose person said yes to a new sign-in, how far that one is: approved,
+	// or signed_in while the device that made it hasn't confirmed it. So a reader tells "not yet" from "never finished".
+	NewSignIn string `json:"new_sign_in,omitempty"`
 	// Entry is the catalog entry for the grant's app: the one its request
 	// names, else the one planque recorded or finds for it (entry.go), empty
 	// when that's unclear. Provider is the connection provider behind it. So
@@ -1727,7 +1730,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 		}
 		return s.chromeTargets(ctx, g.Tenant)
 	})
-	if g.Status == StatusNeedsReconnect && g.Request.Connector != nil {
+	if g.statusListed() == StatusNeedsReconnect && g.Request.Connector != nil {
 		v.Reconnect = "same"
 		if freshOnly(g) {
 			v.Reconnect = "fresh"
@@ -1746,7 +1749,8 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 // freshOnly: g is a signed-out managed connection that can't sign in again,
 // because no name was kept for its account to hold a new sign-in to.
 func freshOnly(g *Grant) bool {
-	return g.Status == StatusNeedsReconnect && g.Request.Connector != nil && g.Connector != nil && g.Connector.Account != "" && g.Connector.AccountName == ""
+	was := g.signedOutOf()
+	return g.statusListed() == StatusNeedsReconnect && was != nil && was.Account != "" && was.AccountName == ""
 }
 
 // statusWords is a grant's status as the owner reads it, one line for any
@@ -1790,10 +1794,7 @@ func statusIn(lang string, g *Grant) string {
 		}
 		return w.ToolsBeingChosen
 	case StatusNeedsReconnect:
-		if vendorEndedIt(g) {
-			return fmt.Sprintf(w.SignedOutByF, vendorName(g))
-		}
-		return w.SignedOut
+		return signedOutWords(w, g)
 	case StatusApproved:
 		if g.Approval != nil && g.Approval.Tap {
 			return w.WaitingForYou // a page opened by a tap: nobody approved anything
@@ -1810,6 +1811,13 @@ func statusIn(lang string, g *Grant) string {
 		return w.Disconnected
 	}
 	return g.Status
+}
+
+func signedOutWords(w words.Approval, g *Grant) string {
+	if vendorEndedIt(g) {
+		return fmt.Sprintf(w.SignedOutByF, vendorName(g))
+	}
+	return w.SignedOut
 }
 
 // getGrant shows a grant to its account: to a person's session or an
@@ -2406,6 +2414,11 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 	if g.abandonedDraft(s.now()) {
 		return s.endDraft(ctx, g, "no tools were asked for within a week of Setup's reads; the sign-in was revoked")
 	}
+	if g.signingInAgain() && s.overdue(g) {
+		// A new sign-in for a signed-out connection that wasn't finished, or never confirmed: it goes, and the connection
+		// waits signed out as it was. It never fails: its tools and its Card weren't the new sign-in's to lose.
+		return false, s.endNewSignIn(ctx, g, "the new sign-in wasn't finished in time; still waiting for the owner to sign in again")
+	}
 	var reason string
 	held := g.SignedIn && (g.Status == StatusListed || g.Status == StatusPending)
 	switch {
@@ -2413,21 +2426,6 @@ func (s *Server) expire(ctx context.Context, g *Grant) (ended bool, err error) {
 		reason = "the sign-in deadline passed; the connector was disabled"
 	case held && !g.HeldUntil.IsZero() && s.now().After(g.HeldUntil):
 		reason = "its tools were not approved within a day; the sign-in was revoked"
-	case g.Status == StatusSignedIn && g.Reconnect && s.now().After(g.ConfirmBy):
-		// A new sign-in for a grant its vendor signed out, never confirmed:
-		// that token goes, and the grant waits for a sign-in again.
-		if err := s.revokeNow(ctx, g); err != nil {
-			return false, err
-		}
-		was := *g
-		g.ConfirmHash, g.ConfirmBy = "", time.Time{}
-		g.Status, g.Reconnect, g.FreshFrom = StatusNeedsReconnect, false, ""
-		g.event(s.now(), "the new sign-in was not confirmed in time; still waiting for the owner to sign in again")
-		if err := s.saveGrant(ctx, g); err != nil {
-			*g = was
-			return false, err
-		}
-		return false, nil
 	case g.Status == StatusSignedIn && s.now().After(g.ConfirmBy):
 		reason = "the sign-in was not confirmed in time; its token was revoked"
 	case g.waitsForSignIn() && s.overdue(g):
@@ -2826,7 +2824,18 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	}
 
-	if fresh {
+	if g.signingInAgain() && !g.goesOnWith(sr.approval, fresh, s.now()) {
+		// Another press while a new sign-in is under way, from this device or another: that one ends, and this yes starts
+		// its own, as from signed out.
+		if g.Approval == nil || !g.Approval.SameSigner(sr.approval) {
+			g.SignInsAfter = s.now().UTC() // the other device's link connects nothing now
+		}
+		if err := s.endNewSignIn(r.Context(), g, "a new sign-in was asked for "+sr.approval.Who()+"; the unfinished one ended"); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if fresh && !g.signingInAgain() {
 		s.connectFreshConnector(w, r, sr, g)
 		return
 	}
@@ -2886,9 +2895,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		writeJSON(w, http.StatusOK, s.view(r, g))
 		return
 	}
-	if g.Status == StatusSignedIn && g.Account != "" && text != "" && text == namesAccount(g, sr.approval.Lang) &&
-		g.Approval != nil && g.Approval.SameSigner(sr.approval) && s.now().Before(g.ConfirmBy) &&
-		(picked(g) == nil || g.Picking != nil && len(g.Picking.Files) > 0) {
+	if g.confirmsAgain(sr.approval, s.now()) {
 		// (An app that reaches only picked files resumes once they're picked:
 		// before, there's nothing to confirm, and the sign-in starts again.)
 		// The device that approved approves again while the sign-in waits for
@@ -2977,6 +2984,7 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	case g.Status == StatusNeedsReconnect:
 		// The same tools, signed again: the sign-in that follows connects
 		// the grant again, with no change in KIFF. This device confirms it.
+		g.keepSignedOut()
 		g.Approval, g.Reconnect = &a, true
 		g.event(s.now(), "a new sign-in was approved "+a.Who()+" to reconnect")
 	case g.goesOnElsewhere(a):
@@ -2987,6 +2995,9 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	if g.Status != StatusConnected {
 		g.Status, g.ClientID = StatusApproved, clientID
+		if g.Reconnect {
+			g.HeldUntil = exp.UTC()
+		}
 	}
 	if err := s.saveGrant(r.Context(), g); err != nil {
 		s.fail(w, r, err)
@@ -3156,13 +3167,13 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.callbackRefused(r, g.ID, "code_refused")
-		s.failGrant(r.Context(), g, "the sign-in code was not accepted: "+err.Error())
+		s.signInFailed(r.Context(), g, "the sign-in code was not accepted: "+err.Error())
 		s.page(w, lang, http.StatusBadGateway, l.NotConnected, l.NotFinished(hostOf(g.Vendor.Issuer)))
 		return
 	}
 	if s.AppReturn == "" {
 		s.callbackRefused(r, g.ID, "no_app_return")
-		s.failGrant(r.Context(), g, "planque has no app to confirm sign-ins with (PLANQUE_APP_RETURN)")
+		s.signInFailed(r.Context(), g, "planque has no app to confirm sign-ins with (PLANQUE_APP_RETURN)")
 		s.page(w, lang, http.StatusInternalServerError, l.NotConnected, l.CantConfirm)
 		return
 	}
@@ -3183,10 +3194,11 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 					_ = s.revokeToken(r.Context(), g, t.tok, t.hint)
 				}
 			}
-			g.Status, g.Reconnect, g.FreshFrom = StatusNeedsReconnect, false, ""
-			g.event(s.now(), otherAccount(g, tok)+" was refused; still waiting for the owner to sign in again")
+			refused, page := otherAccount(g, tok), otherAccountPage(l, g, tok)
+			g.backToSignedOut()
+			g.event(s.now(), refused+" was refused; still waiting for the owner to sign in again")
 			_ = s.saveGrant(r.Context(), g)
-			s.page(w, lang, http.StatusConflict, l.NotConnected, otherAccountPage(l, g, tok)+" "+l.SignInTafAccount)
+			s.page(w, lang, http.StatusConflict, l.NotConnected, page+" "+l.SignInTafAccount)
 			return
 		}
 		// The token the vendor ended goes; the new one takes its place.
@@ -3217,7 +3229,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	code := oauth.Random(24)
 	sum := sha256.Sum256([]byte(code))
 	g.Account, g.ConfirmHash, g.ConfirmBy = tok.Account, hex.EncodeToString(sum[:]), s.now().Add(signInTTL).UTC()
-	g.Status = StatusSignedIn
+	g.Status, g.HeldUntil = StatusSignedIn, time.Time{}
 	if g.Account != "" {
 		// From here the words the phone signs name the account the sign-in
 		// is in, so an approval before the confirm (a resume, when the way
@@ -3353,7 +3365,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 	g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 	if g.Reconnect {
 		// Signed in again: the same tools, still in KIFF, now with this token.
-		g.Reconnect, g.Reason = false, ""
+		g.Reconnect, g.Reason, g.SignedOutOf = false, "", nil
 		g.Status, g.HeldUntil = StatusConnected, time.Time{}
 		g.event(s.now(), "connected again with the new sign-in; its tools are as they were")
 		if err := s.saveGrant(r.Context(), g); err != nil {
@@ -4568,6 +4580,10 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 	// its sign-in from this one read, with no read of its own.
 	for _, g := range all {
 		v := s.view(r, g)
+		if g.signingInAgain() {
+			// Signed out until the new sign-in is done, and how far that one is.
+			v.NewSignIn, v.Status, v.StatusWords = g.Status, StatusNeedsReconnect, signedOutWords(words.Approve(words.Pick("", r.Header.Get("Accept-Language"))), g)
+		}
 		s.fillRow(r, g, &v, uses[g.ID], true, chromes)
 		shared := sharedSignInsOf(g, all)
 		v.SharesSignIn = &shared
@@ -4820,7 +4836,7 @@ func custodyOf(g *Grant) string {
 }
 
 func connectionOf(g *Grant) connection {
-	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.statusSaid()}
+	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.statusListed()}
 	c.Custody = custodyOf(g)
 	switch c.Kind {
 	case KindVendorSignIn:
@@ -4888,8 +4904,8 @@ func (s *Server) setupGrantOf(g *Grant) setupGrant {
 // as one the account has would say it's connected when it isn't. The same set
 // the apps call a taf's connections.
 func holdsSignIn(g *Grant) bool {
-	switch g.Status {
-	case StatusConnected, StatusListed, StatusNeedsReconnect:
+	switch g.statusListed() {
+	case StatusConnected, StatusConnecting, StatusListed, StatusNeedsReconnect:
 		return true
 	case StatusPending:
 		return g.SignedIn
@@ -5442,6 +5458,10 @@ func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	g.SignInsAfter = s.now().UTC()
 	who := sr.approval.Who()
+	at := g
+	if g.signingInAgain() {
+		at = g.newSignIn()
+	}
 	switch {
 	case g.renewing():
 		s.endRenewal(ctx, g, "the owner cancelled the new sign-in "+who)
@@ -5450,7 +5470,7 @@ func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedR
 		return
 	case g.Status == StatusSignedIn:
 		// Back from the vendor, never confirmed: its token goes now, not when its confirm would have lapsed.
-		problems := s.revoke(ctx, g)
+		problems := s.revoke(ctx, at)
 		g.ConfirmHash, g.ConfirmBy = "", time.Time{}
 		askedWordsBack(g)
 		what := "the owner cancelled the sign-in " + who + "; the sign-in nobody confirmed was revoked"
@@ -5464,7 +5484,7 @@ func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedR
 		// A managed connector's sign-in is a connection at the provider already: it's disabled there too, so a page
 		// finished at the provider after Cancel grants nothing either.
 		if g.Connector != nil {
-			if err := s.revokeConnector(ctx, g); err != nil {
+			if err := s.revokeConnector(ctx, at); err != nil {
 				what += "; the provider's connection could not be disabled yet: " + err.Error()
 			}
 		}
@@ -5482,7 +5502,7 @@ func (s *Server) cancelSignIn(w http.ResponseWriter, r *http.Request, sr signedR
 	}
 	g.Approval, g.HeldUntil = nil, time.Time{}
 	if g.Reconnect {
-		g.Status, g.Reconnect = StatusNeedsReconnect, false
+		g.backToSignedOut()
 	} else {
 		g.Status = StatusPending
 		// A managed connector's sign-in that never connected is let go, so approving again starts a new one.
