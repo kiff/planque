@@ -3,8 +3,10 @@ package browser
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -208,6 +210,57 @@ func sentAddress(raw, sent string) *asSent {
 		own.frag[pair] = true
 	}
 	return own
+}
+
+// HiddenPairs are the pairs of an https address, in its query and after its #, whose value MaskURL hides by the pair's
+// name alone, as they stand there. One whose value has a key's own shape isn't among them: it's hidden whoever wrote it.
+func HiddenPairs(raw string) []string {
+	base, frag, _ := strings.Cut(raw, "#")
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil
+	}
+	var out []string
+	add := func(raw string, mask func(string, map[string]bool) string) {
+		for _, pair := range strings.FieldsFunc(raw, func(r rune) bool { return r == '&' || r == ';' }) {
+			if _, value, _ := strings.Cut(pair, "="); value != "" && mask(pair, nil) != pair && !keyShaped(value) {
+				out = append(out, pair)
+			}
+		}
+	}
+	add(u.RawQuery, maskQuery)
+	route, query, _ := strings.Cut(frag, "?")
+	if strings.Contains(route, "=") && !fragmentWholeKey(route) {
+		add(route, maskFragmentPairs)
+	}
+	add(query, maskFragmentPairs)
+	return out
+}
+
+// keyShaped: value reads as a key by itself, whatever its name.
+func keyShaped(value string) bool {
+	plain, err := url.QueryUnescape(value)
+	return err != nil || !utf8.ValidString(plain) || fragmentKey(value) || fragmentWholeKey(value) || holdsCredential(value)
+}
+
+// withWrote is own with the pairs that the page wrote into its address itself (Page.Wrote), of those that HiddenPairs
+// has there.
+func (own *asSent) withWrote(raw string, wrote []string) *asSent {
+	if len(wrote) == 0 {
+		return own
+	}
+	out := &asSent{query: map[string]bool{}, frag: map[string]bool{}}
+	if own != nil {
+		out.path = own.path
+		maps.Copy(out.query, own.query)
+		maps.Copy(out.frag, own.frag)
+	}
+	for _, pair := range HiddenPairs(raw) {
+		if slices.Contains(wrote, pair) {
+			out.query[pair], out.frag[pair] = true, true
+		}
+	}
+	return out
 }
 
 // rootPath is an address's path as a browser writes it.

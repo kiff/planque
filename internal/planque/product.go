@@ -85,7 +85,7 @@ func (s *Server) browseProduct(ctx context.Context, g *Grant, p permit.Permit, s
 func (s *Server) keepProduct(ctx context.Context, g *Grant, p permit.Permit, site string, page browser.Page, way string) (string, any) {
 	pr, why := browser.CheckProduct(page.Product)
 	if why != "" {
-		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": toldURL(ctx, realURL(page)), "title": browser.MaskShown(page.Title, ""),
+		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": toldPage(ctx, page), "title": browser.MaskShown(page.Title, ""),
 			"product": nil, "code": browser.CodeNoProduct, "why": why}, page))
 	}
 	rec := productRecord{ID: productReadID(), Tenant: g.Tenant, Grant: g.ID, Agent: g.Request.Agent, Run: p.Run, Op: p.Op,

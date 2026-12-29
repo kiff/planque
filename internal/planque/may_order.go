@@ -35,7 +35,7 @@ func (s *Server) shown(ctx context.Context, sess browser.Session, page browser.P
 	if s.asksOfOrders(ctx, sess) {
 		out = browser.Shown(page, maxPageText)
 	}
-	if told := toldURL(ctx, realURL(page)); told != "" {
+	if told := toldPage(ctx, page); told != "" {
 		out.URL = told
 	}
 	return out

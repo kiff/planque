@@ -41,3 +41,37 @@ func TestATafsOwnAddressComesBackAsItSentIt(t *testing.T) {
 		}
 	}
 }
+
+// What a page wrote into its own address stands in it, pair by pair as the browser said it, and nothing beside it.
+// Category: a sign-in's code
+// Attack: a value with a key's shape is said to be the page's own, or one that isn't there
+// Refused: that value is masked
+func TestWhatAPageWroteInItsAddressIsTold(t *testing.T) {
+	const (
+		key = "AbCdEfGh12345678AbCdEfGh12345678x"
+		at  = "https://weather.example/forecast"
+	)
+	for name, c := range map[string]struct {
+		page, sent string
+		wrote      []string
+		want       string
+	}{
+		"after its #":              {at + "#area_type=offices&area_code=130000", "", []string{"area_code=130000"}, at + "#area_type=offices&area_code=130000"},
+		"a route after its #":      {at + "#/p?area_code=130000", "", []string{"area_code=130000"}, at + "#/p?area_code=130000"},
+		"a query":                  {at + "?area_code=130000", "", []string{"area_code=130000"}, at + "?area_code=130000"},
+		"beside what the taf sent": {at + "?code=7#area_code=130000", at + "?code=7", []string{"area_code=130000"}, at + "?code=7#area_code=130000"},
+		"beside one that it isn't": {at + "#area_code=130000&access_token=99", "", []string{"area_code=130000"}, at + "#area_code=130000&access_token=%5Bmasked%5D"},
+		"a key's shape":            {at + "#code=" + key, "", []string{"code=" + key}, at + "#code=%5Bmasked%5D"},
+		"another value":            {at + "#area_code=140000", "", []string{"area_code=130000"}, at + "#area_code=%5Bmasked%5D"},
+		"its path isn't a pair":    {at + "/" + key + "#area_code=1", "", []string{"area_code=1", key}, at + "/%5Bmasked%5D#area_code=1"},
+		"a card number":            {at + "#card_token=4242424242424242", "", []string{"card_token=4242424242424242"}, MaskText(at + "#card_token=4242424242424242")},
+		"a browser of before":      {at + "#area_code=130000", "", nil, at + "#area_code=%5Bmasked%5D"},
+	} {
+		if got := AnswerURLWritten(c.page, c.sent, c.wrote); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+	if got := Mask(Page{URL: at, Wrote: []string{"area_code=1"}}, 0); got.Wrote != nil {
+		t.Errorf("an answer has them: %v", got.Wrote)
+	}
+}

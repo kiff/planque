@@ -74,3 +74,41 @@ func TestATafReadsItsOwnAddressBack(t *testing.T) {
 		t.Errorf("a page that went there by itself: %s", out)
 	}
 }
+
+// What the browser says that a page wrote into its own address is told whole, whichever tool reads the page, and that
+// address opens the same place again. What's kept of the page, and a link's address, have it hidden as before.
+func TestWhatAPageWroteInItsAddressIsToldWhole(t *testing.T) {
+	const (
+		plain  = "https://shop.example/forecast"
+		place  = plain + "#area_type=offices&area_code=130000"
+		beside = plain + "/b"
+		both   = beside + "#area_code=130000&access_token=SECRET9"
+	)
+	hidden := browser.AnswerURL(place)
+	e := newBrowserEnv(t)
+	g := e.connect()
+	wrote := []string{"area_code=130000"}
+	e.b.Pages = map[string]browser.Page{
+		plain:  {URL: hidden, At: place, Wrote: wrote, Title: "Forecast", Text: "Tokyo: rain", Links: []browser.Link{{Ref: "l1", Label: "Tokyo", URL: hidden, At: place}}},
+		place:  {URL: hidden, At: place, Title: "Forecast", Text: "Tokyo: rain, opened at its place"},
+		beside: {URL: browser.AnswerURL(both), At: both, Wrote: wrote, Title: "Forecast", Text: "Tokyo: rain"},
+	}
+	at := func(sc map[string]any) any {
+		if p, ok := sc["page"].(map[string]any); ok {
+			return p["url"]
+		}
+		return sc["url"]
+	}
+	for _, tool := range []string{browseOpen, browseRead, browseCheckout} {
+		out, sc := e.call(g, tool, map[string]any{"url": plain})
+		if code(sc) != "" || at(sc) != place || strings.Contains(out, `"wrote"`) {
+			t.Errorf("%s: %v: %s", tool, at(sc), out)
+		}
+	}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": place}); code(sc) != "" || !strings.Contains(out, "opened at its place") || at(sc) != place {
+		t.Errorf("the address it was told: %s", out)
+	}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": beside}); at(sc) != beside+"#area_code=130000&access_token=%5Bmasked%5D" || strings.Contains(out, "SECRET9") {
+		t.Errorf("one beside it: %v", at(sc))
+	}
+}

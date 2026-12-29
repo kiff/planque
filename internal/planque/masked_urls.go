@@ -76,7 +76,7 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	// The hosted browser hides them itself, and says the real one beside each
 	// (browser.Page.At).
 	raws := []string{realURL(page)}
-	told := []string{toldURL(ctx, raws[0])}
+	told := []string{toldPage(ctx, page)}
 	for _, l := range page.Links {
 		at := behind(l.At, l.URL)
 		raws, told = append(raws, at), append(told, answerURL(at))

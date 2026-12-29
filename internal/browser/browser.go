@@ -38,6 +38,11 @@ type Page struct {
 	// drops it, so no answer has it.
 	URL   string `json:"url"`
 	At    string `json:"at,omitempty"`
+	// Wrote are the hidden pairs of that address which the page wrote there
+	// itself once it was open: a region, a tab. The worker says them (its
+	// written), for planque alone, which tells them whole (AnswerURLWritten).
+	// Mask drops them.
+	Wrote []string `json:"wrote,omitempty"`
 	Title string `json:"title"`
 	// Text is the page's readable text, cut by the worker at a size.
 	Text     string    `json:"text,omitempty"`
@@ -897,7 +902,7 @@ func Mask(p Page, maxText int) Page {
 	out.Text = MaskShown(p.Text, "")
 	// The page's own address and every link's, as the tree read already masks links: a sign-in, reset or magic link's
 	// token= or key= never reaches the taf whole.
-	out.URL, out.At = maskAddress(p.URL), ""
+	out.URL, out.At, out.Wrote = maskAddress(p.URL), "", nil
 	if p.Links != nil {
 		out.Links = make([]Link, len(p.Links))
 		for i, l := range p.Links {
@@ -993,6 +998,12 @@ func AnswerURL(raw string) string { return answerURL(raw, nil) }
 // AnswerURLAsSent is AnswerURL for the page that a taf asked for with the address sent: what it sent stands in it as
 // it wrote it, for that same address alone, since those are its own words. A card number is masked in it all the same.
 func AnswerURLAsSent(raw, sent string) string { return answerURL(raw, sentAddress(raw, sent)) }
+
+// AnswerURLWritten is AnswerURLAsSent, with the pairs that the page wrote into its address itself (Page.Wrote) as they
+// stand: what a page keeps there of what it shows is no key, whatever its name.
+func AnswerURLWritten(raw, sent string, wrote []string) string {
+	return answerURL(raw, sentAddress(raw, sent).withWrote(raw, wrote))
+}
 
 func answerURL(raw string, own *asSent) string {
 	if m := maskURL(raw, own); m != "" {
