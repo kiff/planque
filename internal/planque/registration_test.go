@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -474,4 +475,48 @@ func TestSettingsKIFFIsToldAreKeptOnTheGrantFirst(t *testing.T) {
 	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != stampBeforeSent {
 		t.Fatalf("stamped though nothing was told: %+v, %v", rec, err)
 	}
+}
+
+// The connections list waits one bound for its refresh, however many of its grants are older: with KIFF slow, it starts none
+// once registrationTimeout has passed, and those it didn't reach are refreshed at the next read. It never waits a refresh for
+// each eight grants, which held a list of a hundred connections for most of a minute.
+//
+// Fails when refreshAll starts every grant and waits for each.
+func TestTheListWaitsOneBoundForItsRefresh(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	var gs []*Grant
+	for i := range 40 {
+		c := siblingOfGrant(t, e, g, fmt.Sprintf("grt_older_%02d", i))
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(c.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		gs = append(gs, c)
+	}
+	e.kiff.PatchSlow = time.Second
+	start := time.Now()
+	e.s.refreshAll(ctx, gs)
+	bound := 2*registrationTimeout + registrationRecordTimeout + time.Second
+	if took := time.Since(start); took > bound {
+		t.Fatalf("the list waited %s for 40 older grants, more than %s", took, bound)
+	}
+}
+
+// siblingOfGrant saves a copy of g under id, a connection of its own on the same account.
+func siblingOfGrant(t *testing.T, e *env, g *Grant, id string) *Grant {
+	t.Helper()
+	raw, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Grant
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	c.ID, c.Request.Grant, c.ver = id, id, 0
+	if err := e.s.saveGrant(context.Background(), &c); err != nil {
+		t.Fatal(err)
+	}
+	return &c
 }

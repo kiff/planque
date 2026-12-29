@@ -2019,8 +2019,11 @@ func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, s
 // the new sign-in with the tools it had, in KIFF as they were, and so is
 // every other signed-out connection of the tenant that was on the same old
 // provider account, each with its own tools, registration and Card as they
-// were. It answers their ids, g's first. A connection that can't be saved
-// stays signed out, for the next fresh sign-in.
+// were, where it's the same person's who signed this yes and the new sign-in
+// covers its tools by the check an ordinary reuse makes (heldSignIn). It
+// answers their ids, g's first. A connection that can't be saved, that's
+// somebody else's, or that the new sign-in covers less stays signed out, for
+// its own sign-in.
 func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	ctx := r.Context()
 	from := g.FreshFrom
@@ -2042,11 +2045,12 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		s.log().WarnContext(ctx, "fresh sign-in: the account's other connections couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
 		return ids, nil
 	}
-	onOld := func(o *Grant) bool {
-		return o.ID != g.ID && o.Status == StatusNeedsReconnect && !o.Reconnect && o.Request.Connector != nil && o.Connector != nil &&
-			o.Connector.Account == from && o.Connector.AccountName == "" && o.Request.Connector.Provider == g.Request.Connector.Provider &&
-			o.Request.Connector.Toolkit == g.Request.Connector.Toolkit
+	// Whose yes it was: only their own connections go over with it. Where that isn't known, none does.
+	person := ""
+	if g.Approval != nil {
+		person = g.Approval.Subject
 	}
+	onOld := func(o *Grant) bool { return movesFresh(g, o, from, person) }
 	for _, it := range items {
 		var seen Grant
 		if json.Unmarshal(it.Doc, &seen) != nil || !onOld(&seen) {
@@ -2055,6 +2059,13 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		// Read again, for its version: a grant someone else just changed isn't moved.
 		o, err := s.loadGrant(ctx, g.Tenant, seen.ID)
 		if err != nil || !onOld(o) {
+			continue
+		}
+		if !s.joinsAgain(ctx, o, g, person) {
+			o.event(s.now(), "not moved to the fresh sign-in of "+g.ID+": it covers less than this connection's tools; it signs in again by itself")
+			if err := s.saveGrant(ctx, o); err != nil {
+				s.log().WarnContext(ctx, "fresh sign-in: a connection it covers less wasn't marked", slog.String("grant", o.ID), logerr.Err(err))
+			}
 			continue
 		}
 		o.Connector = &ConnectorState{User: g.Connector.User, Session: g.Connector.Session, Account: g.Connector.Account, Tools: o.Connector.Tools,
@@ -2073,6 +2084,43 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		ids = append(ids, o.ID)
 	}
 	return ids, nil
+}
+
+// movesFresh says o goes over with g's fresh sign-in from the provider account from, signed by person: another signed-out
+// connection with no sign-in of its own under way, of the same app and provider, on that account with no name kept, and that
+// person's own. Whether the new sign-in covers its tools is asked once it's made (freshConnector).
+func movesFresh(g, o *Grant, from, person string) bool {
+	return o.ID != g.ID && o.Status == StatusNeedsReconnect && !o.Reconnect && o.Request.Connector != nil && o.Connector != nil &&
+		o.Connector.Account == from && o.Connector.AccountName == "" && o.Request.Connector.Provider == g.Request.Connector.Provider &&
+		o.Request.Connector.Toolkit == g.Request.Connector.Toolkit && isTheirs(o, person)
+}
+
+// freshMove is one connection a fresh yes would bring back, and the taf that uses it ("" for none).
+type freshMove struct {
+	ID  string `json:"id"`
+	Taf string `json:"taf"`
+}
+
+// freshMovesFor are the connections g's fresh yes would bring back, g first: its person's own, by movesFresh. A read that
+// fails gives g alone, which is what moves for certain.
+func (s *Server) freshMovesFor(ctx context.Context, g *Grant) []freshMove {
+	out := []freshMove{{ID: g.ID, Taf: label(g.Request.AgentName)}}
+	was := g.signedOutOf()
+	if was == nil {
+		return out
+	}
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
+	if err != nil {
+		return out
+	}
+	for _, it := range items {
+		var o Grant
+		if json.Unmarshal(it.Doc, &o) != nil || !movesFresh(g, &o, was.Account, g.signedInBy()) {
+			continue
+		}
+		out = append(out, freshMove{ID: o.ID, Taf: label(o.Request.AgentName)})
+	}
+	return out
 }
 
 func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {

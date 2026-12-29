@@ -131,19 +131,8 @@ func (s *Server) liveSignInFor(ctx context.Context, g *Grant) *Grant {
 	if found == nil || len(accounts) != 1 || len(signIns) != 1 {
 		return nil
 	}
-	// What the sign-in may do must cover this connection's tools, by the check that an ordinary reuse makes (heldSignIn):
-	// its scopes granted, a refusal for too little access, and a narrowed one's own tools. One that covers less is a new
-	// sign-in, and never words that say it's back.
-	// The app's usual access passed over for a tool that writes counts where a new sign-in would be that very one
-	// (sameSignIn), as there; one the vendor refused for too little access is never that.
-	held, usual, err := s.heldSignIn(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, connectionTools(g), found.ID, who)
-	if err != nil {
-		return nil
-	}
-	if held == nil && usual != nil && usual.Request.Connector.sameSignIn(g.Request.Connector) {
-		held = usual
-	}
-	if held == nil || held.ID != found.ID {
+	// One that covers less than this connection's tools is a new sign-in, and never words that say it's back.
+	if !s.joinsAgain(ctx, g, found, who) {
 		return nil
 	}
 	if s.checkConnector(ctx, found) != nil || s.reuseSignInWorks(ctx, found) != nil {
@@ -151,6 +140,28 @@ func (s *Server) liveSignInFor(ctx context.Context, g *Grant) *Grant {
 	}
 	return found
 }
+
+// joinsAgain is the one check of each way a signed-out connection g is joined again on a sign-in that on holds (taking up a
+// live sign-in, a fresh sign-in): it's g's own person's, the person who signed the yes, and what the sign-in may do covers g's
+// tools by the check an ordinary reuse makes (heldSignIn): its scopes granted, a refusal for too little access, and a narrowed
+// one's own tools. The app's usual access passed over for a tool that writes counts where a new sign-in of g's would be that
+// very one (sameSignIn), as there; one the vendor refused for too little access is never that.
+func (s *Server) joinsAgain(ctx context.Context, g, on *Grant, person string) bool {
+	if !isTheirs(g, person) || g.Request.Connector == nil {
+		return false
+	}
+	held, usual, err := s.heldSignIn(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, connectionTools(g), on.ID, person)
+	if err != nil {
+		return false
+	}
+	if held == nil && usual != nil && usual.Request.Connector.sameSignIn(g.Request.Connector) {
+		held = usual
+	}
+	return held != nil && held.ID == on.ID
+}
+
+// isTheirs says g's sign-in was given by person, both known: whose a connection is, for a yes that joins it again.
+func isTheirs(g *Grant, person string) bool { return person != "" && g.signedInBy() == person }
 
 // connectionTools are the slugs of the provider's tools g's connection was asked for, or holds.
 func connectionTools(g *Grant) []string {

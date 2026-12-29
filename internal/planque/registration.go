@@ -179,17 +179,21 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 const refreshAllAtOnce = 8
 
 // refreshAll runs refreshRegistration for each of gs together, at most
-// refreshAllAtOnce at a time, and returns when all are done. Each is bounded
-// by registrationTimeout, so a read waits about that long for up to
-// refreshAllAtOnce older grants (and that again for each such number past
-// it, once ever per grant); a grant already stamped costs one read of its
-// stamp.
+// refreshAllAtOnce at a time, and starts none once registrationTimeout has
+// passed: the read it runs in waits that long, and one refresh more, however
+// many grants are older. Those it didn't reach are refreshed at the next read
+// or call; a grant already stamped costs one read of its stamp.
 func (s *Server) refreshAll(ctx context.Context, gs []*Grant) {
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, refreshAllAtOnce)
+	until := time.Now().Add(registrationTimeout)
 	for _, g := range gs {
-		wg.Add(1)
 		slots <- struct{}{}
+		if time.Now().After(until) {
+			<-slots
+			break
+		}
+		wg.Add(1)
 		go func(g *Grant) {
 			defer func() { <-slots; wg.Done() }()
 			s.refreshRegistration(ctx, g)

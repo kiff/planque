@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/kiff"
 )
 
 // siblingOf saves a copy of g as another taf's connection on the same
@@ -275,5 +276,84 @@ func TestAnExpiredFreshSignInLeavesNoFreshMarker(t *testing.T) {
 	g, _ = e.s.loadGrant(ctx, tenant, first.ID)
 	if g.Status != StatusNeedsReconnect || g.Reconnect || g.FreshFrom != "" {
 		t.Fatalf("after expiry: %s, reconnect %v, fresh from %q", g.Status, g.Reconnect, g.FreshFrom)
+	}
+}
+
+// A fresh sign-in moves only its own person's connections, and each only where it covers that connection's tools: a
+// colleague's connection on the same old account, and one that asks for a tool the new sign-in wasn't asked for, stay signed
+// out with nothing changed, for their own sign-in; the person's own that it covers comes back.
+// Category: authority
+// Attack: one person's fresh yes moving a colleague's connection to whatever account they signed in to, or a connection to a sign-in that covers less than its tools
+// Refused: only the signer's own connections that the new sign-in covers move; the others stay signed out, unchanged
+func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	person := first.signedInBy()
+	if person == "" {
+		t.Fatal("the connection's person isn't known")
+	}
+	mine := siblingOf(t, e, first, "grt_mine", "Win-back offers")
+	colleague := siblingOf(t, e, first, "grt_colleague", "A colleague's taf")
+	colleague.SignedInBy = "cy"
+	wider := siblingOf(t, e, first, "grt_wider", "Asks for more")
+	wider.Request.Connector.AskedTools = append(slices.Clone(connectionTools(first)), "DEMO_DELETE_EVERYTHING")
+	for _, o := range []*Grant{colleague, wider} {
+		if err := e.s.saveGrant(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signOut401(t, e, f, first)
+	// Read alone by its person's own session, before the yes, the connection says which it would bring back, each with its
+	// taf: never a colleague's.
+	e.kiff.Keys["k_person"] = kiff.Me{TenantID: tenant, Subject: person}
+	_, view := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_person")
+	var moves []string
+	for _, m := range view["fresh_moves"].([]any) {
+		moves = append(moves, m.(map[string]any)["id"].(string)+"/"+m.(map[string]any)["taf"].(string))
+	}
+	if !slices.Equal(moves, []string{first.ID + "/" + label(first.Request.AgentName), mine.ID + "/Win-back offers", wider.ID + "/Asks for more"}) {
+		t.Fatalf("fresh_moves: %v", moves)
+	}
+	// A taf's own key may read its connection, and never learns the others by it; nor does any other key.
+	e.kiff.Keys["k_taf_first"] = kiff.Me{TenantID: tenant, AgentID: first.Request.Agent, APIKey: true}
+	for _, key := range []string{"k_taf_first", "k_setup"} {
+		if st, own := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, key); st != 200 || own["fresh_moves"] != nil {
+			t.Fatalf("read with %s: %d, fresh_moves %v", key, st, own["fresh_moves"])
+		}
+	}
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	f.noName = false
+	// A colleague's fresh yes is refused, with nothing changed: the list and the move go by the connection's own person.
+	colleagueDevice := e.device("dev_cy")
+	d := e.kiff.Devices["dev_cy"]
+	d.Subject = "cy"
+	e.kiff.Devices["dev_cy"] = d
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+first.ID+"/connect-fresh", reapprove(g), colleagueDevice, ""); st != 403 || out["code"] != CodeNotTheirSignIn || out["sign_in_url"] != nil {
+		t.Fatalf("a colleague's fresh yes: %d %v", st, out)
+	}
+	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
+		t.Fatalf("after a colleague's fresh yes: %s, reconnect %v, fresh from %q", after.Status, after.Reconnect, after.FreshFrom)
+	}
+	if st, out := connectFresh(t, e, f, g); st != 200 {
+		t.Fatalf("connect fresh: %d %v", st, out)
+	}
+	code := e.signIn(f.callback + "&status=ACTIVE")
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+first.ID+"/confirm", map[string]string{"confirm": code}, e.phone, "")
+	if st != 200 {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	if got := idsOf(out["grants"]); !slices.Equal(got, []string{first.ID, mine.ID}) {
+		t.Fatalf("the connections brought back: %v", got)
+	}
+	for _, id := range []string{colleague.ID, wider.ID} {
+		o, _ := e.s.loadGrant(ctx, tenant, id)
+		if o.Status != StatusNeedsReconnect || o.Connector.Account != first.Connector.Account || o.Request.Connector.Account != first.Request.Connector.Account {
+			t.Fatalf("%s moved: %s, account %q (was %q)", id, o.Status, o.Connector.Account, first.Connector.Account)
+		}
+	}
+	if o, _ := e.s.loadGrant(ctx, tenant, colleague.ID); o.signedInBy() != "cy" {
+		t.Fatalf("the colleague's connection is now %q's", o.signedInBy())
 	}
 }

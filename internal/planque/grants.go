@@ -1609,6 +1609,11 @@ type grantView struct {
 	// new sign-in to (connect-fresh instead of approve), else "same". Empty
 	// for any other grant; a reader without it takes "same".
 	Reconnect string `json:"reconnect,omitempty"`
+	// FreshMoves, on a "fresh" connection read alone by a person's own session (never a key, since it names other tafs):
+	// every connection that its fresh yes would bring back, this one first,
+	// each with the taf that uses it, so the card names each before the yes. Each goes back only where the new sign-in
+	// covers its tools, which no one can tell before it's made; the list is never the apps' to work out.
+	FreshMoves []freshMove `json:"fresh_moves,omitempty"`
 	// Grants, in a fresh sign-in's confirm: the connections it connected
 	// again, this one first.
 	Grants  []string           `json:"grants,omitempty"`
@@ -1853,7 +1858,13 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	// Read alone, a signed-out connection says whether its yes takes up its person's live sign-in; the owner's list never
 	// asks the provider for its rows (liveSignInFor).
 	g.takesUp = s.liveSignInFor(r.Context(), g)
-	writeJSON(w, http.StatusOK, s.view(r, g))
+	v := s.view(r, g)
+	// It names the person's other tafs, so only their own session reads it: never a taf's key, which could read its own
+	// connection, nor any other key.
+	if v.Reconnect == "fresh" && !me.APIKey && me.AgentID == "" {
+		v.FreshMoves = s.freshMovesFor(r.Context(), g)
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // catalog is what the vendor's server lists, for the agent choosing the
@@ -2846,6 +2857,13 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		}
 	}
 	if fresh && !g.signingInAgain() {
+		// A fresh yes moves the connection's own person's other connections (freshConnector), and its card lists theirs: so
+		// only that person gives it, and the list and the move always go by one person.
+		if g.isSomebodyElses(sr.approval.Subject) {
+			lang, _ := speech(r, g)
+			writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+			return
+		}
 		s.connectFreshConnector(w, r, sr, g)
 		return
 	}
