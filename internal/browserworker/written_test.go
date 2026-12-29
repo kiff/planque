@@ -113,7 +113,7 @@ func TestWhatAPageWroteInItsAddress(t *testing.T) {
 		"a frame's address has it":        {html: `<iframe src="/x?code=130000"></iframe>` + writes("")},
 		"typed before it":                 {html: `<label>Code <input id=c oninput="history.replaceState(null, '', '/p?area_code=130000')"></label>`, steps: []browser.Step{{Fill: "Code", Value: "130000"}}},
 		"typed after it":                  {html: `<label>Name <input></label>` + shows, steps: []browser.Step{{Fill: "Name", Value: "Ana"}}},
-		"somebody is signed in there":     {html: shows, kept: `{"cookies":[{"name":"sid","value":"x","domain":"weather.example","path":"/","secure":true}]}`},
+		"somebody is signed in there":     {html: `<script>addEventListener('load', () => { location.hash = 'area_code=13' + '0000'; })</script>`, kept: `{"cookies":[{"name":"sid","value":"x","domain":"weather.example","path":"/","secure":true}]}`},
 		"asked for with a cookie":         {html: writes("document.cookie = 'v=1; path=/mine'; await (await fetch('/mine')).text()")},
 		"asked for with its own header":   {html: writes("await (await fetch('/header', {headers: {'X-Device': '1'}})).text()")},
 		"asked for by a post":             {html: writes("await (await fetch('/mine', {method: 'POST'})).text()")},

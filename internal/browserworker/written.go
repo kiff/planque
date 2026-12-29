@@ -323,13 +323,12 @@ func oneVisitors(control string) bool {
 }
 
 // moved keeps a change of the tab's own address that loaded no page, with those
-// of its hidden pairs that weren't there before. c.mu is held.
+// of its hidden pairs that no address before held. c.mu is held.
 func (w *written) moved(address string) {
-	before := browser.HiddenPairs(w.at)
 	now := map[string]bool{}
 	for _, p := range browser.HiddenPairs(address) {
 		raw, plain := valueOf(p)
-		now[p] = w.pairs[p] || !w.gone[p] && !slices.Contains(before, p) &&
+		now[p] = w.pairs[p] || !w.gone[p] &&
 			!slices.ContainsFunc(w.through, func(t string) bool { return has(t, raw, plain) })
 		if !now[p] {
 			delete(now, p)
