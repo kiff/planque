@@ -14,7 +14,7 @@ import (
 // Attack: every answer read for the session, and another connection naming the hidden address
 // Refused: no answer holds it, and only the connection it was told to opens it
 func TestBrowserLiveReopensACheckoutByItsHiddenAddress(t *testing.T) {
-	const secret = "cs_live_SECRET123"
+	const secret = fakes.ShopSession
 	told := liveCheckout + "?checkout_session_id=%5Bmasked%5D"
 	// Whichever tool opened it first, since each one's answer may say it.
 	for _, first := range []string{"browse_open", "browse_read", "browse_checkout"} {
@@ -23,7 +23,7 @@ func TestBrowserLiveReopensACheckoutByItsHiddenAddress(t *testing.T) {
 		if _, sc := e.call(g, "browse_open", map[string]any{"url": told}); code(sc) != CodeMaskedAddress {
 			t.Fatalf("before this connection was told it: %v", sc)
 		}
-		out, sc := e.call(g, first, map[string]any{"url": liveCheckout + "?checkout_session_id=" + secret})
+		out, sc := e.call(g, first, map[string]any{"url": liveCheckout + "/start"})
 		if code(sc) != "" || strings.Contains(out, secret) {
 			t.Fatalf("%s: %s", first, out)
 		}
