@@ -35,14 +35,14 @@ type Page struct {
 	// planque alone, which keeps it sealed for the connection's next hour and
 	// opens it when the taf names the one it was told (masked_urls.go). Mask
 	// drops it, so no answer has it.
-	URL   string `json:"url"`
-	At    string `json:"at,omitempty"`
+	URL string `json:"url"`
+	At  string `json:"at,omitempty"`
 	// Wrote are the hidden pairs of that address which the page wrote there
 	// itself once it was open: a region, a tab. The worker says them (its
 	// written), for planque alone, which tells them whole (AnswerURLWritten).
 	// Mask drops them.
 	Wrote []string `json:"wrote,omitempty"`
-	Title string `json:"title"`
+	Title string   `json:"title"`
 	// Text is the page's readable text, cut by the worker at a size.
 	Text     string    `json:"text,omitempty"`
 	Fields   []Field   `json:"fields,omitempty"`
