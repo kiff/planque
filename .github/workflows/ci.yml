@@ -271,7 +271,7 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags=-s -o out/bootstrap ./cmd/planque
           cp deploy/server-apps.json deploy/catalog.json deploy/apps.json deploy/chrome-builds.txt internal/connector/testdata/links-left-out.tsv out/
           (cd out && zip -q function.zip bootstrap server-apps.json catalog.json apps.json chrome-builds.txt links-left-out.tsv)
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           # The account id stays out of this public repository.
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE }}
@@ -459,7 +459,7 @@ jobs:
           to=$(grep -xE "worker${PAY_GATE:+|pay}" <<<"$parts" | tr '\n' ' ' || true)
           echo "gate=${to% }" >> "$GITHUB_OUTPUT"
       - if: steps.parts.outputs.build == 'yes'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           # The account id stays out of this public repository.
           role-to-assume: ${{ secrets.AWS_IMAGES_ROLE }}
