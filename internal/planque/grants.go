@@ -4810,6 +4810,10 @@ type connection struct {
 	Status    string    `json:"status"`
 	Mode      string    `json:"mode,omitempty"`
 	ModeWords string    `json:"mode_words,omitempty"`
+	// SignedOutAt is when its app signed it out, beside status needs_reconnect alone, from the record's own mark of it: what
+	// waits on its person is dated by it, as every other thing that waits. Absent while it's signed in, and on one signed out
+	// before planque kept the time.
+	SignedOutAt time.Time `json:"signed_out_at,omitzero"`
 	// OnDemand is the grant view's (grantView): an app set up on the owner's
 	// pick. tafs cloud holds every change of it for the owner, so Coach
 	// reusing this connection for a new taf asks no daily number for its
@@ -4854,6 +4858,9 @@ func custodyOf(g *Grant) string {
 func connectionOf(g *Grant) connection {
 	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.statusListed()}
 	c.Custody = custodyOf(g)
+	if c.Status == StatusNeedsReconnect {
+		c.SignedOutAt = g.SignedOutAt
+	}
 	switch c.Kind {
 	case KindVendorSignIn:
 		c.Server, c.Mode = g.Request.Server, signInMode(g)

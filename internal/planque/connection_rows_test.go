@@ -220,3 +220,30 @@ func TestASignedOutConnectionWithNoAccountNameOffersAFreshSignIn(t *testing.T) {
 		t.Fatalf("a connection with no name kept reads reconnect %v", row["reconnect"])
 	}
 }
+
+// A connection its app signed out says when, beside status needs_reconnect, in the account's connections: what waits on its
+// person is dated by it. One that's signed in says no such time.
+func TestASignedOutConnectionSaysWhenInTheList(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	row := func() map[string]any {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_admin")
+		if st != 200 || len(out["connections"].([]any)) != 1 {
+			t.Fatalf("the connections: %d %v", st, out)
+		}
+		return out["connections"].([]any)[0].(map[string]any)
+	}
+	if c := row(); c["signed_out_at"] != nil {
+		t.Fatalf("a connection signed in says it was signed out: %v", c)
+	}
+	ctx := context.Background()
+	signOutByVendor(t, e, g)
+	back, _ := e.s.loadGrant(ctx, tenant, g.ID)
+	c := row()
+	s, _ := c["signed_out_at"].(string)
+	at, _ := time.Parse(time.RFC3339Nano, s)
+	if c["status"] != StatusNeedsReconnect || back.SignedOutAt.IsZero() || !at.Equal(back.SignedOutAt) {
+		t.Fatalf("signed out: %v, kept at %v", c, back.SignedOutAt)
+	}
+}
