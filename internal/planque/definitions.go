@@ -239,13 +239,20 @@ func (s *Server) dropUnnamed(ctx context.Context, tenant string) error {
 // records themselves were read at, and nowhere else. One that isn't there, or whose bytes aren't what its name says, leaves
 // its name standing, so the grant isn't whole, and a save loses nothing of it.
 func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
+	return s.putBackAt(ctx, pk, nil, gs...)
+}
+
+// putBackAt is putBack for the definitions at the places named alone, read by their names, or at every place for none: the
+// owner's list puts back what its rows show (rowsShow), and leaves the rest named, as stored.
+func (s *Server) putBackAt(ctx context.Context, pk string, places map[string]bool, gs ...*Grant) error {
+	at := func(d definition) bool { return places == nil || places[d.place] }
 	var names []string
 	seen := map[string]bool{}
 	for _, g := range gs {
 		g.inside, g.beside = false, map[string]bool{}
 		for d := range g.definitions() {
 			g.inside = g.inside || *d.description != "" || held(*d.fields) || d.vendorsOwn != nil && held(*d.vendorsOwn)
-			if *d.kept == nil {
+			if *d.kept == nil || !at(d) {
 				continue
 			}
 			for _, p := range d.parts() {
@@ -260,7 +267,7 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 		return nil
 	}
 	read := s.definitionsNamed
-	if len(gs) > 1 {
+	if len(gs) > 1 && places == nil {
 		read = s.definitionsOfAll
 	}
 	found, err := read(ctx, pk, names)
@@ -270,7 +277,7 @@ func (s *Server) putBack(ctx context.Context, pk string, gs ...*Grant) error {
 	for _, g := range gs {
 		missing := 0
 		for d := range g.definitions() {
-			if *d.kept == nil {
+			if *d.kept == nil || !at(d) {
 				continue
 			}
 			all := true

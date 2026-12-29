@@ -4531,6 +4531,11 @@ func (s *Server) grants(r *http.Request, tenant string) ([]grantView, error) {
 // grantsOf reads the records of an account's grants, each once: a record is
 // kilobytes, and reading it is most of what a list costs.
 func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item) ([]*Grant, error) {
+	return s.grantsAt(ctx, tenant, items, nil)
+}
+
+// grantsAt is grantsOf with the definitions at places put back alone (every place for none).
+func (s *Server) grantsAt(ctx context.Context, tenant string, items []store.Item, places map[string]bool) ([]*Grant, error) {
 	seen := map[string]bool{}
 	var out []*Grant
 	for _, it := range items {
@@ -4550,8 +4555,14 @@ func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item
 		g.ver = it.Ver
 		out = append(out, &g)
 	}
-	return out, s.putBack(ctx, tenantPK(tenant), out...)
+	return out, s.putBackAt(ctx, tenantPK(tenant), places, out...)
 }
+
+// rowsShow are the places of a grant's definitions that the owner's list draws a row from: the request's, which each app
+// checks the grant's digest over, and the catalog's, whose fields a request's terms are told by (narrowing). A tool already
+// granted or waiting, and the account's own, are in a row by name alone, so the list leaves their definitions named, as
+// stored, and one grant read by itself (the ask an approval signs, the relay, a sign-in) puts every one back.
+var rowsShow = map[string]bool{"request": true, "catalog": true}
 
 // grantViews are an account's grants as the owner reads them.
 func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]grantView, error) {
@@ -5070,6 +5081,11 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	ctx, q, began := r.Context(), r.URL.Query(), time.Now()
 	ended := q.Get("include") == "disconnected"
+	// The list puts back what its rows show; one grant asked for by itself is read whole, as everywhere else.
+	places := rowsShow
+	if q.Has("grant") || q.Has("digest") {
+		places = nil
+	}
 	var queried time.Duration
 	stored := 0
 	read := func() (gs []*Grant, err error) {
@@ -5087,7 +5103,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		if err != nil {
 			return nil, err
 		}
-		return s.grantsOf(ctx, sr.tenant, items)
+		return s.grantsAt(ctx, sr.tenant, items, places)
 	}
 	records, err := read()
 	took := time.Since(began)
@@ -5104,8 +5120,17 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		s.fail(w, r, err)
 		return
 	}
+	// How far rows name each other on a shared sign-in: the most one row names, and all of them together, which an answer
+	// grows by with the square of the rows when most share one.
+	most, named := 0, 0
+	for _, v := range gs {
+		if v.SharesSignIn != nil {
+			most, named = max(most, len(*v.SharesSignIn)), named+len(*v.SharesSignIn)
+		}
+	}
 	// What a person waits on, in its parts: counts and times, and nobody's id.
 	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(records)), slog.Bool("ended", ended), slog.Int("stored_bytes", stored), keptBytes(records),
+		slog.Int("shares_most", most), slog.Int("shares_named", named),
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))
