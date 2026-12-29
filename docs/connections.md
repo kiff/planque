@@ -378,6 +378,13 @@ total or a control that a word marks. It also refuses a fill of a password
 or code field (`secret_field`), and a ref the page doesn't have
 (`ref_unknown`).
 
+An address that holds a key (a checkout's session, a sign-in link's token) is
+told with that part hidden, and the taf opens the page again by the address it
+was told: planque keeps the real one, sealed, for that connection alone, for an
+hour. The hosted browser hides it before planque reads it, and says the real one
+to planque beside it. One that planque didn't tell this connection is refused
+(`masked_address`).
+
 **A press that may place an order** is another thing: the page shows an
 order's total, or a word says so (the control's own, in en, fr, de, es, it,
 nl or pt, one in its attributes, or one in the address its form goes to), or

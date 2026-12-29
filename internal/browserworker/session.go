@@ -702,8 +702,11 @@ func (s *session) page(ctx context.Context) (browser.Page, error) {
 	// read and the image hosts go to planque as read: browse_product types
 	// the one (browser.CheckProduct) and checks the other, and planque masks
 	// every page it answers, which drops both (browser.Mask). Dropped here,
-	// browse_product would never see a product.
+	// browse_product would never see a product. So does an address that the
+	// mask changed, beside the masked one: planque keeps it, sealed, and a taf
+	// that names the masked one opens that page again (masked_urls.go).
 	m := browser.Mask(p, 0)
+	browser.KeepAddresses(&m, p)
 	m.Product, m.ImageHosts, m.Waiting, m.Short = p.Product, p.ImageHosts, s.c.waiting(), s.c.short()
 	keepSends(&m, []byte(ev.Result.Value))
 	for i := range m.Fields {

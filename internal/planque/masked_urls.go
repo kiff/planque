@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -63,9 +64,11 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	if s.Sealer == nil {
 		return
 	}
-	raws := []string{page.URL}
+	// The hosted browser hides them itself, and says the real one beside each
+	// (browser.Page.At).
+	raws := []string{cmp.Or(page.At, page.URL)}
 	for _, l := range page.Links {
-		raws = append(raws, l.URL)
+		raws = append(raws, cmp.Or(l.At, l.URL))
 	}
 	kept := 0
 	for _, raw := range raws {

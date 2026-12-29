@@ -1389,10 +1389,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		s.noteSentToSignIn(ctx, g, a.URL, page)
 	}
 	site := browser.Site(page.URL)
+	// Whichever tool this is, its answer may say an address of this page.
+	s.keepMasked(ctx, g, page)
 	s.logFormMarks(ctx, g, tool.Tool, page)
 	switch tool.Tool {
 	case browseOpen:
-		s.keepMasked(ctx, g, page)
 		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": s.shown(ctx, sess, page)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
@@ -1416,7 +1417,6 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 				return OpNotSent, treeFailed(err, false)
 			}
 		}
-		s.keepMasked(ctx, g, page)
 		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text}, page))
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
