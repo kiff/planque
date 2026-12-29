@@ -84,6 +84,13 @@ func (s *Server) browseProduct(ctx context.Context, g *Grant, p permit.Permit, s
 // way way says ("" the browser, wayPlainGet browse_product_data).
 func (s *Server) keepProduct(ctx context.Context, g *Grant, p permit.Permit, site string, page browser.Page, way string) (string, any) {
 	pr, why := browser.CheckProduct(page.Product)
+	if why != "" && (page.Product == nil || page.Product.Count == 0) {
+		// Many shops state no product in data, and their price and form are in the page's own words: the way on is to read
+		// those, with the grant's own open, never a dead end. Named only where the taf has that tool.
+		if open := s.sharedToolName(ctx, g, browseOpen); open != "" {
+			why += ": its price and what it sells may be in its own words, so open it with " + open + " and read them there"
+		}
+	}
 	if why != "" {
 		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": toldPage(ctx, page), "title": browser.MaskShown(page.Title, ""),
 			"product": nil, "code": browser.CodeNoProduct, "why": why}, page))
