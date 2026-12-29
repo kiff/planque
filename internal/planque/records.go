@@ -840,8 +840,10 @@ func (s *Server) logStage(ctx context.Context, g *Grant) {
 	if now == g.stage {
 		return
 	}
+	// uses names the connection whose sign-in this one rests on, where it reuses one, so a sign-in's age is read from that
+	// one's steps without opening a record.
 	s.log().InfoContext(ctx, "grant step", slog.String("grant", g.ID), slog.String("from", g.stage), slog.String("to", now),
-		slog.String("server", hostOf(g.Request.Server)))
+		slog.String("server", hostOf(g.Request.Server)), slog.String("uses", g.TokenOf))
 	g.stage = now
 }
 

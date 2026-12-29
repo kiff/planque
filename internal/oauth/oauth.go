@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Metadata is what planque needs to sign in to one vendor server.
@@ -375,6 +376,36 @@ type Token struct {
 // ErrInvalidGrant: the code or refresh token is no longer valid.
 var ErrInvalidGrant = errors.New("oauth: invalid_grant")
 
+// GrantRefused is ErrInvalidGrant with what the vendor said of it (error_description), so a log can say why: an end by
+// time, a token used twice, another sign-in in its place. Why holds plain words only (plainWords).
+type GrantRefused struct{ Why string }
+
+func (e *GrantRefused) Error() string {
+	if e.Why == "" {
+		return ErrInvalidGrant.Error()
+	}
+	return ErrInvalidGrant.Error() + ": " + e.Why
+}
+
+func (e *GrantRefused) Unwrap() error { return ErrInvalidGrant }
+
+// plainWords is a vendor's description cut to what may stand in a log: 160 characters at most, each word that looks like a
+// token or an id (a digit among eight characters or more, or twenty-four characters or more) as "[…]", and nothing that
+// isn't a printable character.
+func plainWords(s string) string {
+	words := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) })
+	for i, w := range words {
+		if len([]rune(w)) >= 24 || len([]rune(w)) >= 8 && strings.ContainsFunc(w, unicode.IsDigit) {
+			words[i] = "[…]"
+		}
+	}
+	out := strings.Join(words, " ")
+	if r := []rune(out); len(r) > 160 {
+		out = string(r[:160])
+	}
+	return out
+}
+
 // ErrInvalidClient: the vendor no longer knows the client planque signs in
 // with (a registration it dropped). Unlike an expired token, a new sign-in
 // with the same client fails too, so the client is registered again.
@@ -448,7 +479,7 @@ func (c *Client) token(ctx context.Context, m Metadata, form url.Values, registr
 		}
 	}
 	if r.Error == "invalid_grant" {
-		return Token{}, ErrInvalidGrant
+		return Token{}, &GrantRefused{Why: plainWords(r.Description)}
 	}
 	if r.Error == "invalid_client" {
 		return Token{}, ErrInvalidClient
