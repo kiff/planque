@@ -166,6 +166,16 @@ var credentialInName = regexp.MustCompile(`(?i)((?:^|[_-])key(?:$|[_-])|magic|be
 // credentialInFragment is a sign-in's token or code among a fragment's parameters (maskFragmentPairs).
 var credentialInFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|code)=`)
 
+// signInFragment is a parameter that brings somebody's sign-in back in a fragment: any token, or a code by that name
+// alone (an area_code or a zip-code is a place's). What stands beside it may be the session itself, under any name.
+var signInFragment = regexp.MustCompile(`(?i)(token|auth[a-z]*[_-]?code|(?:^|[^a-z0-9_-])code)=`)
+
+// bringsSignIn: frag, as written or as read, holds one.
+func bringsSignIn(frag string) bool {
+	plain, err := url.PathUnescape(frag)
+	return signInFragment.MatchString(frag) || err == nil && signInFragment.MatchString(plain)
+}
+
 // MaskURL is a link's address with any user info removed, each credential
 // parameter's value masked, in the query and in a fragment that holds
 // parameters (`#/reset?key=…`, `#state=…`, `#access_token=…`), and a plain fragment's pieces that read as keys masked
@@ -213,7 +223,7 @@ func sentAddress(raw, sent string) *asSent {
 }
 
 // HiddenPairs are the pairs of an https address, in its query and after its #, whose value MaskURL hides by the pair's
-// name alone, as they stand there. One whose value has a key's own shape isn't among them: it's hidden whoever wrote it.
+// name alone, or beside a sign-in's token or code, as they stand there. One whose value has a key's own shape isn't among them: it's hidden whoever wrote it.
 func HiddenPairs(raw string) []string {
 	base, frag, _ := strings.Cut(raw, "#")
 	u, err := url.Parse(base)
@@ -229,11 +239,12 @@ func HiddenPairs(raw string) []string {
 		}
 	}
 	add(u.RawQuery, maskQuery)
+	pairs := func(raw string, own map[string]bool) string { return maskFragmentPairs(raw, own, bringsSignIn(frag)) }
 	route, query, _ := strings.Cut(frag, "?")
 	if strings.Contains(route, "=") && !fragmentWholeKey(route) {
-		add(route, maskFragmentPairs)
+		add(route, pairs)
 	}
-	add(query, maskFragmentPairs)
+	add(query, pairs)
 	return out
 }
 
@@ -325,8 +336,10 @@ func maskURL(raw string, own *asSent) string {
 // maskFragment is what stands after an address's #, read value by value as the rest of the address is: a route
 // (#/reset/<key>, #!/reset/<key>) as a path, parameters (#state=…, and after a ? of its own) as a query, and a plain
 // piece that reads as a key (a file share's #<key>, #!<id>!<key>) masked whole, so #reviews and #area_type=offices stay.
-// A sign-in's token or code comes back here more than in a query, so a name that only ends in one is hidden too.
+// A sign-in's token or code comes back here more than in a query, so a name that only ends in one is hidden too, and
+// beside the token or the code itself every value is (bringsSignIn).
 func maskFragment(frag string, own map[string]bool) string {
+	all := bringsSignIn(frag)
 	route, query, routed := strings.Cut(frag, "?")
 	switch {
 	case own[route]:
@@ -334,19 +347,20 @@ func maskFragment(frag string, own map[string]bool) string {
 		// A whole key comes first: its = padding or a / in it would otherwise send it down the parameter or route path.
 		route = url.PathEscape(maskedValue)
 	case strings.Contains(route, "="):
-		route = maskFragmentPairs(route, own)
+		route = maskFragmentPairs(route, own, all)
 	default:
 		route = maskPlace(route)
 	}
 	if routed {
-		route += "?" + maskFragmentPairs(query, own)
+		route += "?" + maskFragmentPairs(query, own, all)
 	}
 	return route
 }
 
 // maskFragmentPairs is maskQuery on a fragment's parameters, where a name can stand at a route's end (#/cb/code=…), a
-// piece with no value can be a route, and each pair with a token or a code in it has its value masked.
-func maskFragmentPairs(raw string, own map[string]bool) string {
+// piece with no value can be a route, and each pair with a token or a code in it has its value masked. With all, each
+// value is masked whatever its name, and so is a piece with no name that isn't a route.
+func maskFragmentPairs(raw string, own map[string]bool, all bool) string {
 	var b strings.Builder
 	for raw != "" {
 		pair, sep := raw, ""
@@ -359,11 +373,15 @@ func maskFragmentPairs(raw string, own map[string]bool) string {
 			continue
 		}
 		masked := maskQuery(pair, nil)
-		if credentialInFragment.MatchString(pair) {
-			name, _, _ := strings.Cut(pair, "=")
+		name, value, valued := strings.Cut(pair, "=")
+		if all && !valued && pair != "" && !strings.Contains(pair, "/") {
+			b.WriteString(url.QueryEscape(maskedValue) + sep)
+			continue
+		}
+		if credentialInFragment.MatchString(pair) || all && value != "" {
 			masked = name + "=" + url.QueryEscape(maskedValue)
 		}
-		name, value, valued := strings.Cut(masked, "=")
+		name, value, valued = strings.Cut(masked, "=")
 		b.WriteString(maskPlace(name))
 		if valued {
 			b.WriteString("=" + value)

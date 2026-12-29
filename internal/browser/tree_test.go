@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -194,6 +195,20 @@ func TestMaskURLAnswersTheSharedVector(t *testing.T) {
 	for _, c := range v.Cases {
 		if got := MaskURL(c.In); got != c.Out {
 			t.Errorf("%s: MaskURL(%q) = %q, want %q", c.Name, c.In, got, c.Out)
+		}
+	}
+}
+
+// What stands beside a sign-in's token or code in a fragment is hidden, so it's among the pairs that the page may not have
+// written itself.
+func TestHiddenPairsAreTheOnesASignInBrings(t *testing.T) {
+	for in, want := range map[string][]string{
+		"https://app.example/cb#access_token=T&sessid=Q2":   {"access_token=T", "sessid=Q2"},
+		"https://app.example/#/cb?code=T&sessid=Q2":         {"code=T", "sessid=Q2"},
+		"https://app.example/cb#area_code=130000&sessid=Q2": {"area_code=130000"},
+	} {
+		if got := HiddenPairs(in); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", in, got, want)
 		}
 	}
 }

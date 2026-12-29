@@ -163,6 +163,33 @@ func TestWhatAPageWroteInItsAddress(t *testing.T) {
 	}
 }
 
+// A value that stood elsewhere is found in each form that a text can have it
+// in, whatever else the text holds.
+func TestAValueIsFoundInEachFormOfIt(t *testing.T) {
+	const pair = "area_code=a%2Fb+c%C3%A9"
+	raw, plain := valueOf(pair)
+	if plain != "a/b cé" {
+		t.Fatal(plain)
+	}
+	for name, text := range map[string]string{
+		"as written":                     `x="a%2Fb+c%C3%A9"`,
+		"as read":                        `50% off: a/b cé`,
+		"as another address writes it":   `50% off: /x?v=a%2fb%20c%c3%a9&w=1`,
+		"with a plus for its space":      `50% off: a/b+cé`,
+		"in JSON, its slash escaped":     `{"off":"50%","v":"a\/b cé"}`,
+		"in JSON, its letters by number": `{"off":"50%","v":"a\u002fb c\u00e9"}`,
+		"in a page, by its characters":   `<p>50% off</p><i data-v="a&#x2F;b c&eacute;">`,
+		"in an address in a page's JSON": `<i data-v="{&quot;to&quot;:&quot;\/x?v=a%2Fb%20c%C3%A9&quot;}">`,
+	} {
+		if !has(text, raw, plain) {
+			t.Errorf("%s: not found in %s", name, text)
+		}
+	}
+	if has(`{"off":"50%","v":"a/b","w":"cé"}`, raw, plain) {
+		t.Error("a text that hasn't got it is said to")
+	}
+}
+
 // refTo is the ref of what a read calls label, "" for "".
 func refTo(t *testing.T, p browser.Page, label string) string {
 	t.Helper()

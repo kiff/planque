@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,17 +123,52 @@ func valueOf(pair string) (raw, plain string) {
 	return raw, plain
 }
 
-// has says whether text holds the value, as written, as read, or as an address
-// or a string in JSON would write it.
+// has says whether text holds the value, as written, as read, or as a page, a
+// string in JSON or an address would write it. Each is read piece by piece, so
+// a "50% off" elsewhere in the text hides nothing.
 func has(text, raw, plain string) bool {
 	if raw == "" {
 		return true // a pair with no value says nothing that was hidden
 	}
-	if strings.Contains(text, raw) || strings.Contains(text, plain) || strings.Contains(text, url.QueryEscape(plain)) {
+	holds := func(text string) bool { return strings.Contains(text, raw) || strings.Contains(text, plain) }
+	if holds(text) {
 		return true
 	}
-	read, err := url.QueryUnescape(text)
-	return err == nil && read != text && strings.Contains(read, plain)
+	for _, read := range []func(string) string{html.UnescapeString, unescapeJSON, unescapeAddress} {
+		if text = read(text); holds(text) {
+			return true
+		}
+	}
+	return holds(strings.ReplaceAll(text, "+", " "))
+}
+
+var (
+	jsonEscape    = regexp.MustCompile(`\\(?:u[0-9A-Fa-f]{4}|["\\/])`)
+	addressEscape = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+`)
+)
+
+// unescapeJSON is text with what a string in JSON escapes read, where it can stand
+// in an address's value: a \u of four, a quote, a slash.
+func unescapeJSON(text string) string {
+	return jsonEscape.ReplaceAllStringFunc(text, func(e string) string {
+		if e[1] != 'u' {
+			return e[1:]
+		}
+		r, _ := strconv.ParseUint(e[2:], 16, 32)
+		return string(rune(r))
+	})
+}
+
+// unescapeAddress is text with each %XX in it read, and a % that stands for itself
+// left.
+func unescapeAddress(text string) string {
+	return addressEscape.ReplaceAllStringFunc(text, func(e string) string {
+		read, err := url.PathUnescape(e)
+		if err != nil {
+			return e
+		}
+		return read
+	})
 }
 
 // followWritten keeps written with an event. c.mu is held.
