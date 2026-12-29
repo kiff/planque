@@ -183,3 +183,44 @@ func TestRemovingATafWithTwoSignInsOnOneAccountRevokesBoth(t *testing.T) {
 	}
 	e.live(0, "after the taf was removed")
 }
+
+// A new sign-in for a signed-out connection that nobody confirms in time goes at the vendor, though another taf's connection
+// may be on the same account: its connection goes on, signed out, so nothing would give a kept one back.
+func TestAnUnconfirmedSignInBesideAnotherTafsIsRevoked(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	tok, it, _ := e.s.openToken(ctx, g)
+	tok.Expiry = time.Now().Add(-time.Second)
+	_ = e.s.storeToken(ctx, g, tok, &it.Ver)
+	e.vendor.SignOut()
+	_, _ = e.kiff.Call(ctx, "k_taf", "list_charges", map[string]any{})
+	e.live(0, "after the vendor signed everything out")
+
+	// Another taf signs in to the same account.
+	time.Sleep(1100 * time.Millisecond)
+	_, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_other", "tools": []any{}}, nil, "k_setup")
+	if st, out := e.approveAndSignIn(out["id"].(string), out["digest"].(string)); st != 200 || out["status"] != StatusListed {
+		t.Fatalf("the other taf's sign-in: %d %v", st, out)
+	}
+	e.live(1, "after the other taf signed in")
+
+	// The first signs in again, and nobody confirms it.
+	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
+	time.Sleep(1100 * time.Millisecond)
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/approve", map[string]string{"digest": now.Digest}, e.phone, "")
+	if st != 200 {
+		t.Fatalf("approve: %d %v", st, out)
+	}
+	_ = e.signIn(out["sign_in_url"].(string))
+	e.live(2, "after the new sign-in came back, unconfirmed")
+	e.s.Now = func() time.Time { return time.Now().Add(signInTTL + time.Minute) }
+	later, _ := e.s.loadGrant(ctx, tenant, g.ID)
+	if _, err := e.s.expire(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	e.live(1, "after the unconfirmed sign-in ran out")
+	if later, _ = e.s.loadGrant(ctx, tenant, g.ID); later.Status != StatusNeedsReconnect {
+		t.Fatalf("the connection after: %s", later.Status)
+	}
+}
