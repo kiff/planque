@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -87,7 +88,11 @@ func (r *signedOutRig) yes(d time.Duration, p *fakes.Phone) map[string]any {
 		r.f.accountStatus = "INITIATED"
 	}
 	r.at(d, p)
-	st, out := r.e.do("POST", r.path+"/approve", reapprove(r.now()), p, "")
+	body := reapprove(r.now())
+	if r.f == nil {
+		delete(body, "kiff_profile")
+	}
+	st, out := r.e.do("POST", r.path+"/approve", body, p, "")
 	if st != 200 || out["sign_in_url"] == nil || out["status"] != StatusApproved {
 		r.t.Fatalf("sign in again: %d %v", st, out)
 	}
@@ -110,9 +115,9 @@ func (r *signedOutRig) finish(out map[string]any, p *fakes.Phone) (int, map[stri
 }
 
 // open is a sign-in page's way back as a browser meets it.
-func open(t *testing.T, link string) (int, string) {
+func open(t *testing.T, e *env, link string) (int, string) {
 	t.Helper()
-	resp, err := http.Get(link)
+	resp, err := cmp.Or(e.client, http.DefaultClient).Get(link)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +184,7 @@ func (r *signedOutRig) refused(when string) {
 	sent := r.sent()
 	permit := r.e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: tool, Sub: "agt_taf", Op: "op_wait", Args: args})
 	got := mustJSONString(r.e.s.call(context.Background(), g, tool, args, permit))
-	if !strings.Contains(got, CodeSignedOut) || r.sent() != sent {
+	if !strings.Contains(got, `"code":"`+CodeSignedOut+`"`) || r.sent() != sent {
 		r.t.Fatalf("%s, a call: %s, sent %d", when, got, r.sent()-sent)
 	}
 }
@@ -262,7 +267,7 @@ func TestAnotherAccountTwiceInARowConnectsNothing(t *testing.T) {
 			out := r.yes(time.Duration(i+1)*time.Minute, r.e.phone)
 			if r.f == nil {
 				r.e.vendor.Account = "acct_2"
-				if st, page := open(t, r.page(out)); st != 409 || !strings.Contains(page, "for another account") {
+				if st, page := open(t, r.e, r.page(out)); st != 409 || !strings.Contains(page, "for another account") {
 					t.Fatalf("another account, time %d: %d %s", i+1, st, page)
 				}
 			} else {
@@ -332,7 +337,7 @@ func TestASecondPressOfSignInAgain(t *testing.T) {
 			out := r.yes(time.Minute, r.e.phone)
 			first := r.page(out)
 			second := r.yes(2*time.Minute, ipad)
-			if st, page := open(t, first); st == 200 {
+			if st, page := open(t, r.e, first); st == 200 {
 				t.Fatalf("the first phone's link after the second's yes: %d %s", st, page)
 			}
 			if g := r.now(); g.Status != StatusApproved || !g.Approval.SameSigner(Approval{DeviceID: "dev_ipad", DeviceKey: g.Approval.DeviceKey, Subject: g.Approval.Subject}) {
@@ -360,7 +365,7 @@ func TestADisconnectOrAHaltWinsOverASignInAgain(t *testing.T) {
 			if st, gone := r.e.do("DELETE", r.path, nil, r.e.phone, ""); st != 200 || gone["status"] != StatusDisconnected {
 				t.Fatalf("disconnect: %d %v", st, gone)
 			}
-			if st, page := open(t, r.page(out)); st == 200 {
+			if st, page := open(t, r.e, r.page(out)); st == 200 {
 				t.Fatalf("the page after a disconnect: %d %s", st, page)
 			}
 			r.e.at(signInTTL + 3*time.Minute)
@@ -386,7 +391,7 @@ func TestADisconnectOrAHaltWinsOverASignInAgain(t *testing.T) {
 			if r.f != nil && g.Connector.AccountName != r.was.Connector.AccountName {
 				t.Fatalf("after the halt its account is %q, was %q", g.Connector.AccountName, r.was.Connector.AccountName)
 			}
-			if st, page := open(t, r.page(out)); st == 200 {
+			if st, page := open(t, r.e, r.page(out)); st == 200 {
 				t.Fatalf("the page after a halt: %d %s", st, page)
 			}
 		})
@@ -401,7 +406,7 @@ func TestACodeRefusedLeavesASignedOutConnectionAsItWas(t *testing.T) {
 			t.Fatal(err)
 		}
 		back := url.Values{"state": {u.Query().Get("state")}, "code": {"not_a_code"}}
-		if st, page := open(t, e.s.redirect()+"?"+back.Encode()); st != 502 {
+		if st, page := open(t, e, e.s.redirect()+"?"+back.Encode()); st != 502 {
 			t.Fatalf("a refused code: %d %s", st, page)
 		}
 	}

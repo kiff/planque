@@ -1296,6 +1296,10 @@ func bindConnectorTools(g *Grant, requested []ToolRequest) error {
 }
 
 func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, args json.RawMessage, live func() bool) (string, map[string]any) {
+	if g.signingInAgain() {
+		// The person said yes to a new sign-in, and it isn't done: signed out still, whichever account that one is in.
+		return OpNotSent, refusal(CodeSignedOut, signedOutErr(g).Error())
+	}
 	p, err := s.provider(g)
 	if err != nil || t.Connector == nil || g.Connector == nil || g.Request.Connector.Account != g.Connector.Account || g.Connector.User != s.connectorIdentity(g).User || g.Connector.Revocation != nil && g.Connector.Revocation.Disabled {
 		return OpNotSent, refusal(CodeConnectionDown, "Not sent: the approved connector definition or account is unavailable.")
