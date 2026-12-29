@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "Khóa bạn đã đưa được dùng: không có khóa thứ hai.\n\n",
 		SignedInToF:         "Bạn đã đăng nhập, vào tài khoản %s: không có lần đăng nhập thứ hai.\n\n",
 		SignedOutF:          "%s đã đăng xuất kết nối này.\n",
-		BackOnLiveF:         "Đồng ý của bạn đưa nó về lần đăng nhập mà các taf khác của bạn đang dùng, tại tài khoản %s: không có lần đăng nhập mới.\n\n",
 		SignedIn:            "Bạn đã đăng nhập: không có lần đăng nhập thứ hai.\n\n",
 		WillSignInF:         "Bạn sẽ đăng nhập tại %s.\n\n",
 		MayF:                "%s có thể:\n",

@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "직접 주신 키를 씁니다. 두 번째 키는 없습니다.\n\n",
 		SignedInToF:         "이미 %s 계정으로 로그인했습니다. 두 번째 로그인은 없습니다.\n\n",
 		SignedOutF:          "%s에서 이 연결을 로그아웃했습니다.\n",
-		BackOnLiveF:         "승인하면 다른 taf가 쓰는 %s 계정의 로그인으로 돌아갑니다. 새 로그인은 없습니다.\n\n",
 		SignedIn:            "이미 로그인했습니다. 두 번째 로그인은 없습니다.\n\n",
 		WillSignInF:         "%s에서 로그인합니다.\n\n",
 		MayF:                "%s이(가) 할 수 있는 일:\n",

@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "Verdiğiniz anahtar kullanılır: ikinci bir anahtar yok.\n\n",
 		SignedInToF:         "Zaten oturum açtınız, %s hesabında: ikinci bir oturum açma yok.\n\n",
 		SignedOutF:          "%s bu bağlantının oturumunu kapattı.\n",
-		BackOnLiveF:         "Onayınız onu diğer taf'larınızın kullandığı oturuma, %s hesabına geri koyar: yeni oturum açma yok.\n\n",
 		SignedIn:            "Zaten oturum açtınız: ikinci bir oturum açma yok.\n\n",
 		WillSignInF:         "%s hizmetinde oturum açacaksınız.\n\n",
 		MayF:                "%s şunları yapabilir:\n",

@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "A megadott kulcsot használja: nincs második kulcs.\n\n",
 		SignedInToF:         "Már be vagy jelentkezve, ebbe a fiókba: %s: nincs második bejelentkezés.\n\n",
 		SignedOutF:          "Ezt a kapcsolatot kijelentkeztette: %s.\n",
-		BackOnLiveF:         "Az igened visszateszi arra a bejelentkezésre, amelyet a többi tafod használ, ebben a fiókban: %s: nincs új bejelentkezés.\n\n",
 		SignedIn:            "Már be vagy jelentkezve: nincs második bejelentkezés.\n\n",
 		WillSignInF:         "Itt fogsz bejelentkezni: %s.\n\n",
 		MayF:                "%s megteheti:\n",

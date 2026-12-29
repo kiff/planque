@@ -406,9 +406,6 @@ type Grant struct {
 	SaidBefore string `json:"said_before,omitempty"`
 	// before is that the record was read without Said (UnmarshalJSON).
 	before bool
-	// takesUp is the live sign-in this signed-out connection's yes takes up in place of a new one (liveSignInFor), read for
-	// the request in hand and never stored: its words say so, and its digest is over them.
-	takesUp *Grant
 	// Text is the words in English as they were when Said was set: what the
 	// version before this one shows in every language, if planque goes back.
 	Text   string `json:"text"`

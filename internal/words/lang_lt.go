@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "Naudojamas jūsų duotas raktas: antro rakto nėra.\n\n",
 		SignedInToF:         "Jau esate prisijungę prie paskyros %s: antro prisijungimo nėra.\n\n",
 		SignedOutF:          "%s atjungė šį ryšį.\n",
-		BackOnLiveF:         "Jūsų sutikimas grąžina jį prie prisijungimo, kurį naudoja kiti jūsų taf, paskyroje %s: naujo prisijungimo nėra.\n\n",
 		SignedIn:            "Jau esate prisijungę: antro prisijungimo nėra.\n\n",
 		WillSignInF:         "Prisijungsite prie %s.\n\n",
 		MayF:                "%s gali:\n",

@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "Se folosește cheia pe care ați dat-o: nicio a doua cheie.\n\n",
 		SignedInToF:         "Sunteți deja conectat, la contul %s: nicio a doua conectare.\n\n",
 		SignedOutF:          "%s a deconectat această conexiune.\n",
-		BackOnLiveF:         "Acordul dumneavoastră o readuce la conectarea pe care o folosesc celelalte taf-uri ale dumneavoastră, la contul %s: nicio conectare nouă.\n\n",
 		SignedIn:            "Sunteți deja conectat: nicio a doua conectare.\n\n",
 		WillSignInF:         "Vă veți conecta la %s.\n\n",
 		MayF:                "%s poate:\n",

@@ -118,7 +118,6 @@ func init() {
 		KeyGiven:            "Es fa servir la clau que has donat: cap segona clau.\n\n",
 		SignedInToF:         "Ja has iniciat la sessió, al compte %s: cap segon inici de sessió.\n\n",
 		SignedOutF:          "%s ha tancat la sessió d'aquesta connexió.\n",
-		BackOnLiveF:         "El teu sí la torna a posar a la sessió que fan servir els teus altres taf, al compte %s: cap nou inici de sessió.\n\n",
 		SignedIn:            "Ja has iniciat la sessió: cap segon inici de sessió.\n\n",
 		WillSignInF:         "Iniciaràs la sessió a %s.\n\n",
 		MayF:                "%s pot:\n",
