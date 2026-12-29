@@ -173,10 +173,12 @@ func connectionTools(g *Grant) []string {
 }
 
 // takeUpLive is g's yes taking up its person's live sign-in (g.takesUp) at the same account: g is connected on it again,
-// with its own tools and Card, and no vendor page is opened. The sign-in g was signed out of is its provider's to end.
+// with its own tools and Card, and no vendor page is opened. The sign-in g was signed out of is ended by nothing here: it's
+// on the same account as the live one, and at the app ending one sign-in of an account ends them all, so it goes with that
+// account's last connection, by the removal that ends it.
 func (s *Server) takeUpLive(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant) {
 	ctx := r.Context()
-	o, was := g.takesUp, g.signedOutOf()
+	o := g.takesUp
 	tools := []connector.Tool(nil)
 	if g.Connector != nil {
 		tools = g.Connector.Tools
@@ -198,13 +200,6 @@ func (s *Server) takeUpLive(w http.ResponseWriter, r *http.Request, sr signedReq
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	if was != nil && was.Account != "" && was.Account != o.Connector.Account {
-		if p, err := s.provider(g); err == nil {
-			if _, err := p.Revoke(ctx, s.connectorIdentity(g), was.Account); err != nil {
-				s.log().WarnContext(ctx, "back on live: the sign-in it was signed out of wasn't ended", append([]any{slog.String("grant", g.ID)}, errAttrs(err)...)...)
-			}
-		}
 	}
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }

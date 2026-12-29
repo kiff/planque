@@ -74,7 +74,7 @@ func TestAYesOnASignedOutConnectionTakesUpTheLiveSignIn(t *testing.T) {
 	if g, _ := e.s.loadGrant(ctx, tenant, first.ID); g.Status != StatusNeedsReconnect || g.Connector.Account == "account_demo_live" {
 		t.Fatalf("after the refusals: %s on %s", g.Status, g.Connector.Account)
 	}
-	links := f.links
+	links, revoked := f.links, len(f.revoked)
 	if st, out := approveWith(v["digest"], e.phone); st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("their yes: %d %v", st, out)
 	}
@@ -82,8 +82,9 @@ func TestAYesOnASignedOutConnectionTakesUpTheLiveSignIn(t *testing.T) {
 	if g.Connector.Account != "account_demo_live" || g.Request.Connector.Account != "account_demo_live" || f.links != links || len(g.Tools) == 0 || len(g.Tools) != len(first.Tools) {
 		t.Fatalf("taken up: on %s (%s), %d new links, %d tools of %d", g.Connector.Account, g.Request.Connector.Account, f.links-links, len(g.Tools), len(first.Tools))
 	}
-	if !slices.Contains(f.revoked, old) {
-		t.Fatalf("the sign-in it was signed out of stays at the provider: %v", f.revoked)
+	// Ending the old sign-in would end the live one with it, and every connection on it: nothing is ended.
+	if len(f.revoked) != revoked || slices.Contains(f.revoked, old) {
+		t.Fatalf("the yes ended a sign-in on the account it takes up (%s): %v", old, f.revoked)
 	}
 }
 
