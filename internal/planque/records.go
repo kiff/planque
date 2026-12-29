@@ -113,6 +113,9 @@ type Argument struct {
 	// before each call planque makes that read, with the grant's key, and
 	// refuses a value it doesn't list. API-key grants only.
 	OneOf *OneOf `json:"one_of,omitempty"`
+	// vendors says Schema is the vendor's own at Path, taken by planque where the request gave none (vendorShaped): it's
+	// kept whole, never held to the shape a hand-written one is (checkShape), and a call is checked against it (fits).
+	vendors bool
 }
 
 // OneOf names a read-only operation of the same grant, called with no
