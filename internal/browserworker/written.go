@@ -434,16 +434,20 @@ func (s *session) answerOf(ctx context.Context, a answered) (string, bool) {
 // the page's reads or writes there.
 const writtenWorld = "planque-written"
 
-// messagesJS notes who sends the page a message, before any script of its own
-// runs.
+// messagesJS notes on the tab's own page that another origin sent it a message,
+// or one of its own site's frames, which can pass it on. It runs before any
+// script of theirs. A frame of another site can't reach the page's, and has to
+// send it a message of its own.
 const messagesJS = `globalThis.__planqueFrom = new Set();
-addEventListener('message', e => { __planqueFrom.add(e.origin === location.origin ? 'own' : 'other'); }, true);`
+addEventListener('message', e => {
+  if (e.origin !== location.origin) try { top.__planqueFrom.add('other'); } catch {}
+}, true);`
 
 // keptJS is what the page keeps in the browser, where its links go, and
 // whether only its own origin sent it messages. It answers null where it keeps
 // something that isn't read here, or has too much to say.
 const keptJS = `(async () => {
-  if (!globalThis.__planqueFrom || __planqueFrom.has('other')) return null;
+  if (!globalThis.__planqueFrom || __planqueFrom.size) return null;
   const kept = [window.name], links = [];
   for (const store of [localStorage, sessionStorage])
     for (let i = 0; i < store.length; i++) { const k = store.key(i); kept.push(k, store.getItem(k)); }

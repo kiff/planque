@@ -42,7 +42,10 @@ func writtenRig(t *testing.T, html string, from browser.Start, kept []byte) brow
 		case "/worker.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			fmt.Fprint(w, "postMessage('130000')")
-		case "/frame", "/own-frame":
+		case "/passes-on": // a frame of the site's own that another site's frame writes to
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<iframe src="https://login.other.example/frame"></iframe><script>addEventListener('message', e => parent.took(e.data))</script>`)
+		case "/frame":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, "<script>parent.postMessage('130000', '*')</script>")
 		case "/start":
@@ -102,21 +105,22 @@ func TestWhatAPageWroteInItsAddress(t *testing.T) {
 		"a redirect brought it":                {open: "/back", html: `<script>history.replaceState(null, '', '/p#area_code=130000')</script>`},
 		"the page before had it": {open: "/start", html: `<script>history.replaceState(null, '', '/p#area_code=130000')</script>`,
 			steps: []browser.Step{press("Go on")}},
-		"a frame's address has it":      {html: `<iframe src="/x?code=130000"></iframe>` + writes("")},
-		"typed before it":               {html: `<label>Code <input id=c oninput="history.replaceState(null, '', '/p?area_code=130000')"></label>`, steps: []browser.Step{{Fill: "Code", Value: "130000"}}},
-		"typed after it":                {html: `<label>Name <input></label>` + shows, steps: []browser.Step{{Fill: "Name", Value: "Ana"}}},
-		"somebody is signed in there":   {html: shows, kept: `{"cookies":[{"name":"sid","value":"x","domain":"weather.example","path":"/","secure":true}]}`},
-		"asked for with a cookie":       {html: writes("document.cookie = 'v=1; path=/mine'; await (await fetch('/mine')).text()")},
-		"asked for with its own header": {html: writes("await (await fetch('/header', {headers: {'X-Device': '1'}})).text()")},
-		"asked for by a post":           {html: writes("await (await fetch('/mine', {method: 'POST'})).text()")},
-		"answered for one visitor":      {html: writes("await (await fetch('/private')).text()")},
-		"answered with a cookie":        {html: writes("await (await fetch('/cookie')).text()")},
-		"its request was sent on":       {html: writes("await fetch('/moved')")},
-		"equal to a cookie":             {html: writes("document.cookie = 'code=130000'")},
-		"kept by the page":              {html: writes("sessionStorage.setItem('c', JSON.stringify({code: '130000'}))")},
-		"kept, and taken away at once":  {html: writes("localStorage.setItem('c', '130000')") + `<script>addEventListener('hashchange', () => 0)</script>`},
-		"kept in a database":            {html: writes("await new Promise(r => { indexedDB.open('d').onsuccess = r })")},
-		"another site's frame sent it":  {html: `<iframe src="https://login.other.example/frame"></iframe><script>addEventListener('message', e => { history.replaceState(null, '', '/p?area_code=' + e.data) })</script>`},
+		"a frame's address has it":        {html: `<iframe src="/x?code=130000"></iframe>` + writes("")},
+		"typed before it":                 {html: `<label>Code <input id=c oninput="history.replaceState(null, '', '/p?area_code=130000')"></label>`, steps: []browser.Step{{Fill: "Code", Value: "130000"}}},
+		"typed after it":                  {html: `<label>Name <input></label>` + shows, steps: []browser.Step{{Fill: "Name", Value: "Ana"}}},
+		"somebody is signed in there":     {html: shows, kept: `{"cookies":[{"name":"sid","value":"x","domain":"weather.example","path":"/","secure":true}]}`},
+		"asked for with a cookie":         {html: writes("document.cookie = 'v=1; path=/mine'; await (await fetch('/mine')).text()")},
+		"asked for with its own header":   {html: writes("await (await fetch('/header', {headers: {'X-Device': '1'}})).text()")},
+		"asked for by a post":             {html: writes("await (await fetch('/mine', {method: 'POST'})).text()")},
+		"answered for one visitor":        {html: writes("await (await fetch('/private')).text()")},
+		"answered with a cookie":          {html: writes("await (await fetch('/cookie')).text()")},
+		"its request was sent on":         {html: writes("await fetch('/moved')")},
+		"equal to a cookie":               {html: writes("document.cookie = 'code=130000'")},
+		"kept by the page":                {html: writes("sessionStorage.setItem('c', JSON.stringify({code: '130000'}))")},
+		"kept, and taken away at once":    {html: writes("localStorage.setItem('c', '130000')") + `<script>addEventListener('hashchange', () => 0)</script>`},
+		"kept in a database":              {html: writes("await new Promise(r => { indexedDB.open('d').onsuccess = r })")},
+		"another site's frame sent it":    {html: `<iframe src="https://login.other.example/frame"></iframe><script>addEventListener('message', e => { history.replaceState(null, '', '/p?area_code=' + e.data) })</script>`},
+		"a frame of its own passed it on": {html: `<script>function took(v) { history.replaceState(null, '', '/p?area_code=' + v) }</script><iframe src="/passes-on"></iframe>`},
 		"another site's window sent it": {html: `<button type=button onclick="window.open('https://login.other.example/x'); history.replaceState(null, '', '/p?area_code=130000')">Tokyo</button>`,
 			steps: []browser.Step{press("Tokyo")}},
 		"its worker sent it":     {html: `<script>new Worker('/worker.js').onmessage = e => history.replaceState(null, '', '/p?area_code=' + e.data)</script>`},
