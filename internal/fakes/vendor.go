@@ -298,7 +298,8 @@ func (v *Vendor) token(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(v.RefreshDelay)
 		// Rotated: the old one stops working.
 		if _, ok, err := v.KV.Delete(r.Context(), kvRefresh, r.PostForm.Get("refresh_token")); err != nil || !ok {
-			writeJSON(w, 400, map[string]string{"error": "invalid_grant"})
+			// As vendors do, it says why, and names the token it refused.
+			writeJSON(w, 400, map[string]string{"error": "invalid_grant", "error_description": "The refresh token " + r.PostForm.Get("refresh_token") + " is no longer valid"})
 			return
 		}
 		v.mu.Lock()

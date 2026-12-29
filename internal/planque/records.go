@@ -113,6 +113,9 @@ type Argument struct {
 	// before each call planque makes that read, with the grant's key, and
 	// refuses a value it doesn't list. API-key grants only.
 	OneOf *OneOf `json:"one_of,omitempty"`
+	// vendors says Schema is the vendor's own at Path, taken by planque where the request gave none (vendorShaped): it's
+	// kept whole, never held to the shape a hand-written one is (checkShape), and a call is checked against it (fits).
+	vendors bool
 }
 
 // OneOf names a read-only operation of the same grant, called with no
@@ -271,6 +274,11 @@ type GrantedTool struct {
 	Kept *connector.Kept `json:"kept,omitempty"`
 	// OwnCurrency is the argument a new payment says its currency in, fixed by the grant and held by KIFF (ownCurrency).
 	OwnCurrency string `json:"own_currency,omitempty"`
+	// Settings are the plain settings the grant fixes on a managed app's narrowed tool (a top-level argument at one text
+	// value, such as a sheet's insertDataOption), told to KIFF beside the operation (kiffFixed), so it classes the call by
+	// what the vendor will do and not by the worst it could. Set when the tool is granted: KIFF takes a fixed argument only
+	// as a tool is made, so a tool granted before tells it what it told before.
+	Settings []string `json:"settings,omitempty"`
 	// OwnHold is the field of a held act (actHolds) that the grant fixes on an operation of a person's own key, told to KIFF as
 	// it is for a broad tool (kiffFixed). Set when the tool is granted: KIFF takes a fixed argument only as a tool is made.
 	OwnHold string `json:"own_hold,omitempty"`
@@ -832,8 +840,10 @@ func (s *Server) logStage(ctx context.Context, g *Grant) {
 	if now == g.stage {
 		return
 	}
+	// uses names the connection whose sign-in this one rests on, where it reuses one, so a sign-in's age is read from that
+	// one's steps without opening a record.
 	s.log().InfoContext(ctx, "grant step", slog.String("grant", g.ID), slog.String("from", g.stage), slog.String("to", now),
-		slog.String("server", hostOf(g.Request.Server)))
+		slog.String("server", hostOf(g.Request.Server)), slog.String("uses", g.TokenOf))
 	g.stage = now
 }
 

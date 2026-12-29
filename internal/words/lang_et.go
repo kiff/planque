@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nSinu sisselogimist hoitakse pitseeritud seifis; taf ei näe seda kunagi. Iga kutse saadetakse ainult KIFFi loaga just selle kutse jaoks. Võid ühenduse igal ajal katkestada.",
 		KeyGiven:            "Kasutatakse võtit, mille andsid: teist võtit ei ole.\n\n",
 		SignedInToF:         "Oled juba sisse loginud, kontole %s: teist sisselogimist ei ole.\n\n",
+		SignedOutF:          "%s logis selle ühenduse välja.\n",
 		SignedIn:            "Oled juba sisse loginud: teist sisselogimist ei ole.\n\n",
 		WillSignInF:         "Logid sisse teenuses %s.\n\n",
 		MayF:                "%s tohib:\n",

@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nProses masuk Anda disimpan dalam brankas tersegel; taf tidak pernah melihatnya. Setiap panggilan dikirim hanya dengan izin KIFF untuk panggilan itu saja. Anda bisa memutuskan koneksi kapan saja.",
 		KeyGiven:            "Kunci yang Anda berikan dipakai: tidak ada kunci kedua.\n\n",
 		SignedInToF:         "Anda sudah masuk, ke akun %s: tidak ada proses masuk kedua.\n\n",
+		SignedOutF:          "%s mengeluarkan koneksi ini.\n",
 		SignedIn:            "Anda sudah masuk: tidak ada proses masuk kedua.\n\n",
 		WillSignInF:         "Anda akan masuk di %s.\n\n",
 		MayF:                "%s boleh:\n",

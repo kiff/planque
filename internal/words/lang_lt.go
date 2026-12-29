@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nJūsų prisijungimas laikomas užplombuotoje saugykloje; taf jo niekada nemato. Kiekvienas iškvietimas siunčiamas tik su KIFF leidimu būtent tam iškvietimui. Ryšį galite atjungti bet kada.",
 		KeyGiven:            "Naudojamas jūsų duotas raktas: antro rakto nėra.\n\n",
 		SignedInToF:         "Jau esate prisijungę prie paskyros %s: antro prisijungimo nėra.\n\n",
+		SignedOutF:          "%s atjungė šį ryšį.\n",
 		SignedIn:            "Jau esate prisijungę: antro prisijungimo nėra.\n\n",
 		WillSignInF:         "Prisijungsite prie %s.\n\n",
 		MayF:                "%s gali:\n",

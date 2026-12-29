@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -19,6 +20,9 @@ const (
 	saidNamed  = "named"  // signed in, naming the account
 	saidChosen = "chosen" // with its tools chosen
 	saidAdded  = "added"  // with tools added to the ones it has, not decided yet
+	// saidSignedOut is a connection its app signed out, asked again: that the app did, then the words of a request asked with
+	// nothing signed in, since that's what a yes does. Never stored as what a grant says: it's how one reads while signed out.
+	saidSignedOut = "signed out"
 )
 
 // saidAs makes each sentence from a grant's record alone.
@@ -26,6 +30,9 @@ var saidAs = map[string]func(w words.Approval, g *Grant) string{
 	saidAsked:  func(w words.Approval, g *Grant) string { return requestText(w, g.Request, false, "") },
 	saidNamed:  func(w words.Approval, g *Grant) string { return accountWords(w, g.Request, accountLabel(g)) },
 	saidChosen: chosenText,
+	saidSignedOut: func(w words.Approval, g *Grant) string {
+		return fmt.Sprintf(w.SignedOutF, vendorName(g)) + requestText(w, g.Request, false, "")
+	},
 	saidAdded: func(w words.Approval, g *Grant) string {
 		had := min(len(g.Connected), len(g.Request.Tools))
 		return additionText(w, g.Request.Tools[had:], g.Connected, g.Catalog) + chosenText(w, g)
@@ -48,6 +55,20 @@ func (g *Grant) saying() string {
 		return saidChosen
 	}
 	return cmp.Or(g.Said, saidAsked)
+}
+
+// wording is the sentence g's words are as a person reads them now: its own, but where a yes signs it in anew at its vendor (its
+// vendor signed it out, said first, or that new sign-in is approved and not back yet), the words of a request asked with nothing
+// signed in, since that's what the yes does; never those of the day it was made on a sign-in it held then ("already signed in … no second
+// sign-in"). Once the vendor's callback names the account, the words name it, as for any sign-in.
+func (g *Grant) wording() string {
+	switch {
+	case g.Status == StatusNeedsReconnect:
+		return saidSignedOut
+	case g.Reconnect && g.Status == StatusApproved:
+		return saidAsked
+	}
+	return g.saying()
 }
 
 // UnmarshalJSON reads a record, and one from before Said as what it says: nothing past here meets a record without it.

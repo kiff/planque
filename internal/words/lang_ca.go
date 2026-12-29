@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nEl teu inici de sessió es guarda en una caixa forta segellada; el taf no el veu mai. Cada crida s'envia només amb el permís de KIFF per a aquella crida exacta. Pots desconnectar en qualsevol moment.",
 		KeyGiven:            "Es fa servir la clau que has donat: cap segona clau.\n\n",
 		SignedInToF:         "Ja has iniciat la sessió, al compte %s: cap segon inici de sessió.\n\n",
+		SignedOutF:          "%s ha tancat la sessió d'aquesta connexió.\n",
 		SignedIn:            "Ja has iniciat la sessió: cap segon inici de sessió.\n\n",
 		WillSignInF:         "Iniciaràs la sessió a %s.\n\n",
 		MayF:                "%s pot:\n",

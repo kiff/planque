@@ -300,3 +300,37 @@ func TestNoKIFFClientServesNoManagedTool(t *testing.T) {
 		t.Fatalf("no KIFF, a request's definitions: %v", err)
 	}
 }
+
+// A managed app's tool is classed by its provider's name after the yes as before it: listed by planque's alias, it's still
+// asked of KIFF as the catalog asked it, so a read KIFF knows by name connects as the read it was approved as.
+func TestAManagedToolIsClassedByItsProvidersNameAtConnect(t *testing.T) {
+	// Three apps, two of them never tried by hand: a read, a row added to a sheet, and a page made in a notes app. Each is
+	// asked of KIFF by the provider's own name for it, never by the alias the connection lists it under, so KIFF classes
+	// the call by what it does (a row added isn't a delete, a list isn't irreversible).
+	for _, c := range []struct {
+		tool  connector.Tool
+		class string
+		read  bool
+	}{
+		{connector.Tool{Slug: "GOOGLECALENDAR_EVENTS_LIST", Toolkit: "googlecalendar", Name: "List events", ReadOnly: true}, "read", true},
+		{connector.Tool{Slug: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Toolkit: "googlesheets", Name: "Append values"}, "write", false},
+		{connector.Tool{Slug: "NOTION_CREATE_NOTION_PAGE", Toolkit: "notion", Name: "Create a page"}, "write", false},
+	} {
+		t.Run(c.tool.Slug, func(t *testing.T) {
+			e := newEnv(t)
+			e.enrol()
+			ctx := context.Background()
+			e.kiff.Classes = map[string]kiff.ToolClass{c.tool.Slug: {Class: c.class, Floor: c.class}}
+			d := c.tool
+			g := &Grant{Tenant: tenant, Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: d.Toolkit, Tools: []connector.Tool{d}}}}
+			annotations, _ := json.Marshal(map[string]bool{"readOnlyHint": d.ReadOnly})
+			listed := []mcpTool{{Name: d.Alias(), Title: d.Name, Annotations: annotations}}
+			if got := e.s.mcpClassify(g, listed[0]); got.VendorTool != d.Slug || got.Name != d.Slug {
+				t.Fatalf("asked of KIFF as %q / %q, want the provider's name %q", got.VendorTool, got.Name, d.Slug)
+			}
+			if got := e.s.requestRead(ctx, g, ToolRequest{Tool: d.Alias(), ReadOnly: d.ReadOnly}, listed); got != c.read {
+				t.Fatalf("taken as a read: %v, want %v (KIFF's class %s)", got, c.read, c.class)
+			}
+		})
+	}
+}

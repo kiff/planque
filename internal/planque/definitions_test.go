@@ -409,7 +409,8 @@ func TestAConnectionWhoseDefinitionsAreKeptOutside(t *testing.T) {
 		t.Fatalf("the owner's list: %v", after)
 	}
 	was, now := before["grants"].([]any)[0].(map[string]any), after["grants"].([]any)[0].(map[string]any)
-	if kv.definitions.Load() == 0 || !reflect.DeepEqual(was["request"], now["request"]) || was["digest"] != now["digest"] || !reflect.DeepEqual(was["tools"], now["tools"]) {
+	// It reads only the definitions its rows draw from (the request's and the catalog's: rowsShow), none here.
+	if !reflect.DeepEqual(was["request"], now["request"]) || was["digest"] != now["digest"] || !reflect.DeepEqual(was["tools"], now["tools"]) {
 		t.Fatalf("the owner's list changed:\n%v\n%v", was, now)
 	}
 	call := func() string {

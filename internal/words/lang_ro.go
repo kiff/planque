@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nConectarea dvs. este păstrată într-un seif sigilat; taful nu o vede niciodată. Fiecare apel este trimis doar cu autorizarea KIFF pentru exact acel apel. Vă puteți deconecta oricând.",
 		KeyGiven:            "Se folosește cheia pe care ați dat-o: nicio a doua cheie.\n\n",
 		SignedInToF:         "Sunteți deja conectat, la contul %s: nicio a doua conectare.\n\n",
+		SignedOutF:          "%s a deconectat această conexiune.\n",
 		SignedIn:            "Sunteți deja conectat: nicio a doua conectare.\n\n",
 		WillSignInF:         "Vă veți conecta la %s.\n\n",
 		MayF:                "%s poate:\n",

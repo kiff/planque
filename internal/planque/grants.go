@@ -1327,7 +1327,7 @@ func digestV2(request []byte, lang, text string) (string, error) {
 // shown is g's words in lang, made from its record as it stands, and the
 // language they're in: English for a language planque doesn't speak.
 func (g *Grant) shown(lang string) (string, string) {
-	return g.sayingIn(g.saying(), lang)
+	return g.sayingIn(g.wording(), lang)
 }
 
 // digestIn is g's digest_v 2 over its words in lang, as shown.
@@ -1360,7 +1360,7 @@ func (g *Grant) signed(sum string) (lang, text string, ok bool) {
 		}
 		return "", "", false
 	}
-	if lang, text, ok = in(g.saying()); ok {
+	if lang, text, ok = in(g.wording()); ok {
 		return lang, text, true
 	}
 	// A sign-in waiting for its confirm also takes the words as they were
@@ -1429,7 +1429,7 @@ func nameAccountInWords(g *Grant) {
 		return
 	}
 	if g.SaidBefore == "" {
-		g.SaidBefore = g.saying()
+		g.SaidBefore = g.wording()
 	}
 	g.says(saidNamed)
 }
@@ -3733,6 +3733,9 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		if pinnedAPI(g) {
 			gt.OwnHold = ownHold(g.Request.Server, CatalogTool{Method: listed[i].Method, Path: listed[i].Path}, t)
 		}
+		if gt.Connector != nil {
+			gt.Settings = plainSettings(t)
+		}
 	}
 	if err := profileSchema(g, gt); err != nil {
 		return GrantedTool{}, err.Error()
@@ -4528,6 +4531,11 @@ func (s *Server) grants(r *http.Request, tenant string) ([]grantView, error) {
 // grantsOf reads the records of an account's grants, each once: a record is
 // kilobytes, and reading it is most of what a list costs.
 func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item) ([]*Grant, error) {
+	return s.grantsAt(ctx, tenant, items, nil)
+}
+
+// grantsAt is grantsOf with the definitions at places put back alone (every place for none).
+func (s *Server) grantsAt(ctx context.Context, tenant string, items []store.Item, places map[string]bool) ([]*Grant, error) {
 	seen := map[string]bool{}
 	var out []*Grant
 	for _, it := range items {
@@ -4544,11 +4552,19 @@ func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item
 			return nil, errGrantRepeated
 		}
 		seen[g.ID] = true
-		g.ver = it.Ver
+		// Its deadline, step and closed sites as read, as loadGrant keeps them: what the list writes again (expire, recordEntry,
+		// leaveKeptWords) is then never taken for a move nearer use, which a grant not put back whole can't make.
+		g.ver, g.dueAt, g.stage, g.closed = it.Ver, g.deadline(), stageOf(&g), closedSites(&g)
 		out = append(out, &g)
 	}
-	return out, s.putBack(ctx, tenantPK(tenant), out...)
+	return out, s.putBackAt(ctx, tenantPK(tenant), places, out...)
 }
+
+// rowsShow are the places of a grant's definitions that the owner's list draws a row from: the request's, which each app
+// checks the grant's digest over, and the catalog's, whose fields a request's terms are told by (narrowing). A tool already
+// granted or waiting, and the account's own, are in a row by name alone, so the list leaves their definitions named, as
+// stored, and one grant read by itself (the ask an approval signs, the relay, a sign-in) puts every one back.
+var rowsShow = map[string]bool{"request": true, "catalog": true}
 
 // grantViews are an account's grants as the owner reads them.
 func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]grantView, error) {
@@ -4794,6 +4810,10 @@ type connection struct {
 	Status    string    `json:"status"`
 	Mode      string    `json:"mode,omitempty"`
 	ModeWords string    `json:"mode_words,omitempty"`
+	// SignedOutAt is when its app signed it out, beside status needs_reconnect alone, from the record's own mark of it: what
+	// waits on its person is dated by it, as every other thing that waits. Absent while it's signed in, and on one signed out
+	// before planque kept the time.
+	SignedOutAt time.Time `json:"signed_out_at,omitzero"`
 	// OnDemand is the grant view's (grantView): an app set up on the owner's
 	// pick. tafs cloud holds every change of it for the owner, so Coach
 	// reusing this connection for a new taf asks no daily number for its
@@ -4838,6 +4858,9 @@ func custodyOf(g *Grant) string {
 func connectionOf(g *Grant) connection {
 	c := connection{Agent: g.Request.Agent, AgentName: label(g.Request.AgentName), Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Kind: connectionKind(g), Status: g.statusListed()}
 	c.Custody = custodyOf(g)
+	if c.Status == StatusNeedsReconnect {
+		c.SignedOutAt = g.SignedOutAt
+	}
 	switch c.Kind {
 	case KindVendorSignIn:
 		c.Server, c.Mode = g.Request.Server, signInMode(g)
@@ -5067,6 +5090,11 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedRequest) {
 	ctx, q, began := r.Context(), r.URL.Query(), time.Now()
 	ended := q.Get("include") == "disconnected"
+	// The list puts back what its rows show; one grant asked for by itself is read whole, as everywhere else.
+	places := rowsShow
+	if q.Has("grant") || q.Has("digest") {
+		places = nil
+	}
 	var queried time.Duration
 	stored := 0
 	read := func() (gs []*Grant, err error) {
@@ -5084,7 +5112,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		if err != nil {
 			return nil, err
 		}
-		return s.grantsOf(ctx, sr.tenant, items)
+		return s.grantsAt(ctx, sr.tenant, items, places)
 	}
 	records, err := read()
 	took := time.Since(began)
@@ -5101,8 +5129,17 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		s.fail(w, r, err)
 		return
 	}
+	// How far rows name each other on a shared sign-in: the most one row names, and all of them together, which an answer
+	// grows by with the square of the rows when most share one.
+	most, named := 0, 0
+	for _, v := range gs {
+		if v.SharesSignIn != nil {
+			most, named = max(most, len(*v.SharesSignIn)), named+len(*v.SharesSignIn)
+		}
+	}
 	// What a person waits on, in its parts: counts and times, and nobody's id.
 	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(records)), slog.Bool("ended", ended), slog.Int("stored_bytes", stored), keptBytes(records),
+		slog.Int("shares_most", most), slog.Int("shares_named", named),
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, gs, q.Get("grant"), q.Get("digest"))

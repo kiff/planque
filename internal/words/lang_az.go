@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nGirişiniz möhürlənmiş seyfdə saxlanılır; taf onu heç vaxt görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz.",
 		KeyGiven:            "Verdiyiniz açar istifadə olunur: ikinci açar yoxdur.\n\n",
 		SignedInToF:         "Siz artıq %s hesabına daxil olmusunuz: ikinci giriş yoxdur.\n\n",
+		SignedOutF:          "%s bu bağlantını hesabdan çıxardı.\n",
 		SignedIn:            "Siz artıq daxil olmusunuz: ikinci giriş yoxdur.\n\n",
 		WillSignInF:         "%s xidmətində daxil olacaqsınız.\n\n",
 		MayF:                "%s bunları edə bilər:\n",

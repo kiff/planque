@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nĐăng nhập của bạn được giữ trong một két niêm phong; taf không bao giờ thấy nó. Mỗi lệnh gọi chỉ được gửi kèm giấy phép của KIFF cho đúng lệnh gọi đó. Bạn có thể ngắt kết nối bất cứ lúc nào.",
 		KeyGiven:            "Khóa bạn đã đưa được dùng: không có khóa thứ hai.\n\n",
 		SignedInToF:         "Bạn đã đăng nhập, vào tài khoản %s: không có lần đăng nhập thứ hai.\n\n",
+		SignedOutF:          "%s đã đăng xuất kết nối này.\n",
 		SignedIn:            "Bạn đã đăng nhập: không có lần đăng nhập thứ hai.\n\n",
 		WillSignInF:         "Bạn sẽ đăng nhập tại %s.\n\n",
 		MayF:                "%s có thể:\n",

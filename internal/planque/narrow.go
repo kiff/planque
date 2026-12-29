@@ -61,6 +61,92 @@ func checkPin(t ToolRequest, p string, v json.RawMessage) *toolRefusal {
 	return nil
 }
 
+// vendorShaped gives each array or object argument that names no schema the vendor's own at its path, as the app listed
+// the tool: the request names the field, and planque, which served the vendor's schema, keeps it, so nobody writes it back
+// in another form. An argument with a schema of its own, or a path the vendor's schema doesn't hold, is left as it came.
+func vendorShaped(tools []ToolRequest, listed []CatalogTool) {
+	for _, t := range tools {
+		i := slices.IndexFunc(listed, func(c CatalogTool) bool { return c.Name == t.Tool || c.Slug != "" && c.Slug == t.Tool })
+		if i < 0 {
+			continue
+		}
+		for name, a := range t.Arguments {
+			if a.Type != "array" && a.Type != "object" || len(a.Schema) > 0 {
+				continue
+			}
+			if s := schemaAt(listed[i].InputSchema, cmp.Or(a.Path, name)); len(s) > 0 && readable(s, 0) {
+				a.Schema, a.vendors = s, true
+				t.Arguments[name] = a
+			}
+		}
+	}
+}
+
+// readable says fits can check every value schema takes: each part a plain type, null, an object naming its fields, an array
+// with its items, alternatives (anyOf, oneOf, a list of types) of those, or nothing said, which takes plain values. A part
+// written another way (a $ref, allOf, an object naming no field, an array with no items) isn't: such a schema isn't taken, and
+// the ask is refused naming the field, as before, rather than every call after the person's yes.
+func readable(raw json.RawMessage, depth int) bool {
+	var m map[string]json.RawMessage
+	if depth > maxShapeDepth+4 || json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	for _, k := range []string{"$ref", "allOf", "not", "if", "then", "else", "$defs", "definitions", "patternProperties"} {
+		if _, has := m[k]; has {
+			return false
+		}
+	}
+	for _, k := range []string{"anyOf", "oneOf"} {
+		if alt, has := m[k]; has {
+			var ways []json.RawMessage
+			if json.Unmarshal(alt, &ways) != nil || len(ways) == 0 {
+				return false
+			}
+			for _, w := range ways {
+				if !readable(w, depth+1) {
+					return false
+				}
+			}
+		}
+	}
+	var types []string
+	if t, has := m["type"]; has {
+		var one string
+		if json.Unmarshal(t, &one) == nil {
+			types = []string{one}
+		} else if json.Unmarshal(t, &types) != nil || len(types) == 0 {
+			return false
+		}
+	} else {
+		// Nothing said: plain values only, so nothing that shapes an object or a list may stand beside it.
+		_, props := m["properties"]
+		_, items := m["items"]
+		return !props && !items
+	}
+	for _, typ := range types {
+		switch typ {
+		case "string", "integer", "number", "boolean", "null":
+		case "object":
+			var props map[string]json.RawMessage
+			if json.Unmarshal(m["properties"], &props) != nil || len(props) == 0 {
+				return false
+			}
+			for _, p := range props {
+				if !readable(p, depth+1) {
+					return false
+				}
+			}
+		case "array":
+			if len(m["items"]) == 0 || !readable(m["items"], depth+1) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // refTool is the tool a refusal names: the request's name for it, else its
 // vendor tool.
 func refTool(t ToolRequest) string { return cmp.Or(t.Name, t.Tool) }
@@ -91,6 +177,8 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 			refused.add(arg(refArgumentName, name, "letters, digits and underscores, starting with a letter", argumentNameMsg(name)))
 		case !slices.Contains(argTypes, a.Type):
 			refused.add(arg(refArgumentType, name, argTypeWant, "argument "+name+" must be a "+argTypeWant))
+		case a.vendors && (a.Type == "array" || a.Type == "object"):
+			// The vendor's own, as planque served it: nothing to hold to a hand-written shape.
 		case a.Type == "array" && checkShape(a.Schema, true) != "":
 			refused.add(arg(refArgumentSchema, name, "an array of plain values, of rows of plain values, or of objects naming their fields", "argument "+name+"'s schema: "+checkShape(a.Schema, true)))
 		case a.Type == "object" && checkObject(a.Schema) != "":
@@ -413,11 +501,30 @@ func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	if t.OwnCurrency != "" {
 		hold(t.OwnCurrency)
 	}
+	for _, name := range t.Settings {
+		if _, fixed := t.Fixed[name]; fixed {
+			hold(name)
+		}
+	}
 	if t.OwnHold != "" {
 		text, _ := json.Marshal(string(t.Fixed[t.OwnHold]))
 		put(t.OwnHold, text)
 	}
 	return f
+}
+
+// plainSettings are the arguments t fixes at the top level of a managed app's tool, each at one text value (GrantedTool.Settings):
+// what KIFF can hold as the tool's fixed arguments, typed as text (relay's listing). A dotted pin, a number, a list or an
+// object stays planque's alone, and KIFF then holds the tool for the worst it can do, as before.
+func plainSettings(t ToolRequest) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(t.Fixed)) {
+		var s string
+		if !strings.Contains(name, ".") && json.Unmarshal(t.Fixed[name], &s) == nil {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.
@@ -1127,7 +1234,46 @@ func objectFields(a Argument) []string {
 func fits(v any, raw json.RawMessage, at string) string {
 	var s shape
 	_ = json.Unmarshal(raw, &s)
+	// A vendor's own schema may say a value one of several ways (anyOf, oneOf, a list of types), or not at all: it fits one
+	// of them, and where nothing says, only a plain value fits. Never anything that can't be read.
+	var either struct {
+		AnyOf []json.RawMessage `json:"anyOf"`
+		OneOf []json.RawMessage `json:"oneOf"`
+		Type  []string          `json:"type"`
+	}
+	if s.Type == "" && json.Unmarshal(raw, &either) == nil {
+		ways := append(either.AnyOf, either.OneOf...)
+		if len(either.Type) > 0 {
+			// A list of types keeps the rest of the schema with each of them (its items, its fields).
+			var whole map[string]json.RawMessage
+			_ = json.Unmarshal(raw, &whole)
+			for _, typ := range either.Type {
+				whole["type"], _ = json.Marshal(typ)
+				b, _ := json.Marshal(whole)
+				ways = append(ways, b)
+			}
+		}
+		if len(ways) == 0 {
+			if !plainValue(v) {
+				return at + " must be a plain value"
+			}
+			return ""
+		}
+		why := at + " is none of the forms it takes"
+		for _, w := range ways {
+			if fits(v, w, at) == "" {
+				return ""
+			}
+		}
+		return why
+	}
 	switch s.Type {
+	case "null":
+		// Only where the schema says so: a sheet's empty cell, as its vendor asks for one.
+		if v != nil {
+			return at + " must be empty (null)"
+		}
+		return ""
 	case "array":
 		list, ok := v.([]any)
 		if !ok {
@@ -1177,6 +1323,15 @@ func fits(v any, raw json.RawMessage, at string) string {
 		}
 	}
 	return ""
+}
+
+// plainValue says v is a string, a number or a boolean.
+func plainValue(v any) bool {
+	switch v.(type) {
+	case string, bool, json.Number, float64:
+		return true
+	}
+	return false
 }
 
 // pathExpr says whether p is a dotted path of plain field names.

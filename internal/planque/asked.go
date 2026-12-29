@@ -67,6 +67,7 @@ func (s *Server) refused(ctx context.Context, q askedTools) (*toolRefusal, error
 	markDescription(q.snap, q.tools)
 	wrong := append(slices.Clone(q.already), q.unread, q.misfit)
 	if q.misfit == nil {
+		vendorShaped(q.tools, q.listed)
 		wrong.add(checkTools(q.agent, q.tools))
 		wrong.add(unitInvalid(q.tools))
 	}

@@ -712,9 +712,14 @@ func TestAManagedSignInThatNeverCameBackFinishesOrStartsAgain(t *testing.T) {
 	t.Run("signed in at the provider, its redirect lost", func(t *testing.T) {
 		e, f := newConnectorFixture(t)
 		path, v := approve(t, e)
-		// No callback: the owner signed in, and the browser came back to the app without its code.
-		if st, out := e.do("POST", path+"/approve", map[string]any{"digest": v["digest"]}, e.device("dev_other"), ""); st != 403 {
-			t.Fatalf("another device asked: %d %v", st, out)
+		// No callback: the owner signed in, and the browser came back to the app without its code. Somebody else's device
+		// is refused, and nothing changes (their own other device starts its own: TestTheSamePersonsYesOnAnotherDeviceStartsItsOwnSignIn).
+		colleague := e.device("dev_other")
+		d := e.kiff.Devices["dev_other"]
+		d.Subject = "cy"
+		e.kiff.Devices["dev_other"] = d
+		if st, out := e.do("POST", path+"/approve", map[string]any{"digest": v["digest"]}, colleague, ""); st != 403 || out["code"] != CodeSignInByAnother {
+			t.Fatalf("another person's device asked: %d %v", st, out)
 		}
 		anew()
 		// The approving device asks again: the sign-in is finished, its words
@@ -1988,5 +1993,107 @@ func TestASignInInTheOwnersChromeIsHeldThere(t *testing.T) {
 		if got := custodyOf(c.g); got != c.want {
 			t.Errorf("%s: custody %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// Invariant: a sign-in a person started on one of their devices, and never finished, is ended and started again by their own
+// signed yes on another of their devices, and by nobody else's
+// Category: authority
+// Attack: another person's yes takes the sign-in over; or the first device's link still connects after the second began;
+// or the sign-in left behind stays live at the provider
+// Refused: 403 sign_in_by_another and nothing changes; the first link's callback connects nothing; the first sign-in is revoked
+func TestTheSamePersonsYesOnAnotherDeviceStartsItsOwnSignIn(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.distinct = true
+	phone, ipad := e.device("dev_phone"), e.device("dev_ipad")
+	colleague := e.device("dev_cy")
+	d := e.kiff.Devices["dev_cy"]
+	d.Subject = "cy"
+	e.kiff.Devices["dev_cy"] = d
+	v := requestConnector(t, e)
+	id := v["id"].(string)
+	path := "/v1/accounts/" + tenant + "/grants/" + id
+	approve := func(p *fakes.Phone) (int, map[string]any) {
+		g, _ := e.s.loadGrant(context.Background(), tenant, id)
+		return e.do("POST", path+"/approve", map[string]any{"digest": g.Digest}, p, "")
+	}
+	if st, out := approve(phone); st != 200 || out["sign_in_url"] == nil {
+		t.Fatalf("the phone's yes: %d %v", st, out)
+	}
+	firstLink := f.callback
+	g, _ := e.s.loadGrant(context.Background(), tenant, id)
+	left := g.Connector.Account
+	if st, out := approve(colleague); st != 403 || out["code"] != CodeSignInByAnother {
+		t.Fatalf("somebody else's yes: %d %v", st, out)
+	}
+	if now, _ := e.s.loadGrant(context.Background(), tenant, id); now.Connector.Account != left || slices.Contains(f.revoked, left) {
+		t.Fatalf("somebody else's yes changed the sign-in: %v, revoked %v", now.Connector.Account, f.revoked)
+	}
+	if st, out := approve(ipad); st != 200 || out["sign_in_url"] == nil {
+		t.Fatalf("the same person's yes on the iPad: %d %v", st, out)
+	}
+	if !slices.Contains(f.revoked, left) {
+		t.Fatalf("the sign-in left behind (%s) is live: revoked %v", left, f.revoked)
+	}
+	// The phone's link, used after: nothing is connected by it, and the app is given no code.
+	client := e.client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Get(firstLink + "&connected_account_id=untrusted&status=ACTIVE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode == 200 || string(page) == "app opened" || e.app.code() != "" {
+		t.Fatalf("the first link connected: %d", resp.StatusCode)
+	}
+	if now, _ := e.s.loadGrant(context.Background(), tenant, id); now.Status != StatusApproved || !now.Approval.SameSigner(Approval{DeviceID: "dev_ipad"}) {
+		t.Fatalf("after the first link: %s, approved by %v", now.Status, now.Approval)
+	}
+	// A device taken off the account is nobody's: KIFF doesn't vouch for it, and nothing changes.
+	before, _ := e.s.loadGrant(context.Background(), tenant, id)
+	delete(e.kiff.Devices, "dev_phone")
+	if st, _ := approve(phone); st < 400 {
+		t.Fatalf("a removed device's yes: %d", st)
+	}
+	if now, _ := e.s.loadGrant(context.Background(), tenant, id); now.Connector.Account != before.Connector.Account {
+		t.Fatal("a removed device's yes changed the sign-in")
+	}
+	code := e.signIn(f.callback + "&connected_account_id=untrusted&status=ACTIVE")
+	if st, out := e.do("POST", path+"/confirm", map[string]string{"confirm": code}, ipad, ""); st != 200 || out["status"] != StatusListed {
+		t.Fatalf("the iPad's confirm: %d %v", st, out)
+	}
+
+	// A tap never takes the place of a signature: the same person's tap doesn't end a sign-in their signed yes began.
+	signed := &Grant{Approval: &Approval{Subject: "owner", DeviceID: "dev_phone"}}
+	if signed.sameSubjectElsewhere(Approval{Tap: true, Subject: "owner", DeviceID: "dev_mac"}) {
+		t.Error("a tap took over a signed sign-in")
+	}
+	if !signed.sameSubjectElsewhere(Approval{Subject: "owner", DeviceID: "dev_mac"}) || signed.sameSubjectElsewhere(Approval{Subject: "cy", DeviceID: "dev_mac"}) {
+		t.Error("whose yes it is was read wrong")
+	}
+	if nobody := (&Grant{Approval: &Approval{DeviceID: "dev_a"}}); nobody.sameSubjectElsewhere(Approval{DeviceID: "dev_b"}) {
+		t.Error("a yes with no person named took a sign-in over")
+	}
+}
+
+// Setup's reads on a new sign-in are each one of the app's reads, said when the request comes and never first after the
+// person's yes: a write named among them is refused then, to Coach, and no sign-in or connection is made.
+func TestANewSignInsSetupReadsAreReadsWhenAsked(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.managed, f.search, f.noRecommend, f.searchDescribed = true, true, true, true
+	before := len(f.scopedMade)
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/catalog/connector:composio:desk_demo/grants",
+		map[string]any{"agent": "agt_taf", "agent_name": "Replies", "setup_reads": []string{"DESK_DEMO_SEARCH", "DESK_DEMO_REPLY"}}, nil, "k_setup")
+	if st != 400 || out["code"] != CodeCoachRequest || !strings.Contains(fmt.Sprint(out["error"]), "DESK_DEMO_REPLY isn't one") || !strings.Contains(fmt.Sprint(out["error"]), "nothing was asked for") {
+		t.Fatalf("a write among Setup's reads: %d %v", st, out)
+	}
+	if len(f.scopedMade) != before {
+		t.Fatalf("a sign-in was made for a refused ask: %v", f.scopedMade[before:])
+	}
+	if items, _ := e.kv.Query(context.Background(), tenantPK(tenant), "GRANT#"); len(items) != 0 {
+		t.Fatalf("%d connections made for a refused ask", len(items))
 	}
 }
