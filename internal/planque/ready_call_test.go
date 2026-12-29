@@ -1,0 +1,191 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/store"
+)
+
+// readyOn is KIFF's question asked with a browse_act call on read: the answer, as the relay gives it.
+func readyOn(e *browserEnv, g *Grant, read any, steps ...map[string]any) map[string]any {
+	e.t.Helper()
+	params, _ := json.Marshal(map[string]any{"name": browseAct, "arguments": map[string]any{"url": fakes.ShopCheckoutFR, "read": read, "steps": steps}})
+	return e.s.readyAnswer(context.Background(), g, params)
+}
+
+// controlOn is what the read of a page says of one of its controls.
+func controlOn(sc map[string]any, ref string) map[string]any {
+	for _, c := range sc["page"].(map[string]any)["controls"].([]any) {
+		if c := c.(map[string]any); c["ref"] == ref {
+			return c
+		}
+	}
+	return nil
+}
+
+// turnedBack says out is the answer that turns a call back before anybody is asked: not ready, call true, code, and words.
+func turnedBack(out map[string]any, code string) bool {
+	words, _ := out["words"].(string)
+	return out["ready"] == false && out["call"] == true && out["code"] == code && strings.HasPrefix(words, "Not asked and not made")
+}
+
+// Invariant: what the page's kept read already shows is wrong in a call is said before anybody is asked about it, every step's fault in one answer, and never of a call written as the read gives it
+//
+// Category: authority
+// Attack: a person says yes to a call that the press then refuses for a fault the read showed all along, one fault per yes, their yeses lost
+// Refused: KIFF's question before the yes is answered not ready, call true, naming each step's fault at once, and nothing reaches the browser
+func TestEveryFaultTheReadShowsIsSaidBeforeAnybodyIsAsked(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCheckoutFR})
+	read, cmd := sc["read"], controlOn(sc, "cmd")
+	if cmd["may_place_an_order"] == nil {
+		t.Fatalf("the read doesn't say what the press may do: %v", cmd)
+	}
+	sent := e.b.Sent()
+
+	// Two steps, two faults: one answer names both.
+	out := readyOn(e, g, read, map[string]any{"fill": "email", "value": "x", "label": "Mail"}, map[string]any{"click": "cmd", "label": "Commander", "submits": true})
+	words, _ := out["words"].(string)
+	if !turnedBack(out, browser.CodeLabelMismatch) || !strings.Contains(words, "step 1: email is the field \"Courriel\"") || !strings.Contains(words, "step 2: cmd may place an order") {
+		t.Fatalf("two faults: %v", out)
+	}
+
+	// The total said otherwise than the read gives it.
+	if out := readyOn(e, g, read, map[string]any{"click": "cmd", "label": "Commander", "submits": true, "may_place_an_order": "0.01 EUR"}); !turnedBack(out, browser.CodeMayOrder) {
+		t.Fatalf("another total: %v", out)
+	}
+
+	// A press that may order, not the call's last step.
+	press := map[string]any{"click": "cmd", "label": "Commander", "submits": true, "may_place_an_order": cmd["may_place_an_order"]}
+	if cmd["saved_way_to_pay"] != nil {
+		press["saved_way_to_pay"] = cmd["saved_way_to_pay"]
+	}
+	fill := map[string]any{"fill": "email", "value": "x", "label": "Courriel"}
+	if out := readyOn(e, g, read, press, fill); !turnedBack(out, CodeBadArguments) {
+		t.Fatalf("a step after the press: %v", out)
+	}
+
+	// Written as the read gives it: ready, as today, and the person is asked.
+	if out := readyOn(e, g, read, fill, press); out["ready"] != true || len(out) != 1 {
+		t.Fatalf("written as the read gives it: %v", out)
+	}
+	if e.b.Sent() != sent {
+		t.Fatalf("asking reached the browser: %d steps", e.b.Sent()-sent)
+	}
+}
+
+// Invariant: a press that sends a form the read marks, with its form unnamed, is said before the yes, so the yes covers the send and nobody is asked again after it
+func TestAPressThatSendsAMarkedFormUnnamedIsSaidBeforeTheYes(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	const ship = "https://shop.example/ship"
+	mark := &browser.FormMark{Method: "post", Action: ship}
+	e.b.Pages = map[string]browser.Page{ship: {URL: ship, Title: "Delivery", Text: "Where to?",
+		Fields:   []browser.Field{{Ref: "city", Label: "City", Kind: "text", Form: mark}},
+		Controls: []browser.Control{{Ref: "go", Label: "Continue", Submits: true, Form: mark}}}}
+	_, sc := e.call(g, browseOpen, map[string]any{"url": ship})
+	fill := map[string]any{"fill": "city", "value": "Paris", "label": "City"}
+	out := readyOn(e, g, sc["read"], fill, map[string]any{"click": "go", "label": "Continue", "submits": true})
+	if !turnedBack(out, browser.CodeFormMismatch) || !strings.Contains(out["words"].(string), "step 2: go sends its form") {
+		t.Fatalf("a marked form unnamed: %v", out)
+	}
+	if out := readyOn(e, g, sc["read"], fill, map[string]any{"click": "go", "label": "Continue", "submits": true, "form": mark}); out["ready"] != true {
+		t.Fatalf("its form named: %v", out)
+	}
+}
+
+// Invariant: a label that may be a person's own detail is kept only as a digest, and a step that names it is checked by that digest, its words never said back
+//
+// Category: privacy
+// Attack: a saved address or card shown as a choice's label kept in words for a week
+// Refused: the kept read holds a digest of it; a step with the right label is ready, one with another is named without the kept label
+func TestALabelThatIsAPersonsDetailIsKeptAsADigest(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	const pick = "https://shop.example/pick"
+	e.b.Pages = map[string]browser.Page{pick: {URL: pick, Title: "Delivery", Text: "Choose.",
+		Fields:   []browser.Field{{Ref: "saved", Label: "12 Rue des Lilas, Paris", Kind: "radio"}, {Ref: "name", Label: "Ada Lovelace", Kind: "text", Personal: true}},
+		Controls: []browser.Control{{Ref: "go", Label: "Continue"}}}}
+	_, sc := e.call(g, browseOpen, map[string]any{"url": pick})
+	read, showing := cutShowing(sc["read"].(string))
+	r, err := e.s.shownNamed(context.Background(), g, read, showing)
+	if err != nil || r == nil || r.Page == nil {
+		t.Fatalf("no kept structure: %v %v", r, err)
+	}
+	kept, _ := json.Marshal(r)
+	if strings.Contains(string(kept), "Rue des Lilas") || strings.Contains(string(kept), "Lovelace") || strings.Contains(string(kept), "Choose.") {
+		t.Fatalf("a person's detail kept as words: %s", kept)
+	}
+	if !strings.Contains(string(kept), "Continue") {
+		t.Fatalf("the structure isn't kept: %s", kept)
+	}
+	if out := readyOn(e, g, sc["read"], map[string]any{"check": "saved", "label": "12  Rue des Lilas, Paris"}); out["ready"] != true {
+		t.Fatalf("the saved choice named as the read gives it: %v", out)
+	}
+	out := readyOn(e, g, sc["read"], map[string]any{"fill": "name", "value": "x", "label": "Grace Hopper"})
+	if !turnedBack(out, browser.CodeLabelMismatch) || strings.Contains(out["words"].(string), "#") || strings.Contains(out["words"].(string), "Lovelace") {
+		t.Fatalf("another label: %v", out)
+	}
+}
+
+// Invariant: a call whose read can't be checked whole is asked to read the page again before anybody is asked, since a yes on it would be refused
+func TestACallOnAReadThatCantBeCheckedIsAskedToReadAgain(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCheckoutFR})
+	unsaid := map[string]any{"click": "cmd"}
+	for name, read := range map[string]any{"no read": "", "a read nobody kept": "0123456789abcdef.0123456789ab"} {
+		if out := readyOn(e, g, read, unsaid); !turnedBack(out, browser.CodePageChanged) || !strings.Contains(out["words"].(string), "Read the page again") {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	// A read kept before the structure was: the same.
+	read, showing := cutShowing(sc["read"].(string))
+	r, _ := e.s.shownNamed(context.Background(), g, read, showing)
+	r.Page = nil
+	if err := putDoc(context.Background(), e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skShownRead(g, read) + "#" + showing, TTL: e.s.now().Add(shownKept).Unix()}, r, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if out := readyOn(e, g, sc["read"], unsaid); !turnedBack(out, browser.CodePageChanged) {
+		t.Fatalf("a read kept with no structure: %v", out)
+	}
+	// Past its seven days, a read is gone with its structure.
+	_, sc = e.call(g, browseOpen, map[string]any{"url": fakes.ShopCheckoutFR})
+	later := time.Now().Add(shownKept + time.Hour)
+	e.kv.Now = func() time.Time { return later }
+	if out := readyOn(e, g, sc["read"], unsaid); !turnedBack(out, browser.CodePageChanged) {
+		t.Fatalf("a read past its seven days: %v", out)
+	}
+}
+
+// Invariant: where the question carries no call, another tool, or comes with a browser that doesn't tell the taf what a press needs, the answer is today's
+func TestTheQuestionAnswersAsTodayWithNoCallToCheck(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	_, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCheckoutFR})
+	unsaid := map[string]any{"click": "cmd"}
+	ready := func(name string, out map[string]any) {
+		t.Helper()
+		if out["ready"] != true || len(out) != 1 {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	ready("no call", e.s.readyAnswer(context.Background(), g, nil))
+	ready("a call with no name", e.s.readyAnswer(context.Background(), g, json.RawMessage(`{"arguments":{}}`)))
+	ready("the name alone", e.s.readyAnswer(context.Background(), g, json.RawMessage(`{"name":"browse_act"}`)))
+	other, _ := json.Marshal(map[string]any{"name": browseOpen, "arguments": map[string]any{"url": fakes.ShopCheckoutFR, "read": sc["read"], "steps": []any{unsaid}}})
+	ready("another tool", e.s.readyAnswer(context.Background(), g, other))
+
+	older := newBrowserEnv(t)
+	og := older.connect()
+	older.b.Contract = browser.OrderFactsContract - 1
+	_, osc := older.call(og, browseOpen, map[string]any{"url": fakes.ShopCheckoutFR})
+	ready("a browser that doesn't tell the taf", readyOn(older, og, osc["read"], unsaid))
+}
