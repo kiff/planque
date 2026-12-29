@@ -81,7 +81,7 @@ func hostedLook(ctx context.Context, sess browser.Session, site, url, ref string
 		}
 		return OpNotSent, browserRefusal(why, words, false)
 	}
-	v := map[string]any{"site": site, "url": answerURL(url), "picture": "image/jpeg", "covered": "password, card and code fields, and other sites' frames"}
+	v := map[string]any{"site": site, "url": toldURL(ctx, url), "picture": "image/jpeg", "covered": "password, card and code fields, and other sites' frames"}
 	r := browserAnswer(v)
 	// The text first, as every answer has it; the picture after it.
 	r["content"] = append(r["content"].([]map[string]string), map[string]string{"type": "image", "data": base64.StdEncoding.EncodeToString(jpg), "mimeType": "image/jpeg"})

@@ -1080,6 +1080,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	if err := dec.Decode(&a); err != nil {
 		return OpNotSent, browserRefusal(CodeBadArguments, "the arguments aren't this tool's: "+err.Error(), false)
 	}
+	ctx = withSentURL(ctx, a.URL)
 	a.saysSendsNothing = saysSendsNothing(raw)
 	a.Read, a.showing = cutShowing(a.Read)
 	if a.Catalog && tool.Tool != productData {
@@ -1422,7 +1423,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 			}
 		}
 		s.keepMasked(ctx, g, page)
-		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text}, page))
+		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": toldURL(ctx, page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text}, page))
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
 		if err != nil {
@@ -1494,7 +1495,7 @@ func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Sess
 func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, page browser.Page) (string, any) {
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
-		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
+		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": toldURL(ctx, page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
 			"why": "no checkout with a total and a currency could be read on this page"}, page))
 	}
 	currency := ""
@@ -1502,14 +1503,14 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 		currency = g.Request.Browser.Currency
 	}
 	if co.Currency != currency {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": toldURL(ctx, page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
 			"why": "the checkout is in " + co.Currency + "; this connection pays in " + currency + " only, so no total is given"})
 	}
 	// A checkout whose pay ended unknown stays marked when it is read again: a new read of the same lines, total
 	// and currency never makes it payable (a different cart is a new checkout, and replaces it).
 	var held checkoutRecord
 	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skCheckout(g.ID, u), &held); err == nil && !held.UnknownAt.IsZero() && co.Same(held.Checkout) {
-		return OpDone, browserAnswer(map[string]any{"site": site, "url": answerURL(page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
+		return OpDone, browserAnswer(map[string]any{"site": site, "url": toldURL(ctx, page.URL), "lines": maskedLines(co.Lines), "currency": co.Currency,
 			"why": "an earlier pay on this checkout ended without a known outcome, so it is not given a total again: check the account before a new call"})
 	}
 	// The seller's Stripe profile, from its own site, for a token purchase.
@@ -1592,6 +1593,22 @@ func checkoutAnswer(site, u string, co browser.Checkout) map[string]any {
 // anything. What's kept has any card number cut to its last four digits
 // (browser.MaskText), in the path too.
 func answerURL(raw string) string { return browser.AnswerURL(raw) }
+
+type sentURLKey struct{}
+
+// withSentURL keeps the address that a taf's call names, as the taf wrote it.
+func withSentURL(ctx context.Context, sent string) context.Context {
+	return context.WithValue(ctx, sentURLKey{}, sent)
+}
+
+// toldURL is a page's address as this call's answer has it: answerURL, with
+// what the taf itself sent in it left as it wrote it
+// (browser.AnswerURLAsSent). What's kept of a page, its evidence and its
+// notes, has answerURL's.
+func toldURL(ctx context.Context, raw string) string {
+	sent, _ := ctx.Value(sentURLKey{}).(string)
+	return browser.AnswerURLAsSent(raw, sent)
+}
 
 // maskedLines is a checkout's lines as answered: each item's name as page
 // text is (browser.MaskShown: a card number cut to its last four digits, a
@@ -2026,7 +2043,7 @@ func (s *Server) browseAct(ctx context.Context, g *Grant, p permit.Permit, call 
 // runSteps is browseAct's run of its steps. order is told how each one ended.
 func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, a browserArgs, page browser.Page, order *orderSeen) (string, any) {
 	if len(a.Steps) > 0 && browser.Origin(page.URL) != browser.Origin(a.URL) {
-		return OpNotSent, s.otherSite(ctx, g, sess, page, "the page is at "+answerURL(page.URL)+", another site than the call's url: call again with that address")
+		return OpNotSent, s.otherSite(ctx, g, sess, page, "the page is at "+toldURL(ctx, page.URL)+", another site than the call's url: call again with that address")
 	}
 	// No step runs on a worker that wouldn't hold its sends.
 	if len(a.Steps) > 0 {
@@ -2344,7 +2361,7 @@ func (s *Server) otherSite(ctx context.Context, g *Grant, sess browser.Session, 
 	s.keepMasked(ctx, g, page)
 	res := browserRefusal(browser.CodeOtherSite, why, false)
 	sc := res["structuredContent"].(map[string]any)
-	sc["site"], sc["url"] = browser.Site(page.URL), answerURL(page.URL)
+	sc["site"], sc["url"] = browser.Site(page.URL), toldURL(ctx, page.URL)
 	if c, ok := sess.(*chromeSession); ok {
 		res = s.withPage(ctx, g, c, res, page)
 	}
@@ -2466,7 +2483,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 	// Never on another origin than the call's: its url is what was decided on,
 	// and what the list of shops was asked about.
 	if browser.Origin(page.URL) != browser.Origin(u) {
-		return nil, OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+answerURL(page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
+		return nil, OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+toldURL(ctx, page.URL)+", another site than the call's url: read the checkout at that address, and pay there")
 	}
 	if page.Refused != "" {
 		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)

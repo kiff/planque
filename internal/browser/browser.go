@@ -967,8 +967,14 @@ func maskForm(f *FormMark) *FormMark {
 // AnswerURL is an address as an answer may carry it: an https one with its credentials masked (MaskURL) and any card
 // number in it masked (MaskText); about:blank as it is; an http one with no user info, query or fragment; any other
 // scheme (javascript:, data:, file:) only as its scheme; and "" for one that doesn't read as an address.
-func AnswerURL(raw string) string {
-	if m := MaskURL(raw); m != "" {
+func AnswerURL(raw string) string { return answerURL(raw, nil) }
+
+// AnswerURLAsSent is AnswerURL for the page that a taf asked for with the address sent: what it sent stands in it as
+// it wrote it, for that same address alone, since those are its own words. A card number is masked in it all the same.
+func AnswerURLAsSent(raw, sent string) string { return answerURL(raw, sentAddress(raw, sent)) }
+
+func answerURL(raw string, own *asSent) string {
+	if m := maskURL(raw, own); m != "" {
 		return MaskText(m)
 	}
 	u, err := url.Parse(raw)

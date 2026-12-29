@@ -171,7 +171,66 @@ var credentialInFragment = regexp.MustCompile(`(?i)(access_token|id_token|token|
 // case for case (testdata/url-mask.json, a copy of kiff/tafs's
 // vectors/url-mask.json), but for a host that isn't ASCII, which the
 // browser writes in punycode: masked the same, written differently.
-func MaskURL(raw string) string {
+func MaskURL(raw string) string { return maskURL(raw, nil) }
+
+// asSent is what an address that a taf sent holds: its path whole, and the pairs of its query and of what stands after
+// its #, as it wrote them.
+type asSent struct {
+	path        string
+	query, frag map[string]bool
+}
+
+// sentAddress reads sent for the page at raw: nil where the two aren't one address, up to the query.
+func sentAddress(raw, sent string) *asSent {
+	at := func(address string) (u *url.URL, frag string) {
+		base, frag, _ := strings.Cut(address, "#")
+		u, err := url.Parse(base)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.Opaque != "" {
+			return nil, ""
+		}
+		return u, frag
+	}
+	page, _ := at(raw)
+	mine, frag := at(sent)
+	if page == nil || mine == nil || !strings.EqualFold(page.Hostname(), mine.Hostname()) || httpsPort(page) != httpsPort(mine) || rootPath(page) != rootPath(mine) {
+		return nil
+	}
+	pairs := func(raw string) map[string]bool {
+		held := map[string]bool{}
+		for _, pair := range strings.FieldsFunc(raw, func(r rune) bool { return r == '&' || r == ';' }) {
+			held[pair] = true
+		}
+		return held
+	}
+	route, query, _ := strings.Cut(frag, "?")
+	own := &asSent{path: rootPath(mine), query: pairs(mine.RawQuery), frag: pairs(query)}
+	for pair := range pairs(route) {
+		own.frag[pair] = true
+	}
+	return own
+}
+
+// rootPath is an address's path as a browser writes it.
+func rootPath(u *url.URL) string {
+	if path := dotSegments(u.EscapedPath()); path != "" {
+		return path
+	}
+	return "/"
+}
+
+func httpsPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	return "443"
+}
+
+// maskURL is MaskURL, but for what the taf itself sent at that same address (own): it knows that value, and what the
+// page changed, or wrote beside it, is masked as any other.
+func maskURL(raw string, own *asSent) string {
+	if own == nil {
+		own = &asSent{}
+	}
 	base, frag, hasFrag := strings.Cut(raw, "#")
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
@@ -188,19 +247,24 @@ func MaskURL(raw string) string {
 	if port := u.Port(); port == "443" || (port == "" && strings.HasSuffix(u.Host, ":")) {
 		u.Host = strings.TrimSuffix(strings.TrimSuffix(u.Host, port), ":")
 	}
-	// Then each path segment that reads as a key, and each credential matrix parameter, masked (maskPath).
+	// Then each path segment that reads as a key, and each credential matrix parameter, masked (maskPath), in a path
+	// that isn't the one the taf sent.
 	if u.Opaque == "" {
-		if raw := maskPath(dotSegments(u.EscapedPath())); raw != u.EscapedPath() || u.Path == "" {
+		raw := own.path
+		if raw == "" {
+			raw = maskPath(dotSegments(u.EscapedPath()))
+		}
+		if raw != u.EscapedPath() || u.Path == "" {
 			u.Path, _ = url.PathUnescape(raw)
 			u.RawPath = raw
 		}
 	}
 	if u.RawQuery != "" {
-		u.RawQuery = maskQuery(u.RawQuery)
+		u.RawQuery = maskQuery(u.RawQuery, own.query)
 	}
 	out := u.String()
 	if hasFrag && frag != "" {
-		out += "#" + maskFragment(frag)
+		out += "#" + maskFragment(frag, own.frag)
 	}
 	return out
 }
@@ -209,26 +273,27 @@ func MaskURL(raw string) string {
 // (#/reset/<key>, #!/reset/<key>) as a path, parameters (#state=…, and after a ? of its own) as a query, and a plain
 // piece that reads as a key (a file share's #<key>, #!<id>!<key>) masked whole, so #reviews and #area_type=offices stay.
 // A sign-in's token or code comes back here more than in a query, so a name that only ends in one is hidden too.
-func maskFragment(frag string) string {
+func maskFragment(frag string, own map[string]bool) string {
 	route, query, routed := strings.Cut(frag, "?")
 	switch {
+	case own[route]:
 	case fragmentWholeKey(route):
 		// A whole key comes first: its = padding or a / in it would otherwise send it down the parameter or route path.
 		route = url.PathEscape(maskedValue)
 	case strings.Contains(route, "="):
-		route = maskFragmentPairs(route)
+		route = maskFragmentPairs(route, own)
 	default:
 		route = maskPlace(route)
 	}
 	if routed {
-		route += "?" + maskFragmentPairs(query)
+		route += "?" + maskFragmentPairs(query, own)
 	}
 	return route
 }
 
 // maskFragmentPairs is maskQuery on a fragment's parameters, where a name can stand at a route's end (#/cb/code=…), a
 // piece with no value can be a route, and each pair with a token or a code in it has its value masked.
-func maskFragmentPairs(raw string) string {
+func maskFragmentPairs(raw string, own map[string]bool) string {
 	var b strings.Builder
 	for raw != "" {
 		pair, sep := raw, ""
@@ -236,7 +301,11 @@ func maskFragmentPairs(raw string) string {
 			pair, sep = raw[:end], raw[end:end+1]
 		}
 		raw = raw[len(pair)+len(sep):]
-		masked := maskQuery(pair)
+		if own[pair] {
+			b.WriteString(pair + sep)
+			continue
+		}
+		masked := maskQuery(pair, nil)
 		if credentialInFragment.MatchString(pair) {
 			name, _, _ := strings.Cut(pair, "=")
 			masked = name + "=" + url.QueryEscape(maskedValue)
@@ -313,7 +382,7 @@ func maskPath(raw string) string {
 			name = url.PathEscape(maskedValue)
 		}
 		if matrix {
-			name += ";" + maskQuery(params)
+			name += ";" + maskQuery(params, nil)
 		}
 		segs[i] = name
 		prev = plain
@@ -505,9 +574,9 @@ func holdsCredential(value string) bool {
 
 // maskQuery is a raw query with each credential parameter's value masked,
 // every pair split on & and on ; (which some servers read as &), and every
-// other pair kept as written. A name that doesn't decode, or isn't UTF-8
+// other pair kept as written, as each is that the taf itself sent (own). A name that doesn't decode, or isn't UTF-8
 // once decoded, is masked too.
-func maskQuery(raw string) string {
+func maskQuery(raw string, own map[string]bool) string {
 	var b strings.Builder
 	for raw != "" {
 		end := strings.IndexAny(raw, "&;")
@@ -519,6 +588,7 @@ func maskQuery(raw string) string {
 		}
 		name, _, valued := strings.Cut(pair, "=")
 		switch {
+		case own[pair]:
 		case fragmentWholeKey(pair):
 			// A pair that is one key, padded or not, with no value of its own (?<key>==&lang=en, #<key>&x=1), is masked whole.
 			pair = url.PathEscape(maskedValue)

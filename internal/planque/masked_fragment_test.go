@@ -39,3 +39,38 @@ func TestAnAddressIsReadValueByValueAfterItsHash(t *testing.T) {
 		}
 	}
 }
+
+// What the taf itself wrote in an address comes back in the answer as it wrote it, whichever tool reads the page. What
+// the page wrote beside it stays hidden, and that address, as it was told, opens the page again.
+func TestATafReadsItsOwnAddressBack(t *testing.T) {
+	const (
+		sent = "https://shop.example/forecast?area_code=130000"
+		page = sent + "&code=SECRET9"
+		told = sent + "&code=%5Bmasked%5D"
+	)
+	e := newBrowserEnv(t)
+	g := e.connect()
+	e.b.Pages = map[string]browser.Page{
+		sent: {URL: page, Title: "Forecast", Text: "Tokyo: rain"},
+		page: {URL: page, Title: "Forecast", Text: "Tokyo: rain, opened again"},
+	}
+	at := func(sc map[string]any) any {
+		if p, ok := sc["page"].(map[string]any); ok {
+			return p["url"]
+		}
+		return sc["url"]
+	}
+	for _, tool := range []string{browseOpen, browseRead, browseCheckout} {
+		if out, sc := e.call(g, tool, map[string]any{"url": sent}); code(sc) != "" || at(sc) != told || strings.Contains(out, "SECRET9") {
+			t.Errorf("%s: %v: %s", tool, at(sc), out)
+		}
+	}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": told}); code(sc) != "" || !strings.Contains(out, "opened again") || at(sc) != told {
+		t.Errorf("the address it was told: %s", out)
+	}
+	// Another address of that site gives nothing of the first one back.
+	e.b.Pages["https://shop.example/"] = browser.Page{URL: page, Title: "Forecast"}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": "https://shop.example/"}); code(sc) != "" || strings.Contains(out, "130000") {
+		t.Errorf("a page that went there by itself: %s", out)
+	}
+}

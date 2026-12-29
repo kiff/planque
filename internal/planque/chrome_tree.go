@@ -96,7 +96,7 @@ func readChromeTree(body map[string]json.RawMessage, op string) (chromePage, err
 	if !ok {
 		return readChromeResult(body)
 	}
-	return treeAnswer(body["page"], op)
+	return treeAnswer(body["page"], op, browser.AnswerURL)
 }
 
 // treeAnswer is a structured read's answer as both readers give it (the
@@ -104,7 +104,7 @@ func readChromeTree(body map[string]json.RawMessage, op string) (chromePage, err
 // decoded strictly, find's matches, or a view act's read after it. A
 // reader's own refusal ({error}) comes back as one, its code kept when it's
 // of a code's shape.
-func treeAnswer(raw json.RawMessage, op string) (chromePage, error) {
+func treeAnswer(raw json.RawMessage, op string, address func(string) string) (chromePage, error) {
 	var refused struct {
 		Error string `json:"error"`
 		Wall  string `json:"wall"`
@@ -161,8 +161,8 @@ func treeAnswer(raw json.RawMessage, op string) (chromePage, error) {
 	if tree == nil {
 		tree = []browser.Node{}
 	}
-	p.URL, p.Title, p.Tree = browser.MaskURL(a.URL), browser.MaskShown(a.Title, ""), tree
-	if p.URL == "" {
+	p.URL, p.Title, p.Tree = address(a.URL), browser.MaskShown(a.Title, ""), tree
+	if browser.MaskURL(a.URL) == "" {
 		return chromePage{}, &chromeRefusal{Code: browser.CodeBrowserDown, Detail: "the Chrome's read isn't of an https page"}
 	}
 	if a.More && treeRefRe.MatchString(a.NextRef) && printRe.MatchString(a.NextPrint) {
@@ -195,7 +195,7 @@ func (s *Server) hostedTree(ctx context.Context, sess browser.Session, op string
 	if err != nil {
 		return chromePage{}, err
 	}
-	return treeAnswer(raw, op)
+	return treeAnswer(raw, op, func(page string) string { return toldURL(ctx, page) })
 }
 
 // hostedView runs a view act on a hosted session, on the read it just
@@ -218,5 +218,5 @@ func (s *Server) hostedView(ctx context.Context, sess browser.Session, read chro
 	if err != nil {
 		return chromePage{}, err
 	}
-	return treeAnswer(raw, "view")
+	return treeAnswer(raw, "view", func(page string) string { return toldURL(ctx, page) })
 }

@@ -30,10 +30,14 @@ func (s *Server) asksOfOrders(ctx context.Context, sess browser.Session) bool {
 
 // shown is page as a taf reads it in sess.
 func (s *Server) shown(ctx context.Context, sess browser.Session, page browser.Page) browser.Page {
+	out := browser.Mask(page, maxPageText)
 	if s.asksOfOrders(ctx, sess) {
-		return browser.Shown(page, maxPageText)
+		out = browser.Shown(page, maxPageText)
 	}
-	return browser.Mask(page, maxPageText)
+	if told := toldURL(ctx, page.URL); told != "" {
+		out.URL = told
+	}
+	return out
 }
 
 // orderAsk says why steps with such a press don't run: its code and words, or

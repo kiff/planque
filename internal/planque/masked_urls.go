@@ -63,13 +63,13 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	if s.Sealer == nil {
 		return
 	}
-	raws := []string{page.URL}
+	raws, told := []string{page.URL}, []string{toldURL(ctx, page.URL)}
 	for _, l := range page.Links {
-		raws = append(raws, l.URL)
+		raws, told = append(raws, l.URL), append(told, answerURL(l.URL))
 	}
 	kept := 0
-	for _, raw := range raws {
-		masked := answerURL(raw)
+	for i, raw := range raws {
+		masked := told[i]
 		if masked == raw || !isMasked(masked) {
 			continue
 		}
@@ -197,7 +197,8 @@ func (s *Server) unmaskURL(ctx context.Context, g *Grant, u string) (string, boo
 		return "", false
 	}
 	raw, err := s.Sealer.Open(ctx, rec.Sealed, maskedBinding(g, u))
-	if err != nil || answerURL(string(raw)) != u {
+	// An address told with the taf's own words in it (toldURL) is held against the same rule, masked whole.
+	if err != nil || answerURL(string(raw)) != answerURL(u) {
 		return "", false
 	}
 	return string(raw), true
