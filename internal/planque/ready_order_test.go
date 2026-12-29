@@ -45,7 +45,7 @@ func TestAPressThatMayOrderIsSaidBeforeAnybodyIsAsked(t *testing.T) {
 	// Two presses, neither said: one refusal names both.
 	out := readyOn(e, g, read, map[string]any{"press": "email", "key": "Enter"}, map[string]any{"click": "cmd", "label": "Commander", "submits": true})
 	words, _ := out["words"].(string)
-	if out["ready"] != false || out["code"] != browser.CodeMayOrder || !strings.Contains(words, "step 1 (email)") || !strings.Contains(words, "step 2 (cmd)") {
+	if out["ready"] != false || out["call"] != true || out["code"] != browser.CodeMayOrder || !strings.Contains(words, "step 1 (email)") || !strings.Contains(words, "step 2 (cmd)") {
 		t.Fatalf("two presses unsaid: %v", out)
 	}
 

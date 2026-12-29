@@ -269,8 +269,10 @@ func (s *Server) readyAnswer(ctx context.Context, g *Grant, params json.RawMessa
 	if g.signedOut() {
 		return map[string]any{"ready": false, "code": CodeSignedOut, "words": signedOutErr(g).Error()}
 	}
+	// call: true says it's this call, as written, that can't be taken, whoever says yes to it: KIFF turns it back unmade, where
+	// a code alone (signed out) leaves it to its person.
 	if code, words := s.readyOrder(ctx, g, params); code != "" {
-		return map[string]any{"ready": false, "code": code, "words": words}
+		return map[string]any{"ready": false, "call": true, "code": code, "words": words}
 	}
 	return map[string]any{"ready": true}
 }
