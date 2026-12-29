@@ -89,6 +89,14 @@ func (g *Grant) backToSignedOut() {
 	g.HeldUntil, g.ConfirmHash, g.ConfirmBy, g.Picking = time.Time{}, "", time.Time{}, nil
 }
 
+// signedInAgain is g's new sign-in done: what the connection knows of its app's tools goes over to it.
+func (g *Grant) signedInAgain() {
+	if was := g.signedOutOf(); was != nil && g.Connector != nil {
+		g.Connector.Tools = was.Tools
+	}
+	g.SignedOutOf = nil
+}
+
 // newSignIn is g as its unfinished new sign-in alone, for giving that back: the events that g's app sends stay asked for.
 func (g *Grant) newSignIn() *Grant {
 	n := *g

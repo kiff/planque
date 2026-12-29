@@ -1974,7 +1974,8 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		return nil, err
 	}
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", "", time.Time{}
-	g.SignedOutAt, g.SignedOutCause, g.SignedOutOf = time.Time{}, "", nil
+	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
+	g.signedInAgain()
 	g.event(s.now(), "connected again on a fresh sign-in with the same tools and Card")
 	if err := s.saveGrant(ctx, g); err != nil {
 		return nil, err
@@ -2057,7 +2058,8 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		return err
 	}
 	g.Status, g.Reconnect, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", time.Time{}
-	g.SignedOutAt, g.SignedOutCause, g.SignedOutOf = time.Time{}, "", nil
+	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
+	g.signedInAgain()
 	g.event(s.now(), "signed in again on "+g.Connector.AccountName+": connected with the same tools and Card")
 	return s.saveGrant(ctx, g)
 }
