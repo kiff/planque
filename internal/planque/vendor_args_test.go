@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/profile"
 )
@@ -96,5 +97,68 @@ func TestTheCatalogSaysWhatAToolRunsWith(t *testing.T) {
 	schema := g.Request.Tools[0].schemaOver(g.Request.Connector.Tools[0].InputSchema)
 	if err := json.Unmarshal(schema, &takes); err != nil || takes.Properties["text"] == nil || takes.Properties["ticket"] != nil || takes.Additional == nil || *takes.Additional {
 		t.Fatalf("the taf may send %s", schema)
+	}
+}
+
+// Invariant: a managed app's tool narrowed to plain settings tells KIFF each of them, so KIFF reads the call by what the vendor
+// will do (a row inserted, not cells written over), and nothing else changes for a tool granted before
+// Category: authority
+// Attack: a careful connection, its settings fixed out of the model's reach, reads worse on the Card than a loose one (a row
+// added held as a delete); or a setting told to KIFF that the relay then doesn't hold to its one value
+// Refused: only top-level text settings are told, each at the value the grant pins; a tool granted before tells what it told
+func TestANarrowedToolTellsKIFFTheSettingsItFixes(t *testing.T) {
+	const appendRow = `{"type":"object","properties":{"spreadsheet_id":{"type":"string"},"values":{"type":"array"},"insertDataOption":{"type":"string"},"valueInputOption":{"type":"string"},"range":{"type":"object","properties":{"sheet":{"type":"string"}}}}}`
+	managed := Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}}
+	settings := map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`), "valueInputOption": json.RawMessage(`"RAW"`)}
+	req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: "add_row",
+		Arguments: map[string]Argument{"spreadsheet_id": {Path: "spreadsheet_id", Type: "string"}, "values": {Path: "values", Type: "array"}}, Fixed: settings}
+	if got := plainSettings(req); len(got) != 2 || got[0] != "insertDataOption" || got[1] != "valueInputOption" {
+		t.Fatalf("settings %v", got)
+	}
+	told := GrantedTool{ToolRequest: req, InputSchema: json.RawMessage(appendRow), Settings: plainSettings(req)}
+	if !sendsAsNamed(&Grant{Request: managed}, told) {
+		t.Error("a tool whose every fixed setting KIFF is told isn't read by its own arguments")
+	}
+	var fixed map[string]string
+	if err := json.Unmarshal(kiffConnection(&Grant{Request: managed}, told, "", "googlesheets").FixedArgs, &fixed); err != nil || fixed["insertDataOption"] != "INSERT_ROWS" || fixed["valueInputOption"] != "RAW" {
+		t.Errorf("KIFF is told %v (%v)", fixed, err)
+	}
+	if err := told.takeKIFFFixed(map[string]any{"insertDataOption": "OVERWRITE"}); err == nil {
+		t.Error("KIFF's call at another value than the grant's was taken")
+	}
+	// Granted before: nothing more is told, and KIFF holds it for the worst, as it did.
+	before := GrantedTool{ToolRequest: req, InputSchema: json.RawMessage(appendRow)}
+	if sendsAsNamed(&Grant{Request: managed}, before) || kiffConnection(&Grant{Request: managed}, before, "", "googlesheets").FixedArgs != nil {
+		t.Error("a tool granted before tells KIFF something new")
+	}
+	// A setting KIFF can't hold (inside another argument, or not text) stays planque's, and the tool is held for the worst.
+	for name, pin := range map[string]map[string]json.RawMessage{
+		"inside another": {"range.sheet": json.RawMessage(`"Quotes"`), "insertDataOption": json.RawMessage(`"INSERT_ROWS"`)},
+		"a number":       {"insertDataOption": json.RawMessage(`"INSERT_ROWS"`), "valueInputOption": json.RawMessage(`2`)},
+	} {
+		r := req
+		r.Fixed = pin
+		g := GrantedTool{ToolRequest: r, InputSchema: json.RawMessage(appendRow), Settings: plainSettings(r)}
+		if len(g.Settings) != 1 || sendsAsNamed(&Grant{Request: managed}, g) {
+			t.Errorf("%s: told %v, read by its arguments %v", name, g.Settings, sendsAsNamed(&Grant{Request: managed}, g))
+		}
+	}
+}
+
+// A managed app's tool keeps its plain settings when it's granted, and a tool of an app's own server keeps none.
+func TestAToolsSettingsAreKeptWhenItsGranted(t *testing.T) {
+	const appendRow = `{"type":"object","properties":{"values":{"type":"array"},"insertDataOption":{"type":"string"}}}`
+	d := connector.Tool{Slug: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Toolkit: "googlesheets", InputSchema: json.RawMessage(appendRow)}
+	req := ToolRequest{Tool: d.Alias(), Name: "add_row", Arguments: map[string]Argument{"values": {Path: "values", Type: "array", Schema: json.RawMessage(`{"type":"array","items":{"type":"array","items":{"type":"string"}}}`)}},
+		Fixed: map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
+	listed := []mcpTool{{Name: d.Alias(), InputSchema: json.RawMessage(appendRow)}}
+	managed := &Grant{Request: Request{Connector: &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets", Tools: []connector.Tool{d}}, Tools: []ToolRequest{req}}}
+	got, refused := granted(managed, req, listed, false)
+	if refused != "" || len(got.Settings) != 1 || got.Settings[0] != "insertDataOption" {
+		t.Fatalf("granted %v (%s)", got.Settings, refused)
+	}
+	own := &Grant{Request: Request{Server: "https://vendor.example", Tools: []ToolRequest{req}}}
+	if got, refused := granted(own, req, listed, false); refused != "" || got.Settings != nil {
+		t.Fatalf("an app's own server's tool keeps %v (%s)", got.Settings, refused)
 	}
 }

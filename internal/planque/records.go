@@ -271,6 +271,11 @@ type GrantedTool struct {
 	Kept *connector.Kept `json:"kept,omitempty"`
 	// OwnCurrency is the argument a new payment says its currency in, fixed by the grant and held by KIFF (ownCurrency).
 	OwnCurrency string `json:"own_currency,omitempty"`
+	// Settings are the plain settings the grant fixes on a managed app's narrowed tool (a top-level argument at one text
+	// value, such as a sheet's insertDataOption), told to KIFF beside the operation (kiffFixed), so it classes the call by
+	// what the vendor will do and not by the worst it could. Set when the tool is granted: KIFF takes a fixed argument only
+	// as a tool is made, so a tool granted before tells it what it told before.
+	Settings []string `json:"settings,omitempty"`
 	// OwnHold is the field of a held act (actHolds) that the grant fixes on an operation of a person's own key, told to KIFF as
 	// it is for a broad tool (kiffFixed). Set when the tool is granted: KIFF takes a fixed argument only as a tool is made.
 	OwnHold string `json:"own_hold,omitempty"`

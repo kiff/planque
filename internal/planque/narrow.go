@@ -413,11 +413,30 @@ func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	if t.OwnCurrency != "" {
 		hold(t.OwnCurrency)
 	}
+	for _, name := range t.Settings {
+		if _, fixed := t.Fixed[name]; fixed {
+			hold(name)
+		}
+	}
 	if t.OwnHold != "" {
 		text, _ := json.Marshal(string(t.Fixed[t.OwnHold]))
 		put(t.OwnHold, text)
 	}
 	return f
+}
+
+// plainSettings are the arguments t fixes at the top level of a managed app's tool, each at one text value (GrantedTool.Settings):
+// what KIFF can hold as the tool's fixed arguments, typed as text (relay's listing). A dotted pin, a number, a list or an
+// object stays planque's alone, and KIFF then holds the tool for the worst it can do, as before.
+func plainSettings(t ToolRequest) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(t.Fixed)) {
+		var s string
+		if !strings.Contains(name, ".") && json.Unmarshal(t.Fixed[name], &s) == nil {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.

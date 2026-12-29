@@ -3733,6 +3733,9 @@ func granted(g *Grant, t ToolRequest, listed []mcpTool, read bool) (GrantedTool,
 		if pinnedAPI(g) {
 			gt.OwnHold = ownHold(g.Request.Server, CatalogTool{Method: listed[i].Method, Path: listed[i].Path}, t)
 		}
+		if gt.Connector != nil {
+			gt.Settings = plainSettings(t)
+		}
 	}
 	if err := profileSchema(g, gt); err != nil {
 		return GrantedTool{}, err.Error()
