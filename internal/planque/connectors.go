@@ -2050,11 +2050,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	if g.Approval != nil {
 		person = g.Approval.Subject
 	}
-	onOld := func(o *Grant) bool {
-		return o.ID != g.ID && o.Status == StatusNeedsReconnect && !o.Reconnect && o.Request.Connector != nil && o.Connector != nil &&
-			o.Connector.Account == from && o.Connector.AccountName == "" && o.Request.Connector.Provider == g.Request.Connector.Provider &&
-			o.Request.Connector.Toolkit == g.Request.Connector.Toolkit && person != "" && o.signedInBy() == person
-	}
+	onOld := func(o *Grant) bool { return movesFresh(g, o, from, person) }
 	// What the new sign-in may do must cover o's tools, as for any reuse: its scopes granted, a call refused for too little
 	// access, a narrowed one's own tools; the app's usual access only where a new sign-in of o's would be that very one.
 	covers := func(o *Grant) bool {
@@ -2100,6 +2096,43 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		ids = append(ids, o.ID)
 	}
 	return ids, nil
+}
+
+// movesFresh says o goes over with g's fresh sign-in from the provider account from, signed by person: another signed-out
+// connection with no sign-in of its own under way, of the same app and provider, on that account with no name kept, and that
+// person's own. Whether the new sign-in covers its tools is asked once it's made (freshConnector).
+func movesFresh(g, o *Grant, from, person string) bool {
+	return o.ID != g.ID && o.Status == StatusNeedsReconnect && !o.Reconnect && o.Request.Connector != nil && o.Connector != nil &&
+		o.Connector.Account == from && o.Connector.AccountName == "" && o.Request.Connector.Provider == g.Request.Connector.Provider &&
+		o.Request.Connector.Toolkit == g.Request.Connector.Toolkit && person != "" && o.signedInBy() == person
+}
+
+// freshMove is one connection a fresh yes would bring back, and the taf that uses it ("" for none).
+type freshMove struct {
+	ID  string `json:"id"`
+	Taf string `json:"taf"`
+}
+
+// freshMovesFor are the connections g's fresh yes would bring back, g first: its person's own, by movesFresh. A read that
+// fails gives g alone, which is what moves for certain.
+func (s *Server) freshMovesFor(ctx context.Context, g *Grant) []freshMove {
+	out := []freshMove{{ID: g.ID, Taf: label(g.Request.AgentName)}}
+	was := g.signedOutOf()
+	if was == nil {
+		return out
+	}
+	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
+	if err != nil {
+		return out
+	}
+	for _, it := range items {
+		var o Grant
+		if json.Unmarshal(it.Doc, &o) != nil || !movesFresh(g, &o, was.Account, g.signedInBy()) {
+			continue
+		}
+		out = append(out, freshMove{ID: o.ID, Taf: label(o.Request.AgentName)})
+	}
+	return out
 }
 
 func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {

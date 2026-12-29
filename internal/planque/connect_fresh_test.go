@@ -304,6 +304,15 @@ func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
 		}
 	}
 	signOut401(t, e, f, first)
+	// Read alone, before the yes, the connection says which it would bring back, each with its taf: never a colleague's.
+	_, view := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_setup")
+	var moves []string
+	for _, m := range view["fresh_moves"].([]any) {
+		moves = append(moves, m.(map[string]any)["id"].(string)+"/"+m.(map[string]any)["taf"].(string))
+	}
+	if !slices.Equal(moves, []string{first.ID + "/" + label(first.Request.AgentName), mine.ID + "/Win-back offers", wider.ID + "/Asks for more"}) {
+		t.Fatalf("fresh_moves: %v", moves)
+	}
 	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
 	f.noName = false
 	if st, out := connectFresh(t, e, f, g); st != 200 {
