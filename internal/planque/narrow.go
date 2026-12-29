@@ -74,12 +74,77 @@ func vendorShaped(tools []ToolRequest, listed []CatalogTool) {
 			if a.Type != "array" && a.Type != "object" || len(a.Schema) > 0 {
 				continue
 			}
-			if s := schemaAt(listed[i].InputSchema, cmp.Or(a.Path, name)); len(s) > 0 {
+			if s := schemaAt(listed[i].InputSchema, cmp.Or(a.Path, name)); len(s) > 0 && readable(s, 0) {
 				a.Schema, a.vendors = s, true
 				t.Arguments[name] = a
 			}
 		}
 	}
+}
+
+// readable says fits can check every value schema takes: each part a plain type, null, an object naming its fields, an array
+// with its items, alternatives (anyOf, oneOf, a list of types) of those, or nothing said, which takes plain values. A part
+// written another way (a $ref, allOf, an object naming no field, an array with no items) isn't: such a schema isn't taken, and
+// the ask is refused naming the field, as before, rather than every call after the person's yes.
+func readable(raw json.RawMessage, depth int) bool {
+	var m map[string]json.RawMessage
+	if depth > maxShapeDepth+4 || json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	for _, k := range []string{"$ref", "allOf", "not", "if", "then", "else", "$defs", "definitions", "patternProperties"} {
+		if _, has := m[k]; has {
+			return false
+		}
+	}
+	for _, k := range []string{"anyOf", "oneOf"} {
+		if alt, has := m[k]; has {
+			var ways []json.RawMessage
+			if json.Unmarshal(alt, &ways) != nil || len(ways) == 0 {
+				return false
+			}
+			for _, w := range ways {
+				if !readable(w, depth+1) {
+					return false
+				}
+			}
+		}
+	}
+	var types []string
+	if t, has := m["type"]; has {
+		var one string
+		if json.Unmarshal(t, &one) == nil {
+			types = []string{one}
+		} else if json.Unmarshal(t, &types) != nil || len(types) == 0 {
+			return false
+		}
+	} else {
+		// Nothing said: plain values only, so nothing that shapes an object or a list may stand beside it.
+		_, props := m["properties"]
+		_, items := m["items"]
+		return !props && !items
+	}
+	for _, typ := range types {
+		switch typ {
+		case "string", "integer", "number", "boolean", "null":
+		case "object":
+			var props map[string]json.RawMessage
+			if json.Unmarshal(m["properties"], &props) != nil || len(props) == 0 {
+				return false
+			}
+			for _, p := range props {
+				if !readable(p, depth+1) {
+					return false
+				}
+			}
+		case "array":
+			if len(m["items"]) == 0 || !readable(m["items"], depth+1) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // refTool is the tool a refusal names: the request's name for it, else its
@@ -1203,6 +1268,12 @@ func fits(v any, raw json.RawMessage, at string) string {
 		return why
 	}
 	switch s.Type {
+	case "null":
+		// Only where the schema says so: a sheet's empty cell, as its vendor asks for one.
+		if v != nil {
+			return at + " must be empty (null)"
+		}
+		return ""
 	case "array":
 		list, ok := v.([]any)
 		if !ok {

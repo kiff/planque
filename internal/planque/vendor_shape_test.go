@@ -3,6 +3,7 @@ package planque
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +48,9 @@ func TestAnArgumentTakesTheVendorsOwnSchema(t *testing.T) {
 		{fields, `{"Note":3}`, false},
 		{fields, `{"Owner":"me"}`, false},
 		{values, `[["Ana",12,1.5,true]]`, true},
+		{values, `[["Ana",null]]`, true},
+		{fields, `{"Note":null}`, true},
+		{fields, `{"Name":null}`, false},
 		{values, `[[{"formula":"=1"}]]`, false},
 		{values, `[[["nested"]]]`, false},
 		{free, `["a",1,false]`, true},
@@ -60,6 +64,30 @@ func TestAnArgumentTakesTheVendorsOwnSchema(t *testing.T) {
 		}
 		if why := fits(v, c.schema, "x"); (why == "") != c.ok {
 			t.Errorf("%s: %q, want fits %v", c.value, why, c.ok)
+		}
+	}
+	// A field the vendor writes in a way no call could be checked by isn't taken: the ask is refused, naming it, as before, and
+	// never every call after the person's yes.
+	for name, field := range map[string]string{
+		"an object naming no field":  `{"type":"object"}`,
+		"an open object naming none": `{"type":"object","additionalProperties":true}`,
+		"a reference":                `{"$ref":"#/$defs/Row"}`,
+		"a list of references":       `{"type":"array","items":{"$ref":"#/$defs/Row"}}`,
+		"every one of several":       `{"allOf":[{"type":"object","properties":{"a":{"type":"string"}}}]}`,
+		"a list that says no items":  `{"type":"array"}`,
+		"a type nobody knows":        `{"type":"date"}`,
+		"fields with no type said":   `{"properties":{"a":{"type":"string"}}}`,
+	} {
+		schema := json.RawMessage(`{"type":"object","properties":{"f":` + field + `}}`)
+		typ := "object"
+		if strings.Contains(field, `"array"`) {
+			typ = "array"
+		}
+		ask := []ToolRequest{{Tool: "APP_TOOL", Name: "do_it", Arguments: map[string]Argument{"f": {Path: "f", Type: typ}}}}
+		vendorShaped(ask, []CatalogTool{{Name: "APP_TOOL", InputSchema: schema}})
+		r := checkTools("agt_taf", ask)
+		if a := ask[0].Arguments["f"]; a.vendors || len(a.Schema) > 0 || r == nil || !strings.Contains(r.Msg, "f") {
+			t.Errorf("%s: taken %v, refused %v", name, a.vendors, r)
 		}
 	}
 	// A schema of the request's own is still held to what planque checks, and a path the vendor doesn't hold takes nothing.
