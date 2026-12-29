@@ -284,12 +284,19 @@ func (s *Server) handOnPaymentPage(ctx context.Context, g *Grant, sess browser.S
 		sites = g.Request.Browser.Sites
 	}
 	code, _ := hostedAllowed(page.URL, sites)
-	if !browser.CanPay(page) && code == "" {
-		return "", false
-	}
 	if rec.Kind == kindSend {
+		// A held send types nothing in the view: it's dropped where the page
+		// pays by a fact, shows a saved way to pay, or left the connection's
+		// sites, and never for a word on the page it was held on ("Continue
+		// to payment" on an address form).
+		if !browser.PaysByFact(page) && !browser.SavedMethodShown(page) && code == "" {
+			return "", false
+		}
 		s.endSend(ctx, g, rec, handExpired, sendMoved)
 		return "The page moved to a payment or to another site, so this send was dropped.", true
+	}
+	if !browser.CanPay(page) && code == "" {
+		return "", false
 	}
 	_ = s.answerHandAt(ctx, pkHostedHand(g.ID, rec.Hand), handDeclined, nil)
 	s.dropSignIn(ctx, g)
