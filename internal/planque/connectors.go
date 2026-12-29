@@ -2051,18 +2051,6 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		person = g.Approval.Subject
 	}
 	onOld := func(o *Grant) bool { return movesFresh(g, o, from, person) }
-	// What the new sign-in may do must cover o's tools, as for any reuse: its scopes granted, a call refused for too little
-	// access, a narrowed one's own tools; the app's usual access only where a new sign-in of o's would be that very one.
-	covers := func(o *Grant) bool {
-		held, usual, err := s.heldSignIn(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, connectionTools(o), g.ID, person)
-		if err != nil {
-			return false
-		}
-		if held == nil && usual != nil && usual.Request.Connector.sameSignIn(o.Request.Connector) {
-			held = usual
-		}
-		return held != nil && held.ID == g.ID
-	}
 	for _, it := range items {
 		var seen Grant
 		if json.Unmarshal(it.Doc, &seen) != nil || !onOld(&seen) {
@@ -2073,7 +2061,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		if err != nil || !onOld(o) {
 			continue
 		}
-		if !covers(o) {
+		if !s.joinsAgain(ctx, o, g, person) {
 			o.event(s.now(), "not moved to the fresh sign-in of "+g.ID+": it covers less than this connection's tools; it signs in again by itself")
 			if err := s.saveGrant(ctx, o); err != nil {
 				s.log().WarnContext(ctx, "fresh sign-in: a connection it covers less wasn't marked", slog.String("grant", o.ID), logerr.Err(err))
@@ -2104,7 +2092,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 func movesFresh(g, o *Grant, from, person string) bool {
 	return o.ID != g.ID && o.Status == StatusNeedsReconnect && !o.Reconnect && o.Request.Connector != nil && o.Connector != nil &&
 		o.Connector.Account == from && o.Connector.AccountName == "" && o.Request.Connector.Provider == g.Request.Connector.Provider &&
-		o.Request.Connector.Toolkit == g.Request.Connector.Toolkit && person != "" && o.signedInBy() == person
+		o.Request.Connector.Toolkit == g.Request.Connector.Toolkit && isTheirs(o, person)
 }
 
 // freshMove is one connection a fresh yes would bring back, and the taf that uses it ("" for none).
