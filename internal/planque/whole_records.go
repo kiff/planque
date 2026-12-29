@@ -21,7 +21,24 @@ const partOfIt = "\n(This isn't all of it: the answer was too long. Ask for fewe
 
 // shortened is an app's answer with each text of it at most max bytes long. It's the way out's last step (finish), so it holds
 // for every way that an app is joined, and what may not be handed over is out of the answer before.
+//
+// An answer that something was taken out of comes as the JSON it was written to again (withoutLinksIn), and goes on in that
+// form. One no longer than max holds no text that is.
 func shortened(res any, max int) any {
+	if raw, ok := res.(json.RawMessage); ok {
+		if len(raw) <= max {
+			return res
+		}
+		v, err := readAnswer(raw)
+		if err != nil {
+			return res
+		}
+		out, err := writeAnswer(shortened(v, max))
+		if err != nil {
+			return res
+		}
+		return out
+	}
 	m, ok := res.(map[string]any)
 	if !ok {
 		return res

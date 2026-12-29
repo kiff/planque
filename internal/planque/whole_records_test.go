@@ -38,6 +38,9 @@ func TestALongAnswerEndsAtAWholeRecord(t *testing.T) {
 		if bad {
 			t.Fatalf("limit %d is an error: %.200s", limit, text)
 		}
+		if len(text) > maxAnswerText {
+			t.Fatalf("limit %d: %d bytes left", limit, len(text))
+		}
 		return text
 	}
 
@@ -207,14 +210,44 @@ func TestJSONThatCameCutEndsAtItsLastWholeRecord(t *testing.T) {
 // Attack: a long list as the text of an app's own server, and as a managed app's
 func TestEachWayOutHasTheSameBound(t *testing.T) {
 	long := aPage(600)
+	again, err := writeAnswer(toolResult(long, false))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for way, res := range map[string]any{
 		"as planque words it": toolResult(long, false),
+		"with a link out":     again,
 		"as a server sends":   map[string]any{"content": []any{map[string]any{"type": "text", "text": long}}, "isError": false},
 		"with a file beside":  map[string]any{"content": []any{map[string]string{"type": "text", "text": long}, map[string]any{"type": "resource"}}},
 	} {
 		raw, _ := json.Marshal(shortened(res, maxAnswerText))
 		if text, _ := resultText(t, raw); len(text) > maxAnswerText || !json.Valid([]byte(text)) || !strings.Contains(text, notWhole) {
 			t.Errorf("%s: %d bytes: %.100s", way, len(text), text)
+		}
+	}
+}
+
+// What may not be handed over is taken out of an answer before it's shortened, and not after: a link that lets its holder
+// act is known by its whole shape, so one that the cut had gone through would pass, but for its last characters.
+func TestALinkThatTheCutWouldGoThroughLeavesNothing(t *testing.T) {
+	const key = "XXXXYYYYZZZZWWWWXXXXYYYY"
+	before := "It posts by https://hooks.slack.com/services/T000/B000/"
+	for came := 4; came < len(key); came += 5 {
+		fill := strings.Repeat("a", maxAnswerText-len(partOfIt)-came-len(before)-1) + " "
+		v := newRESTVendor(t)
+		v.lists = map[string]string{"1": fill + before + key + strings.Repeat(" and more", 1000)}
+		e := newEnv(t)
+		e.connectAPI(v)
+		res, err := e.kiff.Call(context.Background(), "k_taf", "list_charges", map[string]any{"limit": 1})
+		if err != nil || res.Decision != "allowed" {
+			t.Fatalf("%+v %v", res, err)
+		}
+		text, _ := resultText(t, res.Result)
+		if !strings.HasSuffix(text, partOfIt) || len(text) > maxAnswerText {
+			t.Fatalf("%d of the key: the answer isn't cut: %d bytes, …%s", came, len(text), text[max(0, len(text)-200):])
+		}
+		if strings.Contains(text, key[:4]) {
+			t.Errorf("%d of the key came: …%s", came, text[len(text)-len(partOfIt)-80:])
 		}
 	}
 }
