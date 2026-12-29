@@ -25,7 +25,8 @@ func aPage(n int) string {
 // Refused: a record cut in two, a sum of a part that reads as the whole, and a list under its own name that isn't whole
 func TestALongAnswerEndsAtAWholeRecord(t *testing.T) {
 	v := newRESTVendor(t)
-	v.lists = map[string]string{"100": aPage(100), "600": aPage(600), "2000": aPage(2000)}
+	v.lists = map[string]string{"100": aPage(100), "600": aPage(600), "2000": aPage(2000),
+		"5000": `{"object":"list","data":[` + strings.Repeat(`{"id":"cs_1","client_secret":"cs_1_secret_`+strings.Repeat("a", 5000)+`"},`, 1000) + `{"id":"last"}],"has_more":true}`}
 	e := newEnv(t)
 	e.connectAPI(v)
 	list := func(limit int) string {
@@ -106,6 +107,12 @@ func TestALongAnswerEndsAtAWholeRecord(t *testing.T) {
 	if !strings.Contains(part.Note, "too long to read to its end") || strings.Contains(part.Note, " of the ") || strings.Contains(part.Note, "next page") {
 		t.Errorf("one longer than a call reads: the note says %q", part.Note)
 	}
+
+	// Most of it is what planque never hands over, so what's left would fit: it still says that more came.
+	got = list(5000)
+	if len(got) > maxAnswerText || strings.Contains(got, "aaaa") || !strings.Contains(got, `"not_the_whole_answer":`) || !json.Valid([]byte(got)) {
+		t.Errorf("one longer than a call reads, and short once it's cleared: %d bytes: %.300s", len(got), got)
+	}
 }
 
 // Invariant: the shape of an answer alone decides where it ends, whatever the app and wherever its list stands
@@ -159,7 +166,7 @@ func TestAnAnswerIsShortenedByItsShapeAlone(t *testing.T) {
 // Attack: a cut at each byte of an answer whose texts hold commas, quotes and brackets, and whose records hold lists
 // Refused: a record that isn't whole, a figure cut in two, and an answer that can't be read
 func TestJSONThatCameCutEndsAtItsLastWholeRecord(t *testing.T) {
-	records := []string{`{"id":1,"amount":1200,"of":[1,2],"note":"a, \"b\" ],[ }"}`, `{"id":2,"amount":3400,"in":{"k":[{"n":1},{"n":2}]}}`, `[5,6]`, `7100`, `"one, two"`}
+	records := []string{`{"id":1,"amount":1200,"of":[1,2],"note":"a, \" ],[ }, \\"}`, `{"id":2,"amount":3400,"in":{"k":[{"n":1},{"n":2}]}}`, `[5,6]`, `7100`, `"one, two"`}
 	for _, c := range []struct{ before, after string }{{`{"ok":true,"data":{"items":[`, `]},"more":true}`}, {`[`, `]`}} {
 		whole := c.before + strings.Join(records, ",") + c.after
 		starts := len(c.before)
