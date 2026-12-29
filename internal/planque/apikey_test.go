@@ -21,6 +21,7 @@ import (
 // restVendor is a vendor with a REST API, an OpenAPI description and an API
 // key, and no MCP server (kiff/planque#64).
 type restVendor struct {
+	lists map[string]string // what the list answers, by the limit asked
 	*httptest.Server
 	key string
 	mu  sync.Mutex
@@ -89,6 +90,8 @@ func newRESTVendor(t *testing.T) *restVendor {
 		case strings.HasPrefix(r.URL.Path, "/v1/charges/ch_slow/"):
 			w.WriteHeader(408)
 			_, _ = io.WriteString(w, `{"error":"timeout"}`)
+		case v.lists[r.URL.Query().Get("limit")] != "":
+			_, _ = io.WriteString(w, v.lists[r.URL.Query().Get("limit")])
 		case r.Method == "GET" && r.URL.Query().Get("limit") == "999":
 			w.WriteHeader(400)
 			_, _ = io.WriteString(w, `{"error":"limit too high"}`)

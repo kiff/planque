@@ -602,7 +602,7 @@ const maxKeptResult = 256 << 10
 func (s *Server) finish(ctx context.Context, claim store.Item, op operation, state string, res any) any {
 	end := endingOf(ctx)
 	end.ended, end.state = true, state
-	res = end.out.leaves(res)
+	res = shortened(end.out.leaves(res), maxAnswerText)
 	op.State = state
 	op.Result, _ = json.Marshal(keptWithoutFile(res))
 	if len(op.Result) > maxKeptResult {

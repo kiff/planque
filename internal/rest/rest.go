@@ -29,8 +29,10 @@ func WithSecretHeader(ctx context.Context, h SecretHeader) context.Context {
 	return context.WithValue(ctx, secretHeaderKey{}, h)
 }
 
-// MaxAnswer is how much of a vendor's answer a call keeps.
-const MaxAnswer = 256 << 10
+// MaxAnswer is how much of a vendor's answer a call reads: more than leaves
+// planque, so what leaves can end at a whole record and keep what the app says
+// after its list.
+const MaxAnswer = 4 << 20
 
 // Client reaches vendors' REST APIs.
 type Client struct {

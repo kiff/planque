@@ -17,7 +17,7 @@ func waysToSay(body string) map[string]any {
 	return map[string]any{
 		"as text":                         toolResult(body, false),
 		"in structured parts":             map[string]any{"content": []any{}, "structuredContent": whole},
-		"cut short":                       toolResult(body[:len(body)-2]+"\n(cut at 256 KB)", false),
+		"cut short":                       toolResult(body[:len(body)-2]+partOfIt, false),
 		"told in a sentence":              toolResult("Here it is: "+body+" That's all.", false),
 		"held in a text, cut short":       toolResult(`{"result":`+once[:len(once)-3], false),
 		"held twice in a text, cut short": toolResult(`{"result":`+twice[:len(twice)-7], false),

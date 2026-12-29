@@ -1143,6 +1143,10 @@ func (s *Server) callAPI(ctx context.Context, g *Grant, tool GrantedTool, key st
 		return OpUnknown, answerLost(fmt.Sprintf("Sent to %s, which answered %d, a redirect planque doesn't follow: it may or may not have done it. Check the account before making a new call.", host, ans.Status))
 	}
 	text := rest.HideKey(answerText(ans), key)
+	if ans.Cut {
+		// More came than a call reads. It's said here, where that's known, and once the key is out, so no piece of one stays.
+		text = fitting(text, maxAnswerText)
+	}
 	if ans.Status >= 400 && !snap.Operations[i].ReadOnly && waitsThere(ans.Body) {
 		return OpUnknown, waitsAtApp(host, ans.Status, text)
 	}
@@ -1205,14 +1209,11 @@ func oneThing(v any) bool {
 }
 
 // answerText is a vendor's answer as the tool's text: its JSON as it is,
-// else its text, said cut when it was.
+// else its text. One too long to hand on is shortened on its way out (fitting).
 func answerText(a rest.Answer) string {
 	t := strings.TrimSpace(string(a.Body))
 	if t == "" {
 		t = fmt.Sprintf(`{"status": %d}`, a.Status)
-	}
-	if a.Cut {
-		t += "\n(cut at 256 KB)"
 	}
 	return t
 }
