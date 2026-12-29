@@ -84,7 +84,13 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	kept := 0
 	for i, raw := range raws {
 		masked := told[i]
-		if masked == raw || !isMasked(masked) {
+		if !isMasked(masked) {
+			continue
+		}
+		// Hidden by the browser, with no real address beside it: one kept before under the same hidden one may be
+		// another, and mustn't stand for it.
+		if masked == raw {
+			s.ambiguousIfKept(ctx, g, masked)
 			continue
 		}
 		// Past the cap, or unsealable: this answer's real address isn't kept, so one kept before under the same masked
