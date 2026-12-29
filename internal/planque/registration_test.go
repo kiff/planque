@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -338,5 +339,139 @@ func TestAnOlderManagedToolIsToldTheSettingsItFixesInPlace(t *testing.T) {
 	e.s.refreshRegistration(ctx, stored)
 	if e.kiff.PatchTries != tries {
 		t.Fatalf("asked again: %d PATCHes, was %d", e.kiff.PatchTries, tries)
+	}
+}
+
+// spentWritesRefused is a store that refuses a write whose time is over, as the table's client does.
+type spentWritesRefused struct{ store.KV }
+
+func (k spentWritesRefused) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// A refresh that runs out of its time keeps its outcome all the same: the older stamp, and the pause before the next try. So
+// the next call or read asks KIFF nothing within that pause, and a KIFF slower than planque's time is never asked again and
+// again, each call of each connection.
+//
+// Fails when the record is written with the refresh's own spent time.
+func TestARefreshThatRanOutOfTimeKeepsItsPause(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	e.s.KV = spentWritesRefused{e.s.KV}
+	e.kiff.PatchSlow = registrationTimeout + 500*time.Millisecond
+	e.s.refreshRegistration(ctx, g)
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Retry == "" || rec.Version == kiffRegistration {
+		t.Fatalf("after a refresh that ran out of time: %+v, %v", rec, err)
+	}
+	tries := e.kiff.PatchTries
+	e.s.refreshRegistration(ctx, g)
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("asked again within the pause: %d PATCHes, was %d", e.kiff.PatchTries, tries)
+	}
+}
+
+// From the stamp before what was sent was kept, a grant tells KIFF only its tools that have settings: one with none is stamped
+// with no call to KIFF at all. And a try that KIFF took halfway goes on with the rest: a tool it took isn't told again.
+//
+// Fails when a stamp moved tells KIFF every tool of every grant, or a try that stopped halfway begins again from the start.
+func TestAStampMovedTellsKIFFOnlyWhatChanged(t *testing.T) {
+	ctx := context.Background()
+	stampAt := func(e *env, g *Grant, v string) {
+		t.Helper()
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: v}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Nothing new: stamped, and KIFF isn't asked.
+	e := newEnv(t)
+	g := e.connect()
+	stampAt(e, g, stampBeforeSent)
+	e.s.refreshRegistration(ctx, g)
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != kiffRegistration || len(rec.Sent) != len(g.Tools) {
+		t.Fatalf("a grant with nothing new: %+v, %v", rec, err)
+	}
+	if e.kiff.PatchTries != 0 {
+		t.Fatalf("a grant with nothing new asked KIFF %d times", e.kiff.PatchTries)
+	}
+
+	// Two tools with settings, KIFF refusing one for now: the other is taken and remembered, and the next try tells only
+	// the one refused.
+	e2 := newEnv(t)
+	g2 := e2.connect()
+	g2.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}
+	for _, name := range []string{"add_row", "add_line"} {
+		req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: name,
+			Arguments: map[string]Argument{"values": {Path: "values", Type: "array"}},
+			Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
+		g2.Tools = append(g2.Tools, GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}})
+		e2.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: name, Tool: name, URL: g2.Audience}})
+	}
+	stampAt(e2, g2, stampBeforeSent)
+	e2.kiff.RefuseTool = map[string]int{"add_line": 503}
+	e2.s.refreshRegistration(ctx, g2)
+	if c, _ := e2.kiff.Connection(tenant, "add_row"); c.FixedArgs == nil {
+		t.Fatal("the tool KIFF takes isn't told")
+	}
+	tries := e2.kiff.PatchTries
+	if tries != 2 {
+		t.Fatalf("%d PATCHes, want the two tools with settings alone", tries)
+	}
+	e2.kiff.RefuseTool = nil
+	later := time.Now().Add(registrationRetry + time.Minute)
+	e2.s.Now = func() time.Time { return later }
+	stored, _ := e2.s.loadGrant(ctx, tenant, g2.ID)
+	e2.s.refreshRegistration(ctx, stored)
+	if e2.kiff.PatchTries != tries+1 {
+		t.Fatalf("the next try asked KIFF %d times, want the one it refused alone", e2.kiff.PatchTries-tries)
+	}
+	if c, _ := e2.kiff.Connection(tenant, "add_line"); c.FixedArgs == nil {
+		t.Fatal("the tool refused before isn't told on the next try")
+	}
+	if _, err := getDoc(ctx, e2.s.KV, tenantPK(tenant), skRegistration(g2.ID), &rec); err != nil || rec.Version != kiffRegistration {
+		t.Fatalf("after the next try: %+v, %v", rec, err)
+	}
+}
+
+// grantWritesRefused is a store that refuses every write of a grant's record, as one another write beat would be.
+type grantWritesRefused struct{ store.KV }
+
+func (k grantWritesRefused) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, "GRANT#") {
+		return store.ErrCondition
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// The settings a refresh keeps are saved on the grant before KIFF is told of them, and a save that fails tells KIFF nothing:
+// KIFF never holds a setting that the relay wouldn't take back on a call.
+//
+// Fails when KIFF is told before the save, or told after a save that failed.
+func TestSettingsKIFFIsToldAreKeptOnTheGrantFirst(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}
+	req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: "add_row",
+		Arguments: map[string]Argument{"values": {Path: "values", Type: "array"}},
+		Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
+	g.Tools = append(g.Tools, GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}})
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: "add_row", Tool: "add_row", URL: g.Audience}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: stampBeforeSent}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.KV = grantWritesRefused{e.s.KV}
+	e.s.refreshRegistration(ctx, g)
+	if c, _ := e.kiff.Connection(tenant, "add_row"); c.FixedArgs != nil || e.kiff.PatchTries != 0 {
+		t.Fatalf("KIFF was told %s (%d PATCHes) though the grant didn't keep it", c.FixedArgs, e.kiff.PatchTries)
+	}
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != stampBeforeSent {
+		t.Fatalf("stamped though nothing was told: %+v, %v", rec, err)
 	}
 }
