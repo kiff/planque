@@ -478,6 +478,10 @@ type Grant struct {
 	// connection was on, as the provider named it: its new sign-in reconnects
 	// the same grant only on that same account.
 	ReconnectName string `json:"reconnect_name,omitempty"`
+	// SignedOutOf is the signed-out connection as it stood before the new
+	// sign-in under way (Reconnect): what it goes back to if that one isn't
+	// finished (backToSignedOut).
+	SignedOutOf *SignedOutOf `json:"signed_out_of,omitempty"`
 	// SignedOutAt is when the vendor last ended its sign-in: KIFF is told
 	// of each sign-out once, by it.
 	SignedOutAt time.Time `json:"signed_out_at,omitzero"`
