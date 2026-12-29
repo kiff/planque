@@ -84,3 +84,25 @@ func TestAHiddenAddressStandsForNoOther(t *testing.T) {
 		t.Errorf("its own: %q %v", u, ok)
 	}
 }
+
+// A hidden address told again with no real one beside it opens nothing: the one kept before may be another page's.
+func TestAHiddenAddressWithNoRealOneEndsTheOldOne(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	hidden := fakes.ShopCheckout + "?checkout_session_id=%5Bmasked%5D"
+	at := fakes.ShopCheckout + "?checkout_session_id=cs_A"
+	for name, second := range map[string]browser.Page{
+		"the page's": {URL: hidden},
+		"a link's":   {URL: fakes.ShopItem, Links: []browser.Link{{URL: hidden}}},
+	} {
+		e.s.dropMasked(t.Context(), g)
+		e.s.keepMasked(t.Context(), g, browser.Page{URL: hidden, At: at})
+		if u, ok := e.s.unmaskURL(t.Context(), g, hidden); !ok || u != at {
+			t.Fatalf("%s: kept: %q %v", name, u, ok)
+		}
+		e.s.keepMasked(t.Context(), g, second)
+		if u, ok := e.s.unmaskURL(t.Context(), g, hidden); ok {
+			t.Errorf("%s: it still opens %s", name, u)
+		}
+	}
+}
