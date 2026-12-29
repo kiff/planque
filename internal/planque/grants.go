@@ -1663,9 +1663,6 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 	if r != nil {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
-	if r != nil && g.takesUp == nil {
-		g.takesUp = s.liveSignInFor(r.Context(), g)
-	}
 	lang, text := g.shown(asked)
 	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(asked, g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(words.Approve(lang), g, text), Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), FailedCause: failedCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
@@ -1853,6 +1850,9 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	// narrowed read until it holds its operation, so a call can't be the only
 	// way in. It sends the stored grant's own values, once (the stamp).
 	s.refreshRegistration(r.Context(), g)
+	// Read alone, a signed-out connection says whether its yes takes up its person's live sign-in; the owner's list never
+	// asks the provider for its rows (liveSignInFor).
+	g.takesUp = s.liveSignInFor(r.Context(), g)
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 
@@ -2763,6 +2763,12 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 	said := words.ApproveRefused(askedLang(r, g))
 	g.takesUp = s.liveSignInFor(r.Context(), g)
 	lang, text, ok := g.signed(req.Digest)
+	if !ok && g.takesUp != nil {
+		// Signed over the words that say a new sign-in (the list's row, or before the live one was there): a new sign-in,
+		// as they read.
+		g.takesUp = nil
+		lang, text, ok = g.signed(req.Digest)
+	}
 	if !ok {
 		writeWorded(w, http.StatusConflict, CodeApprovalNotThis, "the signed digest is not this grant's: nothing was granted", said.NotThis)
 		return
