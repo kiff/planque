@@ -63,7 +63,7 @@ func TestShopHandlerServesThePayCheckoutOnly(t *testing.T) {
 	_, h := NewShopHandler()
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	for _, path := range []string{"/frame?src=https://example.com", "/checkout", "/place", "/login", "/file", "/nowhere", "/pay/", "/refused/"} {
+	for _, path := range []string{"/frame?src=https://example.com", "/checkout", "/place", "/loginx", "/ordersx", "/file", "/nowhere", "/pay/", "/refused/"} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +180,7 @@ func TestTheShopsHomePageLeadsToAnOrderSentToItsVisitor(t *testing.T) {
 		t.Fatalf("GET /: %d, policy %q", res.StatusCode, res.Header.Get("Content-Security-Policy"))
 	}
 	links := regexp.MustCompile(`href=([^ >]+)`).FindAllStringSubmatch(string(body), -1)
-	if len(links) != 2 || links[0][1] != "/order" || links[1][1] != "/item/pen" || !strings.Contains(string(body), "Test Pens") || !strings.Contains(string(body), s.Total) {
+	if len(links) != 3 || links[0][1] != "/order" || links[1][1] != "/item/pen" || links[2][1] != "/orders" || !strings.Contains(string(body), "Test Pens") || !strings.Contains(string(body), s.Total) {
 		t.Fatalf("the home page: %s", body)
 	}
 	for _, l := range links {

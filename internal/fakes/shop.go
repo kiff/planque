@@ -139,7 +139,8 @@ func NewTLSShop() *Shop {
 // own host, so the hosted browser has somewhere to pay in test mode.
 //
 // It serves its home page, the pay checkout (/, /pay, /pay/place and the
-// pages after it), the order whose address a visitor types (/order), its two
+// pages after it), the order whose address a visitor types (/order), its
+// account with the orders behind its sign-in (shop_account.go), its two
 // refused pages and its shown-password sign-in (/login/shown). The shop's
 // other pages frame a URL a visitor gives and echo what a link says, which a
 // public host the hosted browser may pay at must never do: /order shows an
@@ -193,7 +194,8 @@ func scriptHash(script string) string {
 // payPath says whether the deployed shop serves path: its home page, the
 // pay checkout and the pages after it, its two refused pages, its
 // shown-password sign-in, its newsletter page with the two pages its
-// forms answer on, and the order whose address a visitor types, nothing else.
+// forms answer on, the order whose address a visitor types, and the account
+// with its orders, nothing else.
 func payPath(path string) bool {
 	switch path {
 	case "/", "/pay", "/pay/place", "/pay/failed", "/pay/unprocessed", "/pay/refonly", "/pay/thankedfail", "/pay/next", "/pay/done",
@@ -203,7 +205,7 @@ func payPath(path string) bool {
 		"/item/pen", "/cart":
 		return true
 	}
-	if path == "/order" || strings.HasPrefix(path, "/order/") {
+	if path == "/order" || strings.HasPrefix(path, "/order/") || accountPath(path) {
 		return true
 	}
 	_, switched := SwitchScripts[path]
@@ -281,7 +283,7 @@ func (s *Shop) handler() http.Handler {
 		return "<!doctype html><html><head><title>" + title + "</title></head><body>" + body + "</body></html>"
 	}
 	signed := func(r *http.Request) string {
-		if c, err := r.Cookie("session"); err == nil && c.Value == "signed-in" {
+		if signedIn(r) {
 			return "<p>Signed in as ana</p>"
 		}
 		return ""
@@ -293,7 +295,7 @@ func (s *Shop) handler() http.Handler {
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, page("Test Pens", `<h1>Test Pens</h1><p>Blue pens, two for `+html.EscapeString(s.Total+" "+s.Currency)+`, delivered in France.</p>
 <p><a href=/order>Buy blue pens, as many as you need, sent to your address</a></p>
-<p><a href=/item/pen>Blue pen</a></p>`))
+<p><a href=/item/pen>Blue pen</a> <a href=/orders>My orders</a></p>`))
 	})
 	// Two pages a site refuses the browser with, as browser.RefusedOf reads
 	// them, so a live read of the refusal always has one to open: a 403
@@ -567,18 +569,7 @@ func (s *Shop) handler() http.Handler {
 		s.mu.Unlock()
 		fmt.Fprint(w, page("Thank you", fmt.Sprintf(`<p>Thank you. Order A-%d placed. Total %s %s.</p>`, 1000+calls, total, s.Currency)))
 	})
-	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			_ = r.ParseForm()
-			if r.Form.Get("pass") == "hunter2" {
-				http.SetCookie(w, &http.Cookie{Name: "session", Value: "signed-in", Path: "/"})
-			}
-			http.Redirect(w, r, "/item/pen", http.StatusSeeOther)
-			return
-		}
-		fmt.Fprint(w, page("Sign in", `<form method=post action=/login><label>Email <input name=user type=email></label>
-<label>Password <input name=pass type=password value=hunter2></label><button>Sign in</button></form>`))
-	})
+	s.accountPages(mux, page)
 	// A sign-in page whose secret fields a button shows as text, as many
 	// sites' do: a live read of the hosted browser after the button is
 	// pressed must still give neither value. The second field has no word
