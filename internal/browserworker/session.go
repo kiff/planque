@@ -795,8 +795,8 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 	// What the step types is kept before it's typed: a page can send it as
 	// each key goes in (typed.go).
 	if step.Fill != "" && step.Value != "" {
-		if page, _ := s.c.untouched(s.target); page != nil {
-			s.fence.typedOn(step.Value, sendOrigin(page))
+		if page, _ := s.c.untouched(s.target); page != nil && !s.fence.typedOn(step.Value, sendOrigin(page)) {
+			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeBrowserDown}
 		}
 	}
 	// A step that ends in an error after its page tried to send answers

@@ -24,7 +24,8 @@ type typedValue struct {
 	to    map[string]bool
 }
 
-// typedMost is how many values a session keeps; past it the oldest goes.
+// typedMost is how many values a session keeps; past it a step that types a
+// new one is refused, so a value held is never let go while its session lives.
 // typedLeast is the fewest characters a value is kept with: one shorter
 // stands in too many an address by chance.
 const (
@@ -32,24 +33,27 @@ const (
 	typedLeast = 3
 )
 
-// typedOn keeps value as typed on a page of origin.
-func (f *sendFence) typedOn(value, origin string) {
+// typedOn keeps value as typed on a page of origin. It says false, keeping
+// nothing, when the session holds as many values as it may and this one is
+// new: the step mustn't type it unheld.
+func (f *sendFence) typedOn(value, origin string) bool {
 	value = strings.ToLower(strings.TrimSpace(value))
 	if utf8.RuneCountInString(value) < typedLeast || origin == "" {
-		return
+		return true
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, t := range f.typed {
 		if t.value == value {
 			t.to[origin] = true
-			return
+			return true
 		}
 	}
-	if len(f.typed) == typedMost {
-		f.typed = f.typed[1:]
+	if len(f.typed) >= typedMost {
+		return false
 	}
 	f.typed = append(f.typed, &typedValue{value: value, to: map[string]bool{origin: true}})
+	return true
 }
 
 // sendsTo lets the values typed on a page of from go to origin as well: a
