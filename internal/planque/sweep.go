@@ -56,8 +56,8 @@ func (g *Grant) deadline() time.Time {
 		// Its registration in KIFF must finish by then (registerTTL).
 		return g.RegisterBy
 	}
-	if g.Request.Connector != nil && g.Status == StatusApproved {
-		return g.HeldUntil
+	if g.Status == StatusApproved && (g.Request.Connector != nil || g.Reconnect) {
+		return g.signInEnds()
 	}
 	if g.Status == StatusSignedIn && !g.ConfirmBy.IsZero() {
 		return g.ConfirmBy

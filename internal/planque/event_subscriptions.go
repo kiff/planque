@@ -186,7 +186,7 @@ func (s *Server) createTrigger(w http.ResponseWriter, r *http.Request, sr signed
 		s.fail(w, r, err)
 		return
 	}
-	if !g.SignedIn || g.Request.Connector == nil || g.Connector == nil || g.Status == StatusFailed || g.Status == StatusDisconnected || g.Status == StatusNeedsReconnect || ask.Account != g.Connector.Account {
+	if !g.SignedIn || g.Request.Connector == nil || g.Connector == nil || g.Status == StatusFailed || g.Status == StatusDisconnected || g.signedOut() || ask.Account != g.Connector.Account {
 		writeErr(w, 409, "confirm the exact connected account before enabling its events")
 		return
 	}
@@ -836,7 +836,7 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, sr signedR
 		writeErr(w, 400, "this connection has no channels to choose from")
 		return
 	}
-	if !g.SignedIn || g.Connector == nil || g.Status == StatusFailed || g.Status == StatusDisconnected || g.Status == StatusNeedsReconnect {
+	if !g.SignedIn || g.Connector == nil || g.Status == StatusFailed || g.Status == StatusDisconnected || g.signedOut() {
 		writeErr(w, 409, "sign in to this connection before choosing its channels")
 		return
 	}

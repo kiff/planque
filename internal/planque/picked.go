@@ -499,12 +499,12 @@ func readSmall(r *http.Request) []byte {
 func (s *Server) awaitPick(w http.ResponseWriter, r *http.Request, g *Grant, tok oauth.Token, lang string, l words.Lines) {
 	if s.Picker.APIKey == "" || s.Picker.AppID == "" {
 		s.revoke(r.Context(), g)
-		s.failGrant(r.Context(), g, "planque has no picker to pick this connection's files with (PLANQUE_GOOGLE_PICKER_KEY)")
+		s.signInFailed(r.Context(), g, "planque has no picker to pick this connection's files with (PLANQUE_GOOGLE_PICKER_KEY)")
 		s.page(w, lang, http.StatusServiceUnavailable, l.NotConnected, l.PickUnavailable)
 		return
 	}
 	g.Account, g.ConfirmHash, g.ConfirmBy = tok.Account, "", s.now().Add(signInTTL).UTC()
-	g.Status = StatusSignedIn
+	g.Status, g.HeldUntil = StatusSignedIn, time.Time{}
 	if g.Account != "" {
 		nameAccountInWords(g)
 	}

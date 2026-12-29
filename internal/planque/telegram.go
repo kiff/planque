@@ -350,7 +350,7 @@ func (s *Server) telegramWebhook(w http.ResponseWriter, r *http.Request) {
 // telegramClosed: g takes no message through hook now.
 func (s *Server) telegramClosed(g *Grant, hook string) bool {
 	return !isTelegram(g) || g.Telegram == nil || g.Telegram.Hook != hook || g.Status == StatusDisconnected || g.Status == StatusFailed ||
-		g.Status == StatusNeedsReconnect || !g.SignedIn || s.overdue(g)
+		g.signedOut() || !g.SignedIn || s.overdue(g)
 }
 
 // telegramDoorMessage is u as a door message for g's taf: a person's text

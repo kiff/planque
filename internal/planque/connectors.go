@@ -693,7 +693,7 @@ func (s *Server) approveConnector(w http.ResponseWriter, r *http.Request, sr sig
 	}
 	// A sign-in under way that never came back to the app: the approving
 	// device asks again, and planque asks the provider (kiff/planque#87).
-	if g.Connector != nil && !g.SignedIn && (g.Status == StatusApproved || g.Status == StatusSignedIn) {
+	if g.Connector != nil && (!g.SignedIn || g.Reconnect) && (g.Status == StatusApproved || g.Status == StatusSignedIn) {
 		if !s.managedOK(w, g.Tenant, g.Request.Connector.Toolkit) {
 			return
 		}
@@ -705,7 +705,7 @@ func (s *Server) approveConnector(w http.ResponseWriter, r *http.Request, sr sig
 	// tools, its registration in KIFF and the taf's Card; confirmed only on the
 	// same vendor account (reconnectConnector).
 	if g.Connector != nil && g.Status == StatusNeedsReconnect {
-		prev := *g.Connector
+		prev := g.signedOutOf()
 		// The provider shows no vendor id, only the account's name: with no
 		// name kept, no new sign-in could be shown to be the same account.
 		if prev.AccountName == "" {
@@ -756,6 +756,9 @@ func (s *Server) startConnectorSignIn(w http.ResponseWriter, r *http.Request, a 
 		_, _, _ = s.KV.Delete(r.Context(), pkSignIn(state), "-")
 		s.fail(w, r, err)
 		return false
+	}
+	if g.Reconnect {
+		g.keepSignedOut()
 	}
 	g.Connector = &ConnectorState{User: id.User, Session: auth.Session, Account: auth.Account}
 	g.Approval, g.Status = &a, StatusApproved
@@ -1929,11 +1932,12 @@ func reconnectRefusal(r *http.Request, g *Grant, why error, signedAs string) err
 // (freshConnector), it connects this grant and every signed-out one on the
 // old account.
 func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant) {
+	was := g.signedOutOf()
 	switch {
 	case g.Request.Connector == nil:
 		writeErr(w, http.StatusConflict, "only an app that signs in through a connection provider signs in fresh")
 		return
-	case g.Status != StatusNeedsReconnect || g.Connector == nil || g.Connector.Account == "":
+	case g.Status != StatusNeedsReconnect || was == nil || was.Account == "":
 		writeErr(w, http.StatusConflict, "this connection is "+g.Status+": there is no signed-out sign-in to replace")
 		return
 	case !freshOnly(g):
@@ -1948,7 +1952,7 @@ func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, s
 	if !s.managedOK(w, g.Tenant, g.Request.Connector.Toolkit) {
 		return
 	}
-	from := g.Connector.Account
+	from := was.Account
 	g.Reconnect, g.ReconnectName, g.FreshFrom, g.Reason = true, "", from, ""
 	if !s.startConnectorSignIn(w, r, sr.approval, g, p, "a fresh sign-in was approved "+sr.approval.Who()+" to connect again") {
 		g.Reconnect, g.FreshFrom = false, ""
@@ -1970,7 +1974,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		return nil, err
 	}
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", "", time.Time{}
-	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
+	g.SignedOutAt, g.SignedOutCause, g.SignedOutOf = time.Time{}, "", nil
 	g.event(s.now(), "connected again on a fresh sign-in with the same tools and Card")
 	if err := s.saveGrant(ctx, g); err != nil {
 		return nil, err
@@ -2040,7 +2044,7 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 				s.log().WarnContext(ctx, "reconnect refused: its sign-in not revoked", append([]any{slog.String("grant", g.ID)}, errAttrs(err)...)...)
 			}
 		}
-		g.Status, g.Reconnect, g.FreshFrom = StatusNeedsReconnect, false, ""
+		g.backToSignedOut()
 		g.event(s.now(), "the new sign-in couldn't be shown to be on this connection's account; not reconnected")
 		if err := s.saveGrant(ctx, g); err != nil {
 			return err
@@ -2053,7 +2057,7 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		return err
 	}
 	g.Status, g.Reconnect, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", time.Time{}
-	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
+	g.SignedOutAt, g.SignedOutCause, g.SignedOutOf = time.Time{}, "", nil
 	g.event(s.now(), "signed in again on "+g.Connector.AccountName+": connected with the same tools and Card")
 	return s.saveGrant(ctx, g)
 }

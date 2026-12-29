@@ -361,7 +361,7 @@ const (
 
 // signedOutCauseOf is g's cause for the view: only while it's signed out.
 func signedOutCauseOf(g *Grant) string {
-	if g.Status != StatusNeedsReconnect {
+	if g.statusListed() != StatusNeedsReconnect {
 		return ""
 	}
 	return g.SignedOutCause
