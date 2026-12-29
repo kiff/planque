@@ -19,6 +19,7 @@ type Approval struct {
 	KeyGiven     string
 	SignedInToF  string // the vendor account
 	SignedOutF   string // the app's name: a connection its app signed out, said before what a yes does now
+	BackOnLiveF  string // the account: where a yes takes up the live sign-in the person's other tafs use, in place of a new one
 	SignedIn     string
 	WillSignInF  string // the sign-in's host
 	MayF         string // the taf, opening a sentence

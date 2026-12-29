@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "Tiek izmantota atslēga, ko tu devi: otras atslēgas nav.\n\n",
 		SignedInToF:         "Tu jau esi pierakstīts kontā %s: otras pierakstīšanās nav.\n\n",
 		SignedOutF:          "%s izrakstīja šo savienojumu.\n",
+		BackOnLiveF:         "Tavs jā to atgriež pie pierakstīšanās, ko izmanto tavi citi taf, kontā %s: jaunas pierakstīšanās nav.\n\n",
 		SignedIn:            "Tu jau esi pierakstīts: otras pierakstīšanās nav.\n\n",
 		WillSignInF:         "Tu pierakstīsies pakalpojumā %s.\n\n",
 		MayF:                "%s drīkst:\n",

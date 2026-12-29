@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "Kasutatakse võtit, mille andsid: teist võtit ei ole.\n\n",
 		SignedInToF:         "Oled juba sisse loginud, kontole %s: teist sisselogimist ei ole.\n\n",
 		SignedOutF:          "%s logis selle ühenduse välja.\n",
+		BackOnLiveF:         "Sinu jah paneb selle tagasi sisselogimisele, mida kasutavad sinu teised tafid, kontol %s: uut sisselogimist ei ole.\n\n",
 		SignedIn:            "Oled juba sisse loginud: teist sisselogimist ei ole.\n\n",
 		WillSignInF:         "Logid sisse teenuses %s.\n\n",
 		MayF:                "%s tohib:\n",

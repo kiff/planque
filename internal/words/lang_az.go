@@ -118,6 +118,7 @@ func init() {
 		KeyGiven:            "Verdiyiniz açar istifadə olunur: ikinci açar yoxdur.\n\n",
 		SignedInToF:         "Siz artıq %s hesabına daxil olmusunuz: ikinci giriş yoxdur.\n\n",
 		SignedOutF:          "%s bu bağlantını hesabdan çıxardı.\n",
+		BackOnLiveF:         "Razılığınız onu digər taf-larınızın istifadə etdiyi girişə, %s hesabına qaytarır: yeni giriş yoxdur.\n\n",
 		SignedIn:            "Siz artıq daxil olmusunuz: ikinci giriş yoxdur.\n\n",
 		WillSignInF:         "%s xidmətində daxil olacaqsınız.\n\n",
 		MayF:                "%s bunları edə bilər:\n",
