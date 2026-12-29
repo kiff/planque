@@ -93,7 +93,7 @@ func TestTheShopLogsEachNewsletterRequestWithNoValue(t *testing.T) {
 	}
 }
 
-// The pen's two pages with a script have no form, and the deployed shop lets
+// The pen's three pages with a script have no form, and the deployed shop lets
 // each page's own script alone run, which may ask that shop alone.
 func TestEachCartPageRunsItsScriptAlone(t *testing.T) {
 	_, h := NewShopHandler()
@@ -108,7 +108,41 @@ func TestEachCartPageRunsItsScriptAlone(t *testing.T) {
 			t.Errorf("%s: the policy: %s", path, csp)
 		}
 	}
-	if len(CartScripts) != 2 || strings.Contains(CartScripts["/item/pen/script"], "*10") || !strings.Contains(CartScripts["/item/pen/script/ten"], "q.value*10") {
+	if len(CartScripts) != 3 || strings.Contains(CartScripts["/item/pen/script"], "*10") || !strings.Contains(CartScripts["/item/pen/script/ten"], "q.value*10") {
 		t.Errorf("the scripts: %q", CartScripts)
+	}
+}
+
+// The pack's page names no number and has no field, and its cart is told by an address with a key, each time another.
+func TestAPacksNumberStandsNowhereAndItsCartHasAKey(t *testing.T) {
+	_, h := NewShopHandler()
+	ask := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	shown, _, _ := strings.Cut(ask(http.MethodGet, "/item/pen/pack", "").Body.String(), "<script>")
+	if _, shown, _ = strings.Cut(shown, "<h1>"); !strings.Contains(shown, "Add to cart") || strings.ContainsAny(shown, "23456789") || strings.Contains(shown, "<input") {
+		t.Errorf("the pack's page says its number, or has a field: %s", shown)
+	}
+	at := map[string]bool{}
+	for range 2 {
+		rec := ask(http.MethodPost, "/cart/pack", "qty=3")
+		to := rec.Header().Get("Location")
+		if rec.Code != http.StatusSeeOther || !strings.HasPrefix(to, "/cart?qty=3&key=cart_") || at[to] {
+			t.Fatalf("%d %q", rec.Code, to)
+		}
+		at[to] = true
+		if cart := ask(http.MethodGet, to, "").Body.String(); !strings.Contains(cart, "Blue pen × 3: 3.75 EUR") || strings.Contains(cart, "cart_") {
+			t.Errorf("the cart: %s", cart)
+		}
+	}
+	if cart := ask(http.MethodGet, "/cart?qty=3&key=%5Bmasked%5D", "").Body.String(); !strings.Contains(cart, "Your cart is empty") {
+		t.Errorf("another key opens a cart: %s", cart)
+	}
+	if to := ask(http.MethodPost, "/cart/pack", "qty=300").Header().Get("Location"); to != "/cart" {
+		t.Errorf("more than the shop sells: %q", to)
 	}
 }
