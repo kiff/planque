@@ -2,7 +2,10 @@ package planque
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -33,9 +36,29 @@ func siblingOf(t *testing.T, e *env, g *Grant, id, agent string) *Grant {
 
 func connectFresh(t *testing.T, e *env, f *connectorFixture, g *Grant) (int, map[string]any) {
 	t.Helper()
+	return connectFreshWith(t, e, g, "")
+}
+
+// connectFreshWith is a fresh yes that signs, when listed isn't "", the hash of the list the phone drew.
+func connectFreshWith(t *testing.T, e *env, g *Grant, listed string) (int, map[string]any) {
+	t.Helper()
 	e.at(time.Minute) // a new signature, later, on both clocks
 	e.phone.Now = func() time.Time { return time.Now().Add(time.Minute) }
-	return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/connect-fresh", reapprove(g), e.phone, "")
+	body := reapprove(g)
+	if listed != "" {
+		body["with_sha256"] = listed
+	}
+	return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/connect-fresh", body, e.phone, "")
+}
+
+// phonesHash is the hash a phone works out of the list it drew, as the shared file says it, written here and not taken
+// from planque's own.
+func phonesHash(moves []any) string {
+	h := sha256.New()
+	for _, m := range moves {
+		h.Write([]byte(m.(map[string]any)["id"].(string) + "\t" + m.(map[string]any)["taf"].(string) + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func idsOf(v any) []string {
@@ -336,7 +359,19 @@ func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
 	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
 		t.Fatalf("after a colleague's fresh yes: %s, reconnect %v, fresh from %q", after.Status, after.Reconnect, after.FreshFrom)
 	}
-	if st, out := connectFresh(t, e, f, g); st != 200 {
+	// The phone signs the hash of the list it drew: planque serves the same beside it, and a yes over a list that isn't the
+	// one it works out now (one connection fewer, as a list read before another was signed out) is refused, nothing changed.
+	drawn := phonesHash(view["fresh_moves"].([]any))
+	if view["fresh_moves_sha256"] != drawn {
+		t.Fatalf("fresh_moves_sha256 %v, the phone's %s", view["fresh_moves_sha256"], drawn)
+	}
+	if st, out := connectFreshWith(t, e, g, phonesHash(view["fresh_moves"].([]any)[:2])); st != 409 || out["code"] != CodeFreshListChanged || out["sign_in_url"] != nil {
+		t.Fatalf("a yes over a list that moved: %d %v", st, out)
+	}
+	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
+		t.Fatalf("after a yes over a list that moved: %s, reconnect %v, fresh from %q", after.Status, after.Reconnect, after.FreshFrom)
+	}
+	if st, out := connectFreshWith(t, e, g, drawn); st != 200 {
 		t.Fatalf("connect fresh: %d %v", st, out)
 	}
 	code := e.signIn(f.callback + "&status=ACTIVE")
@@ -355,5 +390,36 @@ func TestAFreshSignInMovesOnlyItsOwnPersonsConnectionsItCovers(t *testing.T) {
 	}
 	if o, _ := e.s.loadGrant(ctx, tenant, colleague.ID); o.signedInBy() != "cy" {
 		t.Fatalf("the colleague's connection is now %q's", o.signedInBy())
+	}
+}
+
+// The hash a fresh yes signs is written one way, the shared file's (testdata/fresh-moves.json), which every phone that draws
+// the list reads too; and it goes only on a fresh yes.
+//
+// Fails when planque writes the hash any other way than the file says, or takes it on another approve.
+func TestTheFreshListsHashIsTheSharedFiles(t *testing.T) {
+	raw, err := os.ReadFile("testdata/fresh-moves.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Cases []struct {
+			Name   string
+			Moves  []freshMove
+			SHA256 string
+		}
+	}
+	if err := json.Unmarshal(raw, &file); err != nil || len(file.Cases) < 4 {
+		t.Fatalf("%d cases, %v", len(file.Cases), err)
+	}
+	for _, c := range file.Cases {
+		if got := freshMovesSHA256(c.Moves); got != c.SHA256 {
+			t.Errorf("%s: %s, the file says %s", c.Name, got, c.SHA256)
+		}
+	}
+	e := newEnv(t)
+	g := e.connect()
+	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/approve", map[string]any{"digest": g.Digest, "with_sha256": file.Cases[0].SHA256}, e.phone, ""); st != 400 {
+		t.Fatalf("with_sha256 on an approve that isn't fresh: %d %v", st, out)
 	}
 }

@@ -1614,6 +1614,9 @@ type grantView struct {
 	// each with the taf that uses it, so the card names each before the yes. Each goes back only where the new sign-in
 	// covers its tools, which no one can tell before it's made; the list is never the apps' to work out.
 	FreshMoves []freshMove `json:"fresh_moves,omitempty"`
+	// FreshMovesSHA256 is FreshMoves' hash (freshMovesSHA256), beside it: for the computer's ask, which carries it and no
+	// name, and for tests. A phone works the hash out itself, from the list it drew, and never repeats this one.
+	FreshMovesSHA256 string `json:"fresh_moves_sha256,omitempty"`
 	// Grants, in a fresh sign-in's confirm: the connections it connected
 	// again, this one first.
 	Grants  []string           `json:"grants,omitempty"`
@@ -1867,6 +1870,7 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	// connection, nor any other key.
 	if v.Reconnect == "fresh" && !me.APIKey && me.AgentID == "" {
 		v.FreshMoves = s.freshMovesFor(r.Context(), g)
+		v.FreshMovesSHA256 = freshMovesSHA256(v.FreshMoves)
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -2745,6 +2749,9 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		// judge (setup_reads_ask.go).
 		Kinds     map[string]string `json:"kinds,omitempty"`
 		KindsSaid map[string]string `json:"kinds_said,omitempty"`
+		// WithSHA256 is, on a fresh yes alone, the hash of the list of connections it brings back as the phone drew it
+		// (freshMovesSHA256): the yes goes on only where that list is still the one planque works out now.
+		WithSHA256 string `json:"with_sha256,omitempty"`
 	}
 	if err := decodeStrict(sr.body, &req); err != nil {
 		s.fail(w, r, err)
@@ -2769,6 +2776,10 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 			return
 		}
 		s.approveSetupReadsAsk(w, r, sr, g, req.Kinds, req.KindsSaid)
+		return
+	}
+	if req.WithSHA256 != "" && !fresh {
+		writeErr(w, http.StatusBadRequest, "with_sha256 goes only on a fresh sign-in's approve: it's the list of connections that yes brings back")
 		return
 	}
 	if req.Kinds != nil || req.KindsSaid != nil {
@@ -2866,6 +2877,12 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		if g.isSomebodyElses(sr.approval.Subject) {
 			lang, _ := speech(r, g)
 			writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
+			return
+		}
+		// The list the phone drew and signed is the one this yes moves, or nothing is: worked out again now, by the rule
+		// that moves them (movesFresh), and refused where it moved since it was read.
+		if req.WithSHA256 != "" && freshMovesSHA256(s.freshMovesFor(r.Context(), g)) != req.WithSHA256 {
+			writeWorded(w, http.StatusConflict, CodeFreshListChanged, "the connections this yes brings back changed since they were read: nothing was granted", said.NotThis)
 			return
 		}
 		s.connectFreshConnector(w, r, sr, g)

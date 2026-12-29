@@ -2101,6 +2101,21 @@ type freshMove struct {
 	Taf string `json:"taf"`
 }
 
+// CodeFreshListChanged: the connections a fresh yes brings back aren't the list it signed.
+const CodeFreshListChanged = "fresh_list_changed"
+
+// freshMovesSHA256 is the hash a fresh yes signs of the connections it brings back: sha256, in lowercase hex, of each one's
+// id, a tab, its taf's name and a line break, in the list's order, as UTF-8. A taf's name is a label, which holds no control
+// character, so no tab or line break of one can stand for another entry. Every phone writes it so, from the list it drew
+// (testdata/fresh-moves.json).
+func freshMovesSHA256(moves []freshMove) string {
+	h := sha256.New()
+	for _, m := range moves {
+		h.Write([]byte(m.ID + "\t" + m.Taf + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // freshMovesFor are the connections g's fresh yes would bring back, g first: its person's own, by movesFresh. A read that
 // fails gives g alone, which is what moves for certain.
 func (s *Server) freshMovesFor(ctx context.Context, g *Grant) []freshMove {
