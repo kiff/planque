@@ -2078,3 +2078,22 @@ func TestTheSamePersonsYesOnAnotherDeviceStartsItsOwnSignIn(t *testing.T) {
 		t.Error("a yes with no person named took a sign-in over")
 	}
 }
+
+// Setup's reads on a new sign-in are each one of the app's reads, said when the request comes and never first after the
+// person's yes: a write named among them is refused then, to Coach, and no sign-in or connection is made.
+func TestANewSignInsSetupReadsAreReadsWhenAsked(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.managed, f.search, f.noRecommend, f.searchDescribed = true, true, true, true
+	before := len(f.scopedMade)
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/catalog/connector:composio:desk_demo/grants",
+		map[string]any{"agent": "agt_taf", "agent_name": "Replies", "setup_reads": []string{"DESK_DEMO_SEARCH", "DESK_DEMO_REPLY"}}, nil, "k_setup")
+	if st != 400 || out["code"] != CodeCoachRequest || !strings.Contains(fmt.Sprint(out["error"]), "DESK_DEMO_REPLY isn't one") || !strings.Contains(fmt.Sprint(out["error"]), "nothing was asked for") {
+		t.Fatalf("a write among Setup's reads: %d %v", st, out)
+	}
+	if len(f.scopedMade) != before {
+		t.Fatalf("a sign-in was made for a refused ask: %v", f.scopedMade[before:])
+	}
+	if items, _ := e.kv.Query(context.Background(), tenantPK(tenant), "GRANT#"); len(items) != 0 {
+		t.Fatalf("%d connections made for a refused ask", len(items))
+	}
+}

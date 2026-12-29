@@ -509,6 +509,17 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 			return
 		}
 	}
+	// Setup's reads on a new sign-in are each one of the app's reads, as on a reused one (reuseSetupReads): said now, to
+	// whoever asks, and never first after the person's yes, when the sign-in is done and the connection can only fail.
+	if len(ask.SetupReads) > 0 {
+		if _, msg, err := s.reuseSetupReads(r.Context(), tenant, providerID, toolkit, ask.SetupReads); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if msg != "" {
+			writeRefusal(w, &toolRefusal{Code: CodeCoachRequest, Field: "setup_reads", Msg: strings.Replace(msg, "nothing was reused", "nothing was asked for", 1)})
+			return
+		}
+	}
 	app, err := p.App(r.Context(), toolkit)
 	if errors.Is(err, connector.ErrNotSetUp) {
 		writeErr(w, http.StatusNotFound, err.Error())
