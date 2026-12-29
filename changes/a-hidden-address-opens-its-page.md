@@ -1,0 +1,1 @@
+- **A checkout that holds its session in its address opens again.** A taf is told such an address with that part hidden, and in the hosted browser the next call that named it was refused, so it could look at that page and not go on. planque gets the real address from that browser now, keeps it sealed for an hour as it did before, and tells it to nobody.

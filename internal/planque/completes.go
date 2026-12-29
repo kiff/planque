@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kiff/cloud/contract"
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/store"
 )
@@ -210,8 +211,17 @@ func (s *Server) completed(ctx context.Context, g *Grant, name string, claim sto
 		} else {
 			res = unpending(res)
 		}
-		if no := endingOf(ctx).refused; no != nil {
-			res = refusedByApp(res, *no)
+		// Who said no is written last, over what an app's answer may claim of it (unpending).
+		end := endingOf(ctx)
+		switch r := res.(type) {
+		case map[string]any:
+			if end.refused != nil {
+				res = refusedByApp(r, *end.refused)
+			} else if end.none != "" {
+				res = saysNone(r, end.none)
+			}
+		case json.RawMessage:
+			res = refusedByServer(r)
 		}
 		// A vendor whose amounts are minor: each also in its own unit, so the agent never divides (amounts.go).
 		res = withMajorAmounts(g, res)
@@ -219,14 +229,41 @@ func (s *Server) completed(ctx context.Context, g *Grant, name string, claim sto
 	return s.finish(ctx, claim, op, state, res)
 }
 
-// refusedByApp is an app's refusal with what planque saw of it, for KIFF alone to weigh: written after an app's own
-// answer has lost the reserved keys (unpending), so no app says it of itself.
-func refusedByApp(res any, no contract.AppRefused) any {
-	m, ok := res.(map[string]any)
-	if !ok {
-		return res
+// appsNo is an app's refusal of a call: what KIFF weighs, and the app's own code for it, which is only told. Whichever way
+// the call went out, whoever reads the refusal finds both in one place, and never has to look for them in its words.
+type appsNo struct {
+	contract.AppRefused
+	code string
+}
+
+// refusedByServer is an app's own server's refusal, in the form every other way out has, with what its text says of it. One
+// that comes with content of its own is passed on as it is.
+func refusedByServer(raw json.RawMessage) any {
+	var r map[string]any
+	if decodeNumbers(raw, &r) != nil || r["isError"] != true || r["structuredContent"] != nil {
+		return raw
 	}
-	m["structuredContent"] = map[string]any{"refused_by": contract.RefusedByApp, "status": no.Status, "whole": no.Whole, "one": no.One}
+	var no appsNo
+	blocks, _ := r["content"].([]any)
+	for _, b := range blocks {
+		if b, ok := b.(map[string]any); ok {
+			text, _ := b["text"].(string)
+			if no.Status, no.code = connector.SaysNo([]byte(text)); no.Status != 0 || no.code != "" {
+				break
+			}
+		}
+	}
+	return refusedByApp(r, no)
+}
+
+// refusedByApp is an app's refusal with what planque saw of it: written after an app's own answer has lost the reserved
+// keys (unpending), so no app says it of itself.
+func refusedByApp(m map[string]any, no appsNo) map[string]any {
+	said := map[string]any{"refused_by": contract.RefusedByApp, "status": no.Status, "whole": no.Whole, "one": no.One}
+	if no.code != "" {
+		said["code"] = no.code
+	}
+	m["structuredContent"] = said
 	return m
 }
 

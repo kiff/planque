@@ -15,9 +15,9 @@ import (
 )
 
 // How each call ended, by app, so planque's operator learns that an app broke before a person does. One line a call says
-// the app, whether it looked or changed something, how it ended and how long it took, and nothing of anyone: no account,
-// taf, connection, argument, answer or address. One row an app keeps the last hour it worked. It's all written after the
-// call, and decides nothing.
+// the app, whether it looked or changed something, how it ended, how long it took and how long its answer is, and nothing
+// of anyone: no account, taf, connection, argument, answer or address. One row an app keeps the last hour it worked. It's
+// all written after the call, and decides nothing.
 
 // How a call ended.
 const (
@@ -33,18 +33,18 @@ const anotherApp = "another app"
 
 // ending is what one call leaves of how it ended, noted as it goes.
 type ending struct {
-	look, known bool                 // whether it only looked, once its permit is read
-	ended       bool                 // it ended here: not an answer repeated from the record
-	repeated    bool                 // the record answered: no call was made
-	state       string               // as finish recorded it
-	status      int                  // the app's own HTTP status, when it gave one
-	signedOut   bool                 // the app refused the sign-in itself
-	withheld    bool                 // the app answered and planque couldn't pass it on
-	refused     *contract.AppRefused // what planque saw of the app's own refusal, for KIFF
-	busy        string               // why it was answered browser_busy, never said in the answer
-	check       string               // which check refused its arguments, never said in the answer
-	argument    string               // the one it's about, by its name alone
-	out         wayOut               // whose words the answer holds, once the tool is known
+	look, known bool    // whether it only looked, once its permit is read
+	ended       bool    // it ended here: not an answer repeated from the record
+	repeated    bool    // the record answered: no call was made
+	state       string  // as finish recorded it
+	status      int     // the app's own HTTP status, when it gave one
+	signedOut   bool    // the app refused the sign-in itself
+	none        string  // planque's code for a call that was sent and has no answer of the app's to pass on (saysNone)
+	refused     *appsNo // what planque saw of the app's own refusal
+	busy        string  // why it was answered browser_busy, never said in the answer
+	check       string  // which check refused its arguments, never said in the answer
+	argument    string  // the one it's about, by its name alone
+	out         wayOut  // whose words the answer holds, once the tool is known
 }
 
 type endingKey struct{}
@@ -94,8 +94,8 @@ func (e *ending) how(res any) (end, code string) {
 		return endNoAnswer, code
 	case code == contract.CodeWaitsAtApp:
 		return endByApp, code
-	case e.withheld:
-		return endByUs, "answer_withheld"
+	case code == CodeServiceRefused:
+		return endByApp, code
 	case !e.ended || e.state == OpNotSent || code != "" && code != contract.CodeAnswerLost:
 		return endByUs, code
 	case e.status >= 300:
@@ -112,6 +112,28 @@ func (e *ending) how(res any) (end, code string) {
 // read what it describes. A refusal of the call itself, and one person's sign-in that ended, say nothing of the app.
 func broken(end, code string, status int) bool {
 	return end == endNoAnswer || end == endByApp && status >= 500 || end == endByUs && code == CodeDefinitionUnread
+}
+
+// answerBytes is how long the text of an answer is, which says whether whoever reads it had it whole: the reader's own
+// limit is on that text.
+func answerBytes(res any) int {
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return 0
+	}
+	var a struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return 0
+	}
+	n := 0
+	for _, c := range a.Content {
+		n += len(c.Text)
+	}
+	return n
 }
 
 // noteCall writes the call's line, and its app's row when the row changes. It runs once the answer is written, and
@@ -132,7 +154,7 @@ func (s *Server) noteCall(ctx context.Context, g *Grant, e *ending, res any, too
 		does = "change"
 	}
 	line := []any{slog.String("app", app), slog.String("does", does), slog.String("end", end),
-		slog.Int64("ms", took.Milliseconds()), slog.Bool("sent", e.ended && e.state != OpNotSent)}
+		slog.Int64("ms", took.Milliseconds()), slog.Int("answer_bytes", answerBytes(res)), slog.Bool("sent", e.ended && e.state != OpNotSent)}
 	if code != "" {
 		line = append(line, slog.String("code", code))
 	}

@@ -859,6 +859,11 @@ func TestARefusalKeepsWhoRefusedAndWhy(t *testing.T) {
 	if got := run(200, `{"data":{"http_error":"Forbidden","status_code":403},"successful":false,"error":"Forbidden"}`); !got.Refused || !got.ByVendor || got.Status != 403 || got.Reason != "Forbidden" {
 		t.Fatalf("the vendor's refusal with its status: %+v", got)
 	}
+	// A status and a code that stand in the vendor's error alone are told, and the call is decided by neither: an error's
+	// own 401 there ends no sign-in.
+	if got := run(200, `{"data":{},"successful":false,"error":"{\"error\":{\"code\":401,\"status\":\"UNAUTHENTICATED\"}}"}`); got.Status != 0 || got.SaidStatus != 401 || got.Code != "UNAUTHENTICATED" {
+		t.Fatalf("the vendor's own code: %+v", got)
+	}
 	for _, data := range []string{`{"status_code":42}`, `{"status_code":403.5}`, `[]`} {
 		if got := run(200, `{"data":`+data+`,"successful":false,"error":"no"}`); got.Status != 0 {
 			t.Fatalf("a status from %s: %+v", data, got)

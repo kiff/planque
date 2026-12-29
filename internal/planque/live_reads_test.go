@@ -104,7 +104,7 @@ func TestTheCatalogAndAHeldSignInReadOnlyLiveGrants(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", nil, "", "")
+		h, _, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", nil, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +143,7 @@ func TestAGrantMovingToFinishedOrBackIsReadAtOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", nil, "", "")
+		h, _, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", nil, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,7 +374,7 @@ func TestAHeldSignInIsCheckedOnItsOwnRecordNotTheIndex(t *testing.T) {
 			}
 			asked := []string{"GMAIL_SEND_EMAIL"}
 			// The account is indexed, and the grant is held as it stands.
-			if h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", ""); err != nil || h == nil {
+			if h, _, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", ""); err != nil || h == nil {
 				t.Fatalf("before the change: held %v, %v; want the grant", h, err)
 			}
 			snapshot, err := kv.QueryLive(t.Context(), tenant)
@@ -390,7 +390,7 @@ func TestAHeldSignInIsCheckedOnItsOwnRecordNotTheIndex(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.KV = &staleLive{KV: kv, snapshot: snapshot}
-			h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", "")
+			h, _, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -416,7 +416,7 @@ func TestAHeldSignInIsTheAccountsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := []string{"GMAIL_SEND_EMAIL"}
-	if h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", ""); err != nil || h == nil {
+	if h, _, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", ""); err != nil || h == nil {
 		t.Fatalf("the account's own: held %v, %v; want the grant", h, err)
 	}
 	it, ok, err := kv.Get(t.Context(), tenantPK(tenant), skGrant(g.ID))
@@ -431,7 +431,7 @@ func TestAHeldSignInIsTheAccountsOwn(t *testing.T) {
 	if err := kv.Put(t.Context(), it, store.Cond{Ver: &ver}); err != nil {
 		t.Fatal(err)
 	}
-	h, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", "")
+	h, _, err := s.heldSignIn(t.Context(), tenant, "composio", "gmail", asked, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

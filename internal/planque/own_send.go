@@ -75,9 +75,9 @@ func wholeMark(st browser.Step) (browser.FormMark, bool) {
 }
 
 // sameSend says two marks are of one request: the same method, address, way
-// of sending and names, each as often.
+// of sending and names, each as often, and the same numbers said.
 func sameSend(a, b browser.FormMark) bool {
-	return a.Method == b.Method && a.Action == b.Action && a.Enctype == b.Enctype && maps.Equal(a.Fields, b.Fields)
+	return a.Method == b.Method && a.Action == b.Action && a.Enctype == b.Enctype && maps.Equal(a.Fields, b.Fields) && maps.Equal(a.Counts, b.Counts)
 }
 
 // readOwnSend finds the request a's last step names, if a call before it was
@@ -99,7 +99,7 @@ func (s *Server) readOwnSend(ctx context.Context, g *Grant, a *browserArgs) erro
 	} else if err != nil {
 		return err
 	}
-	a.own, a.ownKey = &own, sk
+	a.own, a.ownKey, a.counts = &own, sk, mark.Counts
 	a.Steps = append([]browser.Step(nil), a.Steps...)
 	a.Steps[last].Form, a.Steps[last].Submits = own.Form, own.Submits
 	return nil
@@ -113,10 +113,11 @@ func (s *Server) claimOwnSend(ctx context.Context, g *Grant, a browserArgs) bool
 }
 
 // ownSendWaits keeps what step i of the call as it was said tried to send, so
-// that the same call with its mark sends it. False where the mark isn't whole,
-// where it carries a quantity that nobody was shown (a mark says names, and no
-// value), or where no call can come back to this session: it's then the
-// person's to see and send.
+// that the same call with its mark sends it. A small number that no field
+// shows and no step typed is said in held's mark (counts), so whoever is asked
+// reads it. False where the mark isn't whole, where the request carries a
+// quantity that can't be said, or where no call can come back to this session:
+// it's then the person's to see and send.
 func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, call *hostedCall, sess browser.Session, u string, said []browser.Step, held *browser.HeldSendError, page browser.Page) bool {
 	if call == nil || held.Hold == "" || held.Digest == "" || held.Mark == nil || !s.keepsRun(p) {
 		return false
@@ -127,9 +128,15 @@ func (s *Server) ownSendWaits(ctx context.Context, g *Grant, p permit.Permit, ca
 		return false
 	}
 	mark, whole := wholeMark(browser.Step{Form: form})
-	if !whole || !asShown(ctx, sess, said, page, mark) {
+	if !whole {
 		return false
 	}
+	counts, ok := asShown(ctx, sess, said, page, mark)
+	if !ok {
+		return false
+	}
+	mark.Counts = counts
+	held.Mark = &mark
 	last := said[len(said)-1]
 	own := ownSend{Hold: held.Hold, Digest: held.Digest, Form: last.Form, Submits: last.Submits, Before: pageNote{URL: answerURL(page.URL), Title: browser.MaskShown(page.Title, "")},
 		Orders: strings.Join(browser.OrderRefs(browser.Mask(page, 0).Text), " ")}
@@ -210,6 +217,7 @@ func (s *Server) sendOwnKept(ctx context.Context, g *Grant, p permit.Permit, ses
 		return OpDone, order.says(res), true
 	}
 	order.sent(last, a.own.Orders, page)
+	order.button(a.counts, true, p)
 	return OpDone, order.says(s.acted(ctx, g, p, sess, browser.Page{URL: a.own.Before.URL, Title: a.own.Before.Title}, page, n, nil)), true
 }
 
@@ -244,21 +252,28 @@ func ownSendGone(p permit.Permit, ran int) map[string]any {
 // itself, where it's the very request that the call was decided on: the one it
 // names (own_send.go), by its digest, or one that is no more than the form
 // that the step said. held is then no longer open. sent is false for any
-// other, and it stays held.
-func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, approved bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, err error) {
+// other, and it stays held. unsaid are the numbers in it that no field of the
+// page shows. Where they're to be said first, there's none: on a yes, and on
+// a purchase's own step that its Card let go (Permit.ToBuy), since money follows
+// it. Any other step goes, and the answer tells them.
+func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArgs, own, first bool, page browser.Page, said browser.Step, held *browser.HeldSendError) (after browser.Page, sent bool, unsaid map[string]string, err error) {
 	if held.Hold == "" || held.Digest == "" {
-		return browser.Page{}, false, nil
+		return browser.Page{}, false, nil, nil
 	}
 	if own {
 		if subtle.ConstantTimeCompare([]byte(held.Digest), []byte(a.own.Digest)) != 1 {
-			return browser.Page{}, false, nil
+			return browser.Page{}, false, nil, nil
 		}
 	} else if mark, whole := wholeMark(said); !whole || held.Mark == nil || !sameSend(mark, *held.Mark) {
-		return browser.Page{}, false, nil
-	} else if approved && !asShown(ctx, sess, a.Steps, page, mark) {
-		return browser.Page{}, false, nil
+		return browser.Page{}, false, nil, nil
+	} else {
+		var ok bool
+		if unsaid, ok = asShown(ctx, sess, a.Steps, page, mark); first && (!ok || len(unsaid) > 0) {
+			return browser.Page{}, false, nil, nil
+		}
 	}
-	return letGo(ctx, sess, held.Hold, held.Digest)
+	after, sent, err = letGo(ctx, sess, held.Hold, held.Digest)
+	return after, sent, unsaid, err
 }
 
 // asShown says that each quantity in the paused request, which mark names, is
@@ -267,17 +282,25 @@ func (s *Server) goesNow(ctx context.Context, sess browser.Session, a browserArg
 // typed goes too: a request without it is another one. Where a field shows a
 // number, nothing goes under its name but what it shows, however that's
 // written: a site's server may read 1,000 in "1,000" and 20 in "20 pcs". A
-// long number under a name that no field has is the page's own id. A mark says
-// no value, and what the request's view leaves out or hides isn't shown.
-func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page, mark browser.FormMark) bool {
+// long number under a name that no field has is the page's own id. What the
+// request's view leaves out or hides isn't shown.
+//
+// A small number that nobody could read there is unsaid, by its name, and goes
+// only once a mark has said it. It can be said where no field stands under its
+// name with words or a number of its own, and never on a page that holds a
+// card or a one-time code: three digits may be that code. Where it can't be
+// said, ok is false, and unsaid still has it for a call that nobody was asked
+// about, but for one that may be such a code.
+func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, page browser.Page, mark browser.FormMark) (unsaid map[string]string, ok bool) {
 	holder, ok := sess.(browser.Holder)
 	if !ok {
-		return false
+		return nil, false
 	}
 	view, err := holder.Held(ctx)
 	if err != nil {
-		return false
+		return nil, false
 	}
+	code := slices.ContainsFunc(page.Fields, func(f browser.Field) bool { return (f.Kind == "card" || f.Kind == "code") && f.Filled })
 	typed, chosen := map[string]string{}, map[string]string{}
 	for _, st := range steps {
 		if st.Fill != "" {
@@ -292,6 +315,8 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 	// said is each name that a field shows, and counts those where it shows a
 	// number.
 	said, counts := map[string]bool{}, map[string]bool{}
+	// secret is each name under which the page asks for a card or a code.
+	secret := map[string]bool{}
 	for _, f := range page.Fields {
 		v := value{f.Name, f.Value}
 		if o, ok := chosen[f.Ref]; ok {
@@ -305,6 +330,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 		if f.Name != "" {
 			shown[v]++
+			secret[f.Name] = secret[f.Name] || f.Kind == "card" || f.Kind == "code"
 			said[f.Name] = said[f.Name] || figure(v.value) || !choice(f.Kind)
 			counts[f.Name] = counts[f.Name] || !choice(f.Kind) && (f.Kind == "number" || numbered(v.value))
 		}
@@ -314,12 +340,13 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		names[f.Name]++
 	}
 	if !maps.Equal(names, mark.Fields) {
-		return false
+		return nil, false
 	}
-	for _, f := range slices.Concat(view.Fields, view.Query) {
+	for i, f := range slices.Concat(view.Fields, view.Query) {
 		if f.Masked && f.Length <= 3 {
 			// It may be one, and the view hides it.
-			return false
+			ok = false
+			continue
 		}
 		if !counts[f.Name] && !smallNumber(f.Value) && (!numbered(f.Value) || !said[f.Name]) {
 			// Words where no number is shown, or a long number that no field
@@ -328,17 +355,39 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 		}
 		v := value{f.Name, f.Value}
 		if shown[v] == 0 {
-			return false
+			// A mark says the body's names alone, and none that a field of the
+			// page shows something else under.
+			ok = ok && !code && !said[f.Name] && i < len(view.Fields)
+			if code || secret[f.Name] || !browser.SmallNumbers(f.Value, 1) {
+				// It may be a code, or it's no plain number: not told either.
+				ok = false
+				continue
+			}
+			if unsaid == nil {
+				unsaid = map[string]string{}
+			}
+			if unsaid[f.Name] != "" {
+				unsaid[f.Name] += ", "
+			}
+			unsaid[f.Name] += f.Value
+			continue
 		}
 		shown[v]--
 		owed[v]--
 	}
 	for _, n := range owed {
-		if n > 0 {
-			return false
-		}
+		ok = ok && n <= 0
 	}
-	return true
+	return unsaid, ok
+}
+
+// saidNumbers writes counts as a line, in the names' order.
+func saidNumbers(counts map[string]string) string {
+	var line []string
+	for _, name := range slices.Sorted(maps.Keys(counts)) {
+		line = append(line, name+": "+counts[name])
+	}
+	return strings.Join(line, "; ")
 }
 
 // smallNumber says whether v may be how many of a thing.

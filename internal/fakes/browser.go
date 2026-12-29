@@ -175,8 +175,10 @@ type Browser struct {
 type HeldRequest struct {
 	Method, Origin, Path, Body string
 	Fields                     []browser.HeldField
-	After                      string
-	Unshown                    string
+	// Query is what the address carries after its "?".
+	Query   []browser.HeldField
+	After   string
+	Unshown string
 	// Mark is what the worker says of a request that the page's own script
 	// sent (browser.HeldSendError.Mark).
 	Mark *browser.FormMark
@@ -635,7 +637,7 @@ func (s *browserSession) Held(context.Context) (browser.HeldView, error) {
 	if err != nil {
 		return browser.HeldView{}, err
 	}
-	return browser.HeldView{Hold: h.id, Digest: h.digest, Method: h.req.Method, Origin: h.req.Origin, Path: h.req.Path, Fields: h.req.Fields, Held: h.at}, nil
+	return browser.HeldView{Hold: h.id, Digest: h.digest, Method: h.req.Method, Origin: h.req.Origin, Path: h.req.Path, Fields: h.req.Fields, Query: h.req.Query, Held: h.at}, nil
 }
 
 // Release lets the held request go, as held, once: the site sees it.

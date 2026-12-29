@@ -430,6 +430,12 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 		total[string(rune('a'+i))+long[1:]] = 1
 	}
 	for name, f := range map[string]FormMark{
+		"a get with numbers":    {Method: "get", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Counts: map[string]string{"q": "1"}},
+		"no name's number":      {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Counts: map[string]string{"n": "1"}},
+		"two numbers sent once": {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Counts: map[string]string{"q": "1, 3"}},
+		"four digits":           {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Counts: map[string]string{"q": "1000"}},
+		"a word for a number":   {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Counts: map[string]string{"q": "ten"}},
+		"numbers, two keys":     {Method: "post", Action: "https://shop.example/s", Counts: map[string]string{"q": "1"}},
 		"a get in parts":        {Method: "get", Action: "https://shop.example/s", Enctype: FormMultipart, Fields: map[string]int{"q": 1}},
 		"a post, a search":      {Method: "post", Action: "https://shop.example/s", Enctype: FormURLEncoded, Fields: map[string]int{"q": 1}, Search: true},
 		"a post as plain text":  {Method: "post", Action: "https://shop.example/s", Enctype: "text/plain", Fields: map[string]int{"q": 1}},

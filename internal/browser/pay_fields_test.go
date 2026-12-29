@@ -126,3 +126,14 @@ func asJSON(x any) string {
 	b, _ := json.Marshal(x)
 	return string(b)
 }
+
+// The numbers a mark may say are KIFF's, value by value: a mark that KIFF refuses would hold a call nobody could let go.
+func TestSmallNumbersAreKIFFs(t *testing.T) {
+	for _, s := range []string{"", "0", "1", "9", "10", "999", "1000", "01", "00", "+1", "-1", "-0", "1.0", "1,3", "1, 3", "1,  3", " 1", "1 ", "1, ", ", 1", "1, 3, 5", "1, 1000", "1, x", "ten", "1e2", "0x1", "١", "１", "99999999999999999999", "1\n"} {
+		for most := range 4 {
+			if got, kiffs := SmallNumbers(s, most), contract.SmallNumbers(s, most); got != kiffs {
+				t.Errorf("SmallNumbers(%q, %d): %v, KIFF's %v", s, most, got, kiffs)
+			}
+		}
+	}
+}

@@ -56,6 +56,16 @@ type maskedRecord struct {
 	Ambiguous bool `json:"ambiguous,omitempty"`
 }
 
+// behind is the real address of one that the hosted browser hid itself: the
+// one it says beside it (browser.Page.At), where that differs in nothing but
+// what's hidden. A hidden address never stands for one that goes elsewhere.
+func behind(at, shown string) string {
+	if at != "" && answerURL(at) == answerURL(shown) {
+		return at
+	}
+	return shown
+}
+
 // keepMasked keeps, for g, the real address behind each of page's addresses
 // that its answer masks: the page's own and its links'. Best effort: a miss
 // only means the taf can't pass that address back.
@@ -63,14 +73,20 @@ func (s *Server) keepMasked(ctx context.Context, g *Grant, page browser.Page) {
 	if s.Sealer == nil {
 		return
 	}
-	raws := []string{page.URL}
+	raws := []string{behind(page.At, page.URL)}
 	for _, l := range page.Links {
-		raws = append(raws, l.URL)
+		raws = append(raws, behind(l.At, l.URL))
 	}
 	kept := 0
 	for _, raw := range raws {
 		masked := answerURL(raw)
-		if masked == raw || !isMasked(masked) {
+		if !isMasked(masked) {
+			continue
+		}
+		// Hidden by the browser, with no real address beside it: one kept before under the same hidden one may be
+		// another, and mustn't stand for it.
+		if masked == raw {
+			s.ambiguousIfKept(ctx, g, masked)
 			continue
 		}
 		// Past the cap, or unsealable: this answer's real address isn't kept, so one kept before under the same masked

@@ -50,6 +50,9 @@ type Permit struct {
 	// DecidedBy is DecidedByCard where KIFF signed that a purchase's own Card decided it, inside the figure and the total its
 	// owner signed; "" everywhere else, a permit that names an approval too. Only a purchase KIFF built whole is paid on it.
 	DecidedBy string
+	// ToBuy is that KIFF signed that this call is a purchase's own step, which a Card that buys by itself let go with nobody
+	// asked (claim "to_buy"). False on a call its owner approved, on any other, and from a KIFF that doesn't say.
+	ToBuy bool
 	// NotOrdered are the operations of earlier pays that their owner told KIFF never ordered (claim "settled_pays", each with
 	// the outcome "not_ordered"): the account's, so not all of them planque's to know here, nor this purchase's. None where
 	// KIFF signed no such word.
@@ -153,6 +156,7 @@ type claims struct {
 		Decision   string `json:"decision"`
 		Approval   string `json:"approval"`
 		DecidedBy  string `json:"decided_by"`
+		ToBuy      bool   `json:"to_buy"`
 		// SettledPays is read entry by entry (notOrdered).
 		SettledPays json.RawMessage `json:"settled_pays"`
 		Run         string          `json:"run"`
@@ -223,7 +227,7 @@ func (v *Verifier) Verify(ctx context.Context, token string, want Want) (Permit,
 		return Permit{}, ErrLifetime
 	}
 	return Permit{ID: c.Jti, Subject: c.Sub, Tenant: d.Tenant, Tool: d.Tool, ArgsHash: d.ArgsSHA256,
-		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, NotOrdered: notOrdered(d.SettledPays), Run: runOf(d.Run), Does: d.Does,
+		Op: d.Op, Card: d.Card, Decision: d.Decision, Approval: d.Approval, DecidedBy: d.DecidedBy, ToBuy: d.ToBuy, NotOrdered: notOrdered(d.SettledPays), Run: runOf(d.Run), Does: d.Does,
 		Pins: pinsOf(d.Pins), PinsSigned: d.Pins != nil, IssuedAt: iat, Expires: exp}, nil
 }
 

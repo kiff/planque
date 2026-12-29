@@ -1027,6 +1027,8 @@ type browserArgs struct {
 	// under ownKey (own_send.go); never an argument.
 	own    *ownSend
 	ownKey string
+	// counts are the numbers that the mark of own says.
+	counts map[string]string
 }
 
 // saysSendsNothing says one of raw's steps is a select, a check or back that
@@ -1387,10 +1389,11 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		s.noteSentToSignIn(ctx, g, a.URL, page)
 	}
 	site := browser.Site(page.URL)
+	// Whichever tool this is, its answer may say an address of this page.
+	s.keepMasked(ctx, g, page)
 	s.logFormMarks(ctx, g, tool.Tool, page)
 	switch tool.Tool {
 	case browseOpen:
-		s.keepMasked(ctx, g, page)
 		v := map[string]any{"site": site, "read": s.keepShown(ctx, g, page), "page": s.shown(ctx, sess, page)}
 		// The tree beside the page, when the worker reads one: an open
 		// answers all the same when it doesn't.
@@ -1414,7 +1417,6 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 				return OpNotSent, treeFailed(err, false)
 			}
 		}
-		s.keepMasked(ctx, g, page)
 		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "text": browser.Mask(page, maxReadText).Text}, page))
 	case browseFind:
 		tp, err := s.hostedTree(ctx, sess, "find", browser.TreeRequest{Query: a.Query})
@@ -1481,6 +1483,17 @@ func (s *Server) endSessionSent(ctx context.Context, g *Grant, sess browser.Sess
 	s.keepSessionState(ctx, g, state, &from, read == readPerson, "")
 }
 
+// unreadTotal is why a checkout has no total to pay: none was read (says), or
+// one was and the page names no currency for it, as a "$" that could be one of
+// several dollars. That's no fault of the read, and reading again changes
+// nothing.
+func unreadTotal(co *browser.Checkout, says string) string {
+	if co != nil && co.Total != "" && co.Currency == "" {
+		return "the page shows a total and doesn't say in which currency, so nothing can be paid from here: tell your person the total as the page writes it, and that they can finish this order themselves"
+	}
+	return says
+}
+
 // browseCheckout answers what the page shows as a checkout. A total is
 // given, and kept for a pay, only in the grant's currency: KIFF counts the
 // total it reads here as that currency, so one in another is never given.
@@ -1488,7 +1501,7 @@ func (s *Server) browseCheckout(ctx context.Context, g *Grant, u, site string, p
 	co := page.Checkout
 	if co == nil || co.Total == "" || co.Currency == "" {
 		return OpDone, browserAnswer(sayWaiting(map[string]any{"site": site, "url": answerURL(page.URL), "title": browser.MaskShown(page.Title, ""), "checkout": nil,
-			"why": "no checkout with a total and a currency could be read on this page"}, page))
+			"why": unreadTotal(co, "no checkout with a total and a currency could be read on this page")}, page))
 	}
 	currency := ""
 	if g.Request.Browser != nil {
@@ -1994,7 +2007,7 @@ const stepSavedWay = `{"type":"boolean","enum":[true],"description":"Beside may_
 const stepForm = `{"type":"object","description":"Optional, on a submit: the form the read gives this step's ref, exactly, with every key it has, as what the submit sends. A step whose form isn't the page's is refused, and so is a submit that would send anything else","oneOf":[` +
 	`{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get","post","dialog"]},"action":{"type":"string"}}},` +
 	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["get"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"search":{"type":"boolean","enum":[true],"description":"The page's own search: a fill before it goes in that form's own field"}}},` +
-	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["post"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `","` + browser.FormMultipart + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"}}},` +
+	`{"type":"object","required":["method","action","enctype","fields"],"additionalProperties":false,"properties":{"method":{"type":"string","enum":["post"]},"action":{"type":"string"},"enctype":{"type":"string","enum":["` + browser.FormURLEncoded + `","` + browser.FormMultipart + `"]},"fields":{"type":"object","description":"Each name the form can send, with the most times it can go out"},"counts":{"type":"object","description":"Numbers its page shows in no field, by name"}}},` +
 	`{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string","description":"For a form that says only its site"}}}]}`
 
 // stepSendsNothing is the submits property of a kind that sends nothing (a
@@ -2219,7 +2232,7 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			if held.Hold == "" && held.Unshown == "" {
 				s.heldFromSession(ctx, g, sess, held, stepAt)
 			}
-			switch went, sent, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "", page, said[i], held); {
+			switch went, sent, unsaid, goErr := s.goesNow(ctx, sess, a, own, p.Approval != "" || p.ToBuy, page, said[i], held); {
 			case sent && goErr != nil:
 				order.unread(a.Steps[i])
 				return OpUnknown, s.ownSendUnread(ctx, g, p, a.Steps, page.URL, i+1, ran, goErr)
@@ -2227,6 +2240,10 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 				g.event(s.now(), "what a page's script sends went, as it was decided on ("+digestShort(held.Digest)+")")
 				_ = s.saveGrant(ctx, g)
 				next, err = went, nil
+				if own {
+					unsaid = a.counts
+				}
+				order.button(unsaid, own, p)
 			case own:
 				s.dropHeld(ctx, sess, held)
 				return ranOr(ran), ownSendGone(p, ran)
@@ -2467,7 +2484,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 	}
 	switch {
 	case co == nil || co.Total == "" || co.Currency == "":
-		return nil, OpNotSent, browserRefusal(browser.CodeTotalUnread, "no total and currency can be read on the checkout now", false)
+		return nil, OpNotSent, browserRefusal(browser.CodeTotalUnread, unreadTotal(co, "no total and currency can be read on the checkout now"), false)
 	case co.Currency != currency:
 		return nil, OpNotSent, browserRefusal(browser.CodeCurrencyOther, "the checkout is in "+co.Currency+"; this connection pays in "+currency+" only", false)
 	}

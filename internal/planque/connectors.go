@@ -18,8 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/jcs"
+	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/oauth"
@@ -484,39 +486,17 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 	// asks for: that sign-in is reused, with no browser and no new sign-in.
 	// The new connection is listed with no tools, and gets only those the
 	// owner approves for the new taf, never the other connection's.
+	takeUp := func(held *Grant) bool {
+		return s.takeUpSignIn(w, r, tenant, me, ask.Agent, ask.AgentName, ask.Session, held, ask.SetupReads)
+	}
+	var usual *Grant
 	if !ask.NewSignIn {
-		held, err := s.heldSignIn(r.Context(), tenant, providerID, toolkit, ask.Tools, ask.ReuseGrant, ask.Person)
-		if err != nil {
+		var held *Grant
+		if held, usual, err = s.heldSignIn(r.Context(), tenant, providerID, toolkit, ask.Tools, ask.ReuseGrant, ask.Person); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		// Checked with the provider first: one that doesn't answer ACTIVE now, or can't be checked, isn't
-		// reused (fail closed), and the owner is asked to sign in, never told "no second sign-in" over a
-		// sign-in the vendor no longer takes. One the provider says is gone is marked so (sign in again).
-		if held != nil {
-			if err := s.checkConnector(r.Context(), held); err != nil {
-				s.log().WarnContext(r.Context(), "held sign-in not reused", append([]any{slog.String("grant", held.ID)}, errAttrs(err)...)...)
-				if errors.Is(err, connector.ErrAccount) {
-					s.signInRefused(r.Context(), held, vendorName(held)+" no longer accepts this sign-in")
-				}
-				held = nil
-			}
-		}
-		if held != nil {
-			// Setup's reads asked with it are kept on the new grant, each one
-			// the app lists as a read, and join the taf's tools when they're
-			// chosen (keptSetupReads): one the app doesn't list, or that
-			// isn't a read, is refused here, never dropped.
-			reads, msg, err := s.reuseSetupReads(r.Context(), tenant, providerID, toolkit, ask.SetupReads)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			if msg != "" {
-				writeErr(w, http.StatusBadRequest, msg)
-				return
-			}
-			s.reuseConnector(w, r, tenant, me, ask.Agent, ask.AgentName, ask.Session, false, held, true, reads...)
+		if held != nil && takeUp(held) {
 			return
 		}
 		// Connected another way, by a key or at the app's own page.
@@ -615,6 +595,10 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 			}
 		}
 	}
+	// The very sign-in that stands: asked again it would bring nothing, so it's taken up as it is.
+	if usual != nil && usual.Request.Connector.sameSignIn(conn) && takeUp(usual) {
+		return
+	}
 	id := "grt_" + oauth.Random(12)
 	g := &Grant{ID: id, Tenant: tenant, Status: StatusPending, VendorName: label(app.Name), OnDemand: onDemand, AskedIn: ask.Session,
 		Request: Request{Version: "planque.grant.v1", Grant: id, Tenant: tenant, Server: platform.URL, SignInAt: platform.URL,
@@ -637,6 +621,36 @@ func (s *Server) requestConnectorGrant(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"grant": s.view(r, g), "needs_key": false})
+}
+
+// takeUpSignIn makes a taf's connection on held's sign-in, with no browser and no second sign-in, and says whether it
+// answered the request: not where the sign-in can't be used now.
+func (s *Server) takeUpSignIn(w http.ResponseWriter, r *http.Request, tenant string, me kiff.Me, agent, agentName, session string, held *Grant, setupReads []string) bool {
+	// Checked with the provider first: one that doesn't answer ACTIVE now, or can't be checked, isn't
+	// reused (fail closed), and the owner is asked to sign in, never told "no second sign-in" over a
+	// sign-in the vendor no longer takes. One the provider says is gone is marked so (sign in again).
+	if err := s.checkConnector(r.Context(), held); err != nil {
+		s.log().WarnContext(r.Context(), "held sign-in not reused", append([]any{slog.String("grant", held.ID)}, errAttrs(err)...)...)
+		if errors.Is(err, connector.ErrAccount) {
+			s.signInRefused(r.Context(), held, vendorName(held)+" no longer accepts this sign-in")
+		}
+		return false
+	}
+	// Setup's reads asked with it are kept on the new grant, each one
+	// the app lists as a read, and join the taf's tools when they're
+	// chosen (keptSetupReads): one the app doesn't list, or that
+	// isn't a read, is refused here, never dropped.
+	reads, msg, err := s.reuseSetupReads(r.Context(), tenant, held.Request.Connector.Provider, held.Request.Connector.Toolkit, setupReads)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return true
+	}
+	s.reuseConnector(w, r, tenant, me, agent, agentName, session, false, held, true, reads...)
+	return true
 }
 
 func (s *Server) approveConnector(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant) {
@@ -1344,31 +1358,46 @@ func (s *Server) callConnector(ctx context.Context, g *Grant, t GrantedTool, arg
 		// The person reads plain words; the vendor's own body stays in the log.
 		s.log().WarnContext(ctx, "vendor refused the sign-in", slog.String("grant", g.ID), slog.String("vendor_said", end.out.words(result.Reason)))
 		s.signInRefused(ctx, g, vendorName(g)+" no longer accepts this sign-in")
+		end.refused = saidNo(result)
 		return OpDone, toolResult(signInExpiredWords(vendorName(g)), true)
 	}
 	if result.Refused && result.Status == http.StatusForbidden && insufficientScopes(result.Reason) {
 		// The vendor refused for too little access on a sign-in planque believed covered the tool: its scopes are
 		// unknown from now on, on every connection of that account, and it's never reused for a tool that writes.
 		s.scopesRefused(ctx, g)
+		return OpDone, toolResult(tooLittleAccess(vendorName(g), result, *t.Connector), true)
 	}
 	if result.Unknown {
 		return OpUnknown, answerLost("The connector did not return a confirmed result" + providerSaid(result) + ". This operation will not be sent again.")
 	}
 	if result.Refused {
-		return OpDone, toolResult(refusedWords(vendorName(g), result)+" No claim is made about whether an effect occurred.", true)
+		words := refusedWords(vendorName(g), result) + " No claim is made about whether an effect occurred."
+		if !result.ByVendor {
+			end.none = CodeServiceRefused
+			return OpDone, toolResult(words, true)
+		}
+		end.refused = saidNo(result)
+		return OpDone, toolResult(words, true)
 	}
 	if result.Withheld {
 		s.log().WarnContext(ctx, "answer withheld: its file's link couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
+		end.none = CodeAnswerWithheld
 		return OpDone, unreadAnswer(vendorName(g))
 	}
 	// What an answer holds that lets its reader in leaves it on its way out (way_out.go), so one that can't be read isn't passed on.
 	end.out.was.args = args
 	if !end.out.reads(result.Data) {
-		end.withheld = true
 		s.log().WarnContext(ctx, "answer withheld: its links couldn't be taken out", slog.String("grant", g.ID), slog.String("tool", t.Connector.Slug))
+		end.none = CodeAnswerWithheld
 		return OpDone, toolResult(vendorName(g)+" answered, but planque couldn't read the answer to take out the links it holds, so it isn't passed on. Nothing was changed; try the read again.", true)
 	}
 	return OpDone, withFile(toolResult(string(result.Data), false), result.File)
+}
+
+// saidNo is a managed app's refusal, for refusedByApp. Whether the service read the app's answer whole isn't known, so it
+// never proves that nothing happened (contract.AppRefused.NothingHappened).
+func saidNo(r connector.Result) *appsNo {
+	return &appsNo{contract.AppRefused{Status: r.SaidStatus}, r.Code}
 }
 
 // refusedWords says who refused a connector call and why, so the taf can
@@ -1465,6 +1494,13 @@ func (g *Grant) holdsSignIn(now time.Time) bool {
 // access at the app.
 func signInHasScopes(c *ConnectorRequest) bool {
 	return c.AuthScheme == "" || c.AuthScheme == "OAUTH2"
+}
+
+// sameSignIn says a new sign-in, as asked, would be c's own: the same sign-in
+// set up at the provider, of the same kind, for the app's usual access as c's
+// is. Nothing more could come of it.
+func (c *ConnectorRequest) sameSignIn(asked *ConnectorRequest) bool {
+	return asked.UsualAccess && asked.AuthConfig != "" && c.AuthConfig == asked.AuthConfig && c.AuthScheme == asked.AuthScheme
 }
 
 // scopeWords is what the sign-in asks the vendor for, when the taf named its
@@ -1572,7 +1608,9 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 
 // heldSignIn is the account's grant to the provider's app that holds a
 // sign-in (holdsSignIn) covering the tools asked, the latest asked if
-// several, or nil. A
+// several, or nil. usual is the latest passed over for one reason alone: it's
+// the app's usual access, and a tool asked writes. Whoever asks for a new
+// sign-in instead takes it up where that would be the same one (sameSignIn). A
 // sign-in narrowed to some tools covers only those: asked with none, a
 // narrowed one isn't reused, since what the taf needs isn't known. Its
 // scopes granted, when known, must let each tool asked run.
@@ -1580,16 +1618,15 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 // The live index only finds the candidates: it's eventually consistent, so
 // a grant just disconnected or narrowed may still read there as it was.
 // Each candidate is read again from its own record, and checked as that.
-func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit string, asked []string, named, person string) (*Grant, error) {
+func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit string, asked []string, named, person string) (best, usual *Grant, err error) {
 	items, err := s.liveGrants(ctx, tenant)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	never, err := s.neverUsedAccounts(ctx, tenant)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var best *Grant
 	accounts := map[string]bool{}
 	var definitions map[string]connector.Tool
 	for _, it := range items {
@@ -1606,7 +1643,7 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		}
 		current, ok, err := s.KV.Get(ctx, tenantPK(tenant), skGrant(g.ID))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		g = Grant{}
 		if !ok || json.Unmarshal(current.Doc, &g) != nil || g.Tenant != tenant {
@@ -1639,7 +1676,8 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		// rather than the vendor's grant, or a call the vendor refused for too
 		// little access) isn't trusted for a tool that writes: a new sign-in is
 		// asked for up front, never "no second sign-in" and then a refusal
-		// (20 Nov, Google Calendar: a read sign-in reused to create an event).
+		// (20 Nov, Google Calendar: a read sign-in reused to create an event),
+		// but where a new one would be this very one (usual).
 		// An app whose sign-in carries no scopes (Trello's OAuth 1, an API
 		// key) has one access, the account's: its usual access covers a write
 		// as a new sign-in would (16 Dec: a second Trello account for one person).
@@ -1649,16 +1687,22 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 		if len(asked) > 0 && (untrusted || len(g.Connector.Granted) > 0) {
 			if definitions == nil {
 				if definitions, err = s.toolDefinitions(ctx, tenant, providerID, toolkit, asked); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
-			if slices.ContainsFunc(asked, func(slug string) bool {
+			short, writes := false, false
+			for _, slug := range asked {
 				d, ok := definitions[slug]
-				if !ok || untrusted && !d.ReadOnly {
-					return true
+				short = short || !ok || len(g.Connector.Granted) > 0 && !g.Connector.ScopesRefused && !d.Covered(g.Connector.Granted)
+				writes = writes || !d.ReadOnly
+			}
+			if short {
+				continue
+			}
+			if untrusted && writes {
+				if !g.Connector.ScopesRefused && (usual == nil || g.Request.CreatedAt > usual.Request.CreatedAt) {
+					usual = &g
 				}
-				return len(g.Connector.Granted) > 0 && !g.Connector.ScopesRefused && !d.Covered(g.Connector.Granted)
-			}) {
 				continue
 			}
 		}
@@ -1672,9 +1716,9 @@ func (s *Server) heldSignIn(ctx context.Context, tenant, providerID, toolkit str
 	// account at the app itself.
 	if len(accounts) > 1 {
 		s.log().WarnContext(ctx, "held sign-in not reused: sign-ins to more than one account", slog.String("tenant", tenant), slog.String("toolkit", toolkit), slog.Int("accounts", len(accounts)))
-		return nil, nil
+		return nil, nil, nil
 	}
-	return best, nil
+	return best, usual, nil
 }
 
 // neverUsedAccounts are the accounts at the provider behind tenant's grants
@@ -2012,6 +2056,17 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
 	g.event(s.now(), "signed in again on "+g.Connector.AccountName+": connected with the same tools and Card")
 	return s.saveGrant(ctx, g)
+}
+
+// tooLittleAccess is what a call refused for its sign-in's access says: who refused it and why, the access it lacks where
+// the app names it, and where its person gives it. Nothing is told as done.
+func tooLittleAccess(vendor string, r connector.Result, t connector.Tool) string {
+	needs := ""
+	if len(t.Scopes) > 0 {
+		needs = " (" + strings.Join(t.Scopes, " or ") + ")"
+	}
+	return refusedWords(vendor, r) + " This taf's sign-in to " + vendor + " doesn't have the access that " + label(t.Name) + " needs" + needs +
+		". Don't say it was done. Its person asks Coach to connect " + vendor + " to this taf again, and signs in there once more, giving that access."
 }
 
 // signInExpiredWords is what a call refused for its sign-in says, in plain

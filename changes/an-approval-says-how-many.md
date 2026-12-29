@@ -1,0 +1,1 @@
+- **An approval says how many, at a shop whose page doesn't.** Where a shop's button sent a number that its page showed in no field, a taf couldn't press it, and its person had to. Now the number stands on the approval under the shop's own name for it, and the shop gets that number or nothing. ([docs/connections.md](../docs/connections.md))
