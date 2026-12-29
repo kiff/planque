@@ -180,3 +180,50 @@ func TestAStepThatWouldTypeAValuePastWhatsHeldIsRefusedAndTypesNothing(t *testin
 		}
 	}
 }
+
+// A step that would type a person's detail on a page the session can't place
+// (its address names no site, or isn't the step's own frame) is refused, and
+// types nothing: there's nowhere to hold the value to.
+//
+// Fails when the value is typed unheld.
+func TestAStepOnAPageWhoseSiteCantBeReadTypesNothing(t *testing.T) {
+	r := newFormRig(t)
+	r.page.Store(`<form id="f" method="post" action="/ship"><input name="street" autocomplete="street-address" aria-label="Street"><button>Continue</button></form>`)
+	ctx := context.Background()
+	p, err := r.sess.Open(ctx, "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var field string
+	for _, f := range p.Fields {
+		if f.Label == "Street" {
+			field = f.Ref
+		}
+	}
+	if field == "" {
+		t.Fatalf("no field: %+v", p.Fields)
+	}
+	// The page the session last saw isn't this target's: it can't be placed.
+	r.sess.c.mu.Lock()
+	r.sess.c.acts.page.ID = "another-frame"
+	r.sess.c.mu.Unlock()
+	step := browser.Step{Fill: field, Value: "12 Rue des Lilas"}
+	step.TypedFree = browser.TypedFree(p, step)
+	_, err = r.sess.Do(ctx, step)
+	var refused *browser.StepRefusedError
+	if !errors.As(err, &refused) || refused.Code != browser.CodeBrowserDown {
+		t.Fatalf("the step answered %v, want %s", err, browser.CodeBrowserDown)
+	}
+	if len(r.sess.fence.typed) != 0 {
+		t.Fatalf("kept %d values", len(r.sess.fence.typed))
+	}
+	after, err := r.sess.Open(ctx, "https://shop.example/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range after.Fields {
+		if f.Label == "Street" && f.Value != "" {
+			t.Fatalf("the value was typed: %q", f.Value)
+		}
+	}
+}

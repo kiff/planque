@@ -45,11 +45,15 @@ const (
 
 // typedOn keeps value as typed on a page of origin. It says false, keeping
 // nothing, when the session holds as many values as it may and this one is
-// new: the step mustn't type it unheld.
+// new, or the page's origin can't be read, so there's nowhere to hold it to:
+// the step mustn't type it unheld.
 func (f *sendFence) typedOn(value, origin string) bool {
 	value = strings.ToLower(strings.TrimSpace(value))
-	if utf8.RuneCountInString(value) < typedLeast || origin == "" {
+	switch {
+	case utf8.RuneCountInString(value) < typedLeast:
 		return true
+	case origin == "":
+		return false
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -45,6 +45,22 @@ func TestASessionFullOfTypedValuesRefusesANewOneAndLetsNoneGo(t *testing.T) {
 	}
 }
 
+// A value typed on a page whose origin can't be read isn't typed: there's nowhere to hold it to.
+//
+// Fails when such a value is let through unheld.
+func TestAValueTypedWhereTheOriginCantBeReadIsRefused(t *testing.T) {
+	f := &sendFence{}
+	if f.typedOn("12 Rue des Lilas", "") {
+		t.Error("a value with no origin to hold it to was let through")
+	}
+	if len(f.typed) != 0 {
+		t.Errorf("kept %d values", len(f.typed))
+	}
+	if !f.typedOn("ab", "") {
+		t.Error("a value too short to keep was refused")
+	}
+}
+
 // A short value counts only as a whole value of the query or a whole segment of the path, and a long one anywhere.
 //
 // Fails when a short value is looked for anywhere, or a long one only whole.

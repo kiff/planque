@@ -2337,8 +2337,14 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 				// and whose page fit no cut, this way: the step may have run.
 				return OpUnknown, actUnknownData(toolResult(fmt.Sprintf("Step %d may have run in the owner's Chrome: the page after it was too large to send, so what it did isn't known. Don't repeat it: read the page again with %s before a new call, and if that read doesn't show whether it ran, ask the person.", i+1, s.openToolName(ctx, g)), true), i+1, ran, page.URL)
 			}
-			res := toolResult(fmt.Sprintf("Step %d failed in the browser (%s): the steps before it ran; what the page did with them isn't known. planque will not run them again; read the page before a new call.", i+1, why), true)
-			return OpUnknown, actUnknownData(res, i+1, ran, page.URL)
+			text := fmt.Sprintf("Step %d failed in the browser (%s): the steps before it ran; what the page did with them isn't known. planque will not run them again; read the page before a new call.", i+1, why)
+			if held := (*browser.HeldSendError)(nil); errors.As(err, &held) && held.Passed && held.Method != "WEBSOCKET" && !chromeSess(sess) {
+				// Its approved form went, and the page then tried to send
+				// elsewhere, which was stopped: the step did send, and the
+				// page after it wasn't read. Never "nothing was sent".
+				text = fmt.Sprintf("Step %d sent its form, as approved. The page then tried to send (%s to %s), and that was stopped, so the page after it wasn't read, and what the site did with the form isn't known. planque will not send it again; read the page before a new call.", i+1, held.Method, held.Origin)
+			}
+			return OpUnknown, actUnknownData(toolResult(text, true), i+1, ran, page.URL)
 		}
 		ran++
 		was := page

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -37,6 +38,12 @@ type shownRead struct {
 	Parts []shownPart `json:"parts,omitempty"`
 	// Checkout is the checkout as read: its lines, its total, where it goes.
 	Checkout string `json:"checkout"`
+	// Page is the read's structure as the taf was shown it (shownStructure),
+	// for KIFF's question before a call waits for its person (ready_call.go):
+	// no page text and no value, and a person's own detail as a digest. Kept
+	// for the hosted browser alone; a read kept before it has none, and a call
+	// on it is asked to read again.
+	Page *browser.Page `json:"page,omitempty"`
 }
 
 // shownPart is one field, control or link of a shown read: its ref and its
@@ -52,17 +59,75 @@ type shownPart struct {
 	Sends string `json:"s,omitempty"`
 }
 
+// saltedDigest is v's digest under salt: a read's own, so it says nothing of
+// what it's made from to anybody who doesn't have the value.
+func saltedDigest(salt string, v any) string {
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(append([]byte(salt+"\n"), b...))
+	return hex.EncodeToString(sum[:12])
+}
+
+// labelDigest is a label kept as a digest under salt: its words as
+// browser.Matches compares them (spaces folded), so a step's label digested
+// the same way is the same label.
+func labelDigest(salt, label string) string {
+	return "#" + saltedDigest(salt, []any{"label", strings.Join(strings.Fields(label), " ")})
+}
+
+// personalLabel says a field's label may be a person's own detail, so it's
+// kept as a digest: the field is personal, or it's a choice among saved ones
+// (a checkout's saved address, card or name as a radio's or an option's
+// label), or a card's.
+func personalLabel(f browser.Field) bool {
+	return f.Personal || f.Kind == "radio" || f.Kind == "option" || f.Kind == "card" || f.Kind == "select"
+}
+
+// shownStructure is page as far as browser.Matches and orderAsk read it, to be
+// kept with its read: each field's, control's and link's ref, kind, label and
+// form mark, whether a field is personal or a control submits or places an
+// order, a link's host, and the checkout's total. No page text, no value, no
+// option, and a label that may be a person's own detail only as a digest.
+// SavedMethodShown reads the page's text for a saved card's last digits, so
+// that one fact is kept as a mark of its own in place of the text.
+func shownStructure(page browser.Page, salt string) *browser.Page {
+	out := &browser.Page{}
+	if browser.SavedMethodShown(page) {
+		out.Text = savedWayMark
+	}
+	for _, f := range page.Fields {
+		k := browser.Field{Ref: f.Ref, Kind: f.Kind, Label: f.Label, Personal: f.Personal, Form: f.Form}
+		if personalLabel(f) && strings.TrimSpace(f.Label) != "" {
+			k.Label = labelDigest(salt, f.Label)
+		}
+		out.Fields = append(out.Fields, k)
+	}
+	for _, c := range page.Controls {
+		out.Controls = append(out.Controls, browser.Control{Ref: c.Ref, Label: c.Label, Submits: c.Submits, PlacesOrder: c.PlacesOrder, OrderWords: c.OrderWords, Form: c.Form})
+	}
+	for _, l := range page.Links {
+		host := ""
+		if u, err := url.Parse(l.URL); err == nil {
+			host = u.Hostname()
+		}
+		out.Links = append(out.Links, browser.Link{Ref: l.Ref, Label: l.Label, URL: "https://" + host + "/"})
+	}
+	if page.Checkout != nil {
+		out.Checkout = &browser.Checkout{Total: page.Checkout.Total, Currency: page.Checkout.Currency}
+	}
+	return out
+}
+
+// savedWayMark stands in a kept structure's text for a saved way to pay that
+// the page showed (browser.SavedMethodShown reads it as such).
+const savedWayMark = "•••• 0000"
+
 // skShownRead is where a read shown to g's taf is kept, its showings under it:
 // beside its latest.
 func skShownRead(g *Grant, read string) string { return skChromeRead(g) + "#SHOWN#" + read }
 
 // shownAs is page as shown, with its digests under salt.
 func shownAs(page browser.Page, salt string) shownRead {
-	digest := func(v any) string {
-		b, _ := json.Marshal(v)
-		sum := sha256.Sum256(append([]byte(salt+"\n"), b...))
-		return hex.EncodeToString(sum[:12])
-	}
+	digest := func(v any) string { return saltedDigest(salt, v) }
 	sends := func(said string) string {
 		if said == "" {
 			return ""
@@ -194,6 +259,11 @@ func (s *Server) putShown(ctx context.Context, g *Grant, read string, page brows
 		return "", err
 	}
 	r := shownAs(page, h.Salt)
+	// The structure is for KIFF's question before a hosted call waits for its
+	// person (ready_call.go); a read in the owner's Chrome keeps no word.
+	if !chromeGrant(g) {
+		r.Page = shownStructure(page, h.Salt)
+	}
 	showing := r.name()
 	if h.Only == "" {
 		h.Only = showing

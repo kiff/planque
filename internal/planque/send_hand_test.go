@@ -512,6 +512,27 @@ func TestASendsViewEndsOnAPageThatPays(t *testing.T) {
 	}
 }
 
+// A send held on a page whose own button only says it pays (an address form's
+// "Continue to payment", a price beside it) goes on Send it: a word on the
+// page it was held on never drops it.
+// Plant: the send's hand-over dropped on a page that can pay by a word.
+func TestASendHeldOnAPageThatOnlySaysItPaysGoes(t *testing.T) {
+	e, g := sendEnv(t)
+	hand := e.handed(g)
+	_, v := e.sendView(g, hand)
+	const order = "https://shop.example/order"
+	e.b.Pages = map[string]browser.Page{order: {URL: order, Title: "Your order", Text: "Blue pens. 1.25 EUR each.",
+		Fields:   []browser.Field{{Ref: "qty", Label: "Quantity", Kind: "number"}},
+		Controls: []browser.Control{{Ref: "go", Label: "Continue to payment", Submits: true, PlacesOrder: true, OrderWords: true}}}}
+	if !browser.CanPay(e.b.Pages[order]) || browser.PaysByFact(e.b.Pages[order]) {
+		t.Fatal("the page isn't one that says it pays by a word alone")
+	}
+	e.b.MovePage(e.b.LastSession(), order)
+	if st, out := e.signedSend(g, hand, v["digest"].(string)); st != 200 || out["sent"] != true || len(e.b.Arrived) != 1 {
+		t.Fatalf("Send it on a page that only says it pays: %d %v, arrived %q", st, out, e.b.Arrived)
+	}
+}
+
 // Send it only from a view opened for this hold: the signed route before
 // any view sends nothing.
 // Plant: the view check removed.
