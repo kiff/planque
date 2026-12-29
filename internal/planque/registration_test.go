@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -434,5 +435,43 @@ func TestAStampMovedTellsKIFFOnlyWhatChanged(t *testing.T) {
 	}
 	if _, err := getDoc(ctx, e2.s.KV, tenantPK(tenant), skRegistration(g2.ID), &rec); err != nil || rec.Version != kiffRegistration {
 		t.Fatalf("after the next try: %+v, %v", rec, err)
+	}
+}
+
+// grantWritesRefused is a store that refuses every write of a grant's record, as one another write beat would be.
+type grantWritesRefused struct{ store.KV }
+
+func (k grantWritesRefused) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, "GRANT#") {
+		return store.ErrCondition
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// The settings a refresh keeps are saved on the grant before KIFF is told of them, and a save that fails tells KIFF nothing:
+// KIFF never holds a setting that the relay wouldn't take back on a call.
+//
+// Fails when KIFF is told before the save, or told after a save that failed.
+func TestSettingsKIFFIsToldAreKeptOnTheGrantFirst(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlesheets"}
+	req := ToolRequest{Tool: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", Name: "add_row",
+		Arguments: map[string]Argument{"values": {Path: "values", Type: "array"}},
+		Fixed:     map[string]json.RawMessage{"insertDataOption": json.RawMessage(`"INSERT_ROWS"`)}}
+	g.Tools = append(g.Tools, GrantedTool{ToolRequest: req, InputSchema: req.schema(), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlesheets"}})
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: "add_row", Tool: "add_row", URL: g.Audience}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: stampBeforeSent}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.KV = grantWritesRefused{e.s.KV}
+	e.s.refreshRegistration(ctx, g)
+	if c, _ := e.kiff.Connection(tenant, "add_row"); c.FixedArgs != nil || e.kiff.PatchTries != 0 {
+		t.Fatalf("KIFF was told %s (%d PATCHes) though the grant didn't keep it", c.FixedArgs, e.kiff.PatchTries)
+	}
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != stampBeforeSent {
+		t.Fatalf("stamped though nothing was told: %+v, %v", rec, err)
 	}
 }
