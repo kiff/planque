@@ -340,3 +340,36 @@ func TestAnOlderManagedToolIsToldTheSettingsItFixesInPlace(t *testing.T) {
 		t.Fatalf("asked again: %d PATCHes, was %d", e.kiff.PatchTries, tries)
 	}
 }
+
+// spentWritesRefused is a store that refuses a write whose time is over, as the table's client does.
+type spentWritesRefused struct{ store.KV }
+
+func (k spentWritesRefused) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// A refresh that runs out of its time keeps its outcome all the same: the older stamp, and the pause before the next try. So
+// the next call or read asks KIFF nothing within that pause, and a KIFF slower than planque's time is never asked again and
+// again, each call of each connection.
+//
+// Fails when the record is written with the refresh's own spent time.
+func TestARefreshThatRanOutOfTimeKeepsItsPause(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	e.s.KV = spentWritesRefused{e.s.KV}
+	e.kiff.PatchSlow = registrationTimeout + 500*time.Millisecond
+	e.s.refreshRegistration(ctx, g)
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Retry == "" || rec.Version == kiffRegistration {
+		t.Fatalf("after a refresh that ran out of time: %+v, %v", rec, err)
+	}
+	tries := e.kiff.PatchTries
+	e.s.refreshRegistration(ctx, g)
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("asked again within the pause: %d PATCHes, was %d", e.kiff.PatchTries, tries)
+	}
+}

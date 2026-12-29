@@ -42,6 +42,9 @@ const registrationRetry = 15 * time.Minute
 // call longer than this, and the call's own cancel never cuts a PATCH in half.
 const registrationTimeout = 3 * time.Second
 
+// registrationRecordTimeout bounds the write of a refresh's outcome, which comes after registrationTimeout has run.
+const registrationRecordTimeout = 2 * time.Second
+
 // refreshRegistration updates, in KIFF, a connected grant's tools whose
 // registration predates kiffRegistration: each tool's app, destructive hint
 // and pins, in place (KIFF refuses to register a name already connected, and
@@ -114,7 +117,11 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 		// A transient failure: the older version stays, and the next try waits registrationRetry.
 		next = registrationRecord{Version: rec.Version, At: now.Format(time.RFC3339), Retry: now.Add(registrationRetry).Format(time.RFC3339)}
 	}
-	if err := putDoc(ctx, s.KV, it, next, store.Cond{}); err != nil {
+	// With a time of its own: a refresh that ran out of its registrationTimeout has none left, and a record never kept would
+	// begin it again at the next call or read, with no pause.
+	wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), registrationRecordTimeout)
+	defer wcancel()
+	if err := putDoc(wctx, s.KV, it, next, store.Cond{}); err != nil {
 		// Updated in KIFF, not stamped here: the next call updates again, to the same values.
 		s.log().InfoContext(ctx, "registration updated, not stamped", slog.String("grant", g.ID), logerr.Err(err))
 	}
