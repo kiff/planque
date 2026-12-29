@@ -43,17 +43,17 @@ func init() {
 		NotNow:        "ການເຊື່ອມຕໍ່ນີ້ອະນຸມັດບໍ່ໄດ້ໃນສະພາບປັດຈຸບັນ. ບໍ່ມີຫຍັງຖືກອະນຸມັດ.",
 	}
 	refused["lt"] = Refused{
-		NotThis:       "Šis patvirtinimas neatitinka to, ko šis ryšys dabar prašo, todėl niekas nepatvirtinta. Atidarykite jį dar kartą ir perskaitykite, ko jis prašo.",
+		NotThis:       "Šis patvirtinimas neatitinka to, ko šis ryšys dabar prašo, todėl nieko nepatvirtinta. Atidarykite jį dar kartą ir perskaitykite, ko jis prašo.",
 		WordsUnsigned: "Niekas nepridėta: šiame patvirtinime nebuvo žodžių, rodytų su šiais įrankiais. Atnaujinkite tafs ir tada patvirtinkite juos dar kartą.",
 		NoTools:       "Šiame ryšyje dar nėra ką patvirtinti: jam nepasirinkta jokių įrankių.",
-		WithKey:       "Šis ryšys patvirtinamas jo API raktu, atskirame rakto ekrane. Čia niekas nepatvirtinta.",
+		WithKey:       "Šis ryšys patvirtinamas jo API raktu, atskirame rakto ekrane. Čia nieko nepatvirtinta.",
 		ProviderF:     "Kad vėl prisijungtumėte prie %s, pašalinkite šį ryšį ir prijunkite jį iš naujo. Niekas nepasikeitė.",
 		SharedSignIn:  "Šis ryšys naudoja kito ryšio prisijungimą. Prisijunkite dar kartą tame ryšyje: kiekvienas jį naudojantis ryšys gaus naują prisijungimą. Niekas nepasikeitė.",
 		Connected:     "Šis ryšys jau prijungtas. Niekas nepasikeitė.",
 		Removed:       "Šis ryšys pašalintas, todėl jo patvirtinti negalima. Prijunkite programą dar kartą.",
 		Failed:        "Šio ryšio nustatymas nebaigtas, todėl jo patvirtinti negalima. Prijunkite programą dar kartą.",
 		Late:          "Laikas patvirtinti šį ryšį baigėsi, o jo prisijungimas atšaukiamas. Prijunkite programą dar kartą.",
-		NotNow:        "Šio ryšio dabartinės būsenos patvirtinti negalima. Niekas nepatvirtinta.",
+		NotNow:        "Šio ryšio dabartinės būsenos patvirtinti negalima. Nieko nepatvirtinta.",
 	}
 	refused["lv"] = Refused{
 		NotThis:       "Šis apstiprinājums neatbilst tam, ko šis savienojums tagad prasa, tāpēc nekas netika apstiprināts. Atver to vēlreiz, lai izlasītu, ko tas prasa.",
