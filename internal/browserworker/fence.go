@@ -66,6 +66,9 @@ type sendFence struct {
 	// the session holds sends: the page waits on that request, so it won't
 	// go quiet.
 	cut func()
+	// typed are the values the session's steps filled in, with where each may
+	// go (typed.go).
+	typed []*typedValue
 }
 
 // init arms a session's fence, with the hosts a held send fails a step for:
@@ -248,6 +251,10 @@ func (f *sendFence) check(method, raw string, hasBody bool, holdable bool) (bool
 		return false, nil
 	}
 	method = strings.ToUpper(method)
+	if u, err := url.Parse(raw); err == nil && u.Host != "" && f.typedLeaves(raw, sendOrigin(u)) {
+		// A value a step typed, to where it wasn't typed and no form named.
+		return true, f.note(method, sendOrigin(u), false, false)
+	}
 	if (method == "GET" || method == "HEAD") && !hasBody {
 		return false, nil
 	}
