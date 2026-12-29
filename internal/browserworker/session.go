@@ -849,7 +849,9 @@ func (s *session) Do(ctx context.Context, step browser.Step) (browser.Page, erro
 			return browser.Page{}, &browser.StepRefusedError{Code: browser.CodeFormMismatch}
 		}
 		if said.HostOnly() {
-			s.fence.sendsTo(said.Host)
+			if page, _ := s.c.untouched(s.target); page != nil {
+				s.fence.sendsTo(said.Host, sendOrigin(page))
+			}
 		}
 		if !mark.HostOnly() {
 			yes := said.HostOnly() || yesOpens(step.Yes, mark, form, s.fields.touched)

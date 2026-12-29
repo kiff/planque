@@ -52,16 +52,19 @@ func (f *sendFence) typedOn(value, origin string) {
 	f.typed = append(f.typed, &typedValue{value: value, to: map[string]bool{origin: true}})
 }
 
-// sendsTo lets every value kept so far go to origin as well: a step named a
-// form that sends there.
-func (f *sendFence) sendsTo(origin string) {
-	if origin == "" {
+// sendsTo lets the values typed on a page of from go to origin as well: a
+// step named a form of that page that sends there. A value typed on another
+// site earlier in the session stays where it was typed.
+func (f *sendFence) sendsTo(origin, from string) {
+	if origin == "" || from == "" {
 		return
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, t := range f.typed {
-		t.to[origin] = true
+		if t.to[from] {
+			t.to[origin] = true
+		}
 	}
 }
 
