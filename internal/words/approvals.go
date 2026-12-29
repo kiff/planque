@@ -15,6 +15,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "The key you gave is used: no second key.\n\n",
 		SignedInToF:         "You're already signed in, to the account %s: no second sign-in.\n\n",
+		SignedOutF:          "%s signed this connection out.\n",
 		SignedIn:            "You're already signed in: no second sign-in.\n\n",
 		WillSignInF:         "You will sign in at %s.\n\n",
 		MayF:                "%s may:\n",
@@ -126,6 +127,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "Der Schlüssel, den du gegeben hast, wird genutzt: kein zweiter Schlüssel.\n\n",
 		SignedInToF:         "Du bist schon angemeldet, beim Konto %s: keine zweite Anmeldung.\n\n",
+		SignedOutF:          "%s hat diese Verbindung abgemeldet.\n",
 		SignedIn:            "Du bist schon angemeldet: keine zweite Anmeldung.\n\n",
 		WillSignInF:         "Du meldest dich bei %s an.\n\n",
 		MayF:                "%s darf:\n",
@@ -237,6 +239,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "La clé que vous avez donnée est utilisée : pas de seconde clé.\n\n",
 		SignedInToF:         "Vous êtes déjà connecté, au compte %s : pas de seconde connexion.\n\n",
+		SignedOutF:          "%s a mis fin à la session de cette connexion.\n",
 		SignedIn:            "Vous êtes déjà connecté : pas de seconde connexion.\n\n",
 		WillSignInF:         "Vous vous connecterez sur %s.\n\n",
 		MayF:                "%s pourra :\n",
@@ -348,6 +351,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "Se usa la clave que diste: no hay una segunda clave.\n\n",
 		SignedInToF:         "Ya has iniciado sesión, en la cuenta %s: no hay un segundo inicio de sesión.\n\n",
+		SignedOutF:          "%s cerró la sesión de esta conexión.\n",
 		SignedIn:            "Ya has iniciado sesión: no hay un segundo inicio de sesión.\n\n",
 		WillSignInF:         "Iniciarás sesión en %s.\n\n",
 		MayF:                "%s podrá:\n",
@@ -459,6 +463,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "Si usa la chiave che hai dato: nessuna seconda chiave.\n\n",
 		SignedInToF:         "Hai già effettuato l'accesso, all'account %s: nessun secondo accesso.\n\n",
+		SignedOutF:          "%s ha chiuso l'accesso di questa connessione.\n",
 		SignedIn:            "Hai già effettuato l'accesso: nessun secondo accesso.\n\n",
 		WillSignInF:         "Accederai su %s.\n\n",
 		MayF:                "%s potrà:\n",
@@ -570,6 +575,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "É usada a chave que deu: sem segunda chave.\n\n",
 		SignedInToF:         "Já tem sessão iniciada, na conta %s: sem segundo início de sessão.\n\n",
+		SignedOutF:          "%s terminou a sessão desta ligação.\n",
 		SignedIn:            "Já tem sessão iniciada: sem segundo início de sessão.\n\n",
 		WillSignInF:         "Vai iniciar sessão em %s.\n\n",
 		MayF:                "%s poderá:\n",
@@ -681,6 +687,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "De sleutel die je gaf wordt gebruikt: geen tweede sleutel.\n\n",
 		SignedInToF:         "Je bent al ingelogd, op het account %s: geen tweede inlog.\n\n",
+		SignedOutF:          "%s heeft deze verbinding uitgelogd.\n",
 		SignedIn:            "Je bent al ingelogd: geen tweede inlog.\n\n",
 		WillSignInF:         "Je logt in bij %s.\n\n",
 		MayF:                "%s mag:\n",
@@ -792,6 +799,7 @@ var approvals = map[string]Approval{
 
 		KeyGiven:            "Używany jest klucz, który podałeś: bez drugiego klucza.\n\n",
 		SignedInToF:         "Jesteś już zalogowany, na koncie %s: bez drugiego logowania.\n\n",
+		SignedOutF:          "To połączenie zostało wylogowane przez %s.\n",
 		SignedIn:            "Jesteś już zalogowany: bez drugiego logowania.\n\n",
 		WillSignInF:         "Zalogujesz się w %s.\n\n",
 		MayF:                "%s może:\n",

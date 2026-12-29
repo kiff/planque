@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nHyrja juaj ruhet në një kasafortë të vulosur; taf-i nuk e sheh kurrë. Çdo thirrje dërgohet vetëm me lejen e KIFF-it për pikërisht atë thirrje. Mund ta ndërprisni lidhjen në çdo kohë.",
 		KeyGiven:            "Përdoret çelësi që dhatë: nuk ka çelës të dytë.\n\n",
 		SignedInToF:         "Keni hyrë tashmë, në llogarinë %s: nuk ka hyrje të dytë.\n\n",
+		SignedOutF:          "%s e nxori këtë lidhje.\n",
 		SignedIn:            "Keni hyrë tashmë: nuk ka hyrje të dytë.\n\n",
 		WillSignInF:         "Do të hyni në %s.\n\n",
 		MayF:                "%s mund të:\n",

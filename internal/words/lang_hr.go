@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nVaša je prijava pohranjena u zapečaćenom trezoru; taf je nikada ne vidi. Svaki se poziv šalje samo s dozvolom KIFF-a za upravo taj poziv. Vezu možete prekinuti u bilo kojem trenutku.",
 		KeyGiven:            "Koristi se ključ koji ste dali: nema drugog ključa.\n\n",
 		SignedInToF:         "Već ste prijavljeni, na račun %s: nema druge prijave.\n\n",
+		SignedOutF:          "Ova veza odjavljena je na %s.\n",
 		SignedIn:            "Već ste prijavljeni: nema druge prijave.\n\n",
 		WillSignInF:         "Prijavit ćete se na %s.\n\n",
 		MayF:                "%s smije:\n",

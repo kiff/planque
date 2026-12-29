@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nA bejelentkezésed lezárt trezorban van; a taf soha nem látja. Minden hívás csak a KIFF pontosan arra a hívásra szóló engedélyével megy ki. Bármikor megszakíthatod a kapcsolatot.",
 		KeyGiven:            "A megadott kulcsot használja: nincs második kulcs.\n\n",
 		SignedInToF:         "Már be vagy jelentkezve, ebbe a fiókba: %s: nincs második bejelentkezés.\n\n",
+		SignedOutF:          "Ezt a kapcsolatot kijelentkeztette: %s.\n",
 		SignedIn:            "Már be vagy jelentkezve: nincs második bejelentkezés.\n\n",
 		WillSignInF:         "Itt fogsz bejelentkezni: %s.\n\n",
 		MayF:                "%s megteheti:\n",

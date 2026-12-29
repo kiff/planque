@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\n您的登入保存在密封的保險庫中；taf 永遠看不到。每次呼叫只會附上 KIFF 針對該次呼叫核發的許可。您可以隨時中斷連線。",
 		KeyGiven:            "使用您提供的金鑰：不會有第二把金鑰。\n\n",
 		SignedInToF:         "您已登入帳號 %s：不需要第二次登入。\n\n",
+		SignedOutF:          "%s 已將此連線登出。\n",
 		SignedIn:            "您已登入：不需要第二次登入。\n\n",
 		WillSignInF:         "您將在 %s 登入。\n\n",
 		MayF:                "%s 可以：\n",

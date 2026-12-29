@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nVaše přihlášení je uložené v zapečetěném trezoru; taf ho nikdy nevidí. Každé volání se posílá jen s povolením KIFF pro právě toto volání. Odpojit se můžete kdykoli.",
 		KeyGiven:            "Použije se klíč, který jste dali: žádný druhý klíč.\n\n",
 		SignedInToF:         "Už jste přihlášeni, k účtu %s: žádné druhé přihlášení.\n\n",
+		SignedOutF:          "Toto připojení bylo odhlášeno službou %s.\n",
 		SignedIn:            "Už jste přihlášeni: žádné druhé přihlášení.\n\n",
 		WillSignInF:         "Přihlásíte se u %s.\n\n",
 		MayF:                "%s smí:\n",

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/words"
 )
 
 var listReads int
@@ -245,5 +247,39 @@ func TestASignedOutConnectionSaysWhenInTheList(t *testing.T) {
 	at, _ := time.Parse(time.RFC3339Nano, s)
 	if c["status"] != StatusNeedsReconnect || back.SignedOutAt.IsZero() || !at.Equal(back.SignedOutAt) {
 		t.Fatalf("signed out: %v, kept at %v", c, back.SignedOutAt)
+	}
+}
+
+// Invariant: a connection its app signed out is asked again in words that say so first, then what a yes does now (a new
+// sign-in), in the person's language, and never in the words of the day it was made on a sign-in it held then
+// Category: words
+// Attack: the card says "you're already signed in, no second sign-in" over a yes that opens a new sign-in
+// Refused: the words a person reads and signs, and the digest over them, are the signed-out ones
+func TestASignedOutConnectionIsAskedInWordsThatSaySo(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	if _, text := g.shown("en"); strings.Contains(text, "signed this connection out") {
+		t.Fatalf("a connection signed in reads as signed out: %q", text)
+	}
+	signOutByVendor(t, e, g)
+	back, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+	asked := requestText(words.Approve("en"), back.Request, false, "")
+	for _, lang := range []string{"en", "fr", "cs"} {
+		_, text := back.shown(lang)
+		first := fmt.Sprintf(words.Approve(lang).SignedOutF, vendorName(back))
+		if !strings.HasPrefix(text, first) {
+			t.Errorf("%s: %q doesn't start with %q", lang, text, first)
+		}
+	}
+	_, text := back.shown("en")
+	if !strings.Contains(text, asked) || strings.Contains(text, "already signed in") {
+		t.Fatalf("the words after it: %q", text)
+	}
+	d, err := back.digestIn("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lang, signed, ok := back.signed(d); !ok || lang != "en" || signed != text {
+		t.Fatalf("the digest isn't over the words read: %v %q", ok, signed)
 	}
 }

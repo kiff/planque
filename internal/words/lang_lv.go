@@ -117,6 +117,7 @@ func init() {
 		ConnectionVault:     "\nTava pierakstīšanās tiek glabāta aizzīmogotā seifā; taf to nekad neredz. Katrs izsaukums tiek sūtīts tikai ar KIFF atļauju tieši šim izsaukumam. Savienojumu vari atvienot jebkurā laikā.",
 		KeyGiven:            "Tiek izmantota atslēga, ko tu devi: otras atslēgas nav.\n\n",
 		SignedInToF:         "Tu jau esi pierakstīts kontā %s: otras pierakstīšanās nav.\n\n",
+		SignedOutF:          "%s izrakstīja šo savienojumu.\n",
 		SignedIn:            "Tu jau esi pierakstīts: otras pierakstīšanās nav.\n\n",
 		WillSignInF:         "Tu pierakstīsies pakalpojumā %s.\n\n",
 		MayF:                "%s drīkst:\n",
