@@ -505,6 +505,10 @@ type Step struct {
 	// Yes is planque's own word that the call's person approved what Form
 	// sends (FormYes): never read from a call, nor written into one.
 	Yes *FormYes `json:"-"`
+	// TypedFree says that what a fill types isn't a person's detail, by the
+	// read (TypedFree): the worker then keeps no hold on it. planque sets it
+	// and sends it beside the step; false, the safe way, holds it.
+	TypedFree bool `json:"-"`
 }
 
 // SavedField is one field of a saved fill: the field's ref, and the part of
@@ -922,6 +926,24 @@ func Read(p Page) string {
 
 // Secret says the field's value is never shown and never typed by an
 // agent: a password, a card number or security code, a one-time code.
+// TypedFree says that what step types goes into a field of p that isn't a
+// person's detail: not one by its input type or autocomplete token
+// (Personal), nor a password, card or code, nor any field of a form whose
+// mark says its host alone because it holds a person's details. A search box,
+// or a field of a form the mark can say ahead, is free; any other step, or a
+// field the read doesn't have, isn't.
+func TypedFree(p Page, step Step) bool {
+	if step.Fill == "" {
+		return false
+	}
+	for _, f := range p.Fields {
+		if f.Ref == step.Fill {
+			return !f.Personal && !Secret(f) && (f.Form == nil || !f.Form.HostOnly() || len(f.Form.Holds) == 0)
+		}
+	}
+	return false
+}
+
 func Secret(f Field) bool {
 	switch f.Kind {
 	case "password", "card", "code":

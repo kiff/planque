@@ -6,15 +6,23 @@ import (
 	"unicode/utf8"
 )
 
-// What a call typed leaves the browser only for where it was typed, or for the
-// host the step's form names. The send fence holds every request that posts or
-// carries a body; a GET goes on, and a GET can carry a value too: an image's
-// address, a beacon's, a script's fetch, a redirect. So each value a step fills
-// in is kept with the origin of the page it was typed on (typedOn), and a step
-// that names a form that says its host alone adds that host (sendsTo). While
-// the fence is armed, a request of any method whose address carries a kept
-// value, whole, as written or URL-encoded (once or twice), to any other origin
-// is failed before it leaves, and the step answers it as a held send.
+// What a call typed of a person's details leaves the browser only for where it
+// was typed, or for the host the step's form names. The send fence holds every
+// request that posts or carries a body; a GET goes on, and a GET can carry a
+// value too: an image's address, a beacon's, a script's fetch, a redirect. So
+// each value a step fills into a person's detail, or into any field of a form
+// that holds one, is kept with the origin of the page it was typed on
+// (typedOn; planque says which by the read, browser.TypedFree), and a step that
+// names a form that says its host alone adds that host for what was typed on
+// its page (sendsTo). While the fence is armed, a request of any method whose
+// address carries a kept value to any other origin is failed before it leaves,
+// and the step answers it as a held send. A value shorter than typedAnywhere
+// counts only as a whole value of the query or a whole segment of the path, as
+// written or URL-encoded once or twice, so "Paris" typed as a city leaves
+// paris-skyline.jpg alone; a longer one counts anywhere in the address.
+//
+// A search box, or a field of a form the read can say ahead, is free: what's
+// typed there is the site's to send where its page does.
 //
 // The limit: a value a script encodes otherwise, or sends a part of, isn't
 // seen here. What bounds that is the browser's proxy, which reaches only the
@@ -28,9 +36,11 @@ type typedValue struct {
 // new one is refused, so a value held is never let go while its session lives.
 // typedLeast is the fewest characters a value is kept with: one shorter
 // stands in too many an address by chance.
+// typedAnywhere is the length from which a value counts anywhere in an address.
 const (
-	typedMost  = 256
-	typedLeast = 3
+	typedMost     = 256
+	typedLeast    = 3
+	typedAnywhere = 10
 )
 
 // typedOn keeps value as typed on a page of origin. It says false, keeping
@@ -80,9 +90,15 @@ func (f *sendFence) typedLeaves(raw, origin string) bool {
 	if len(f.typed) == 0 {
 		return false
 	}
-	seen := readings(raw)
+	seen, whole := readings(raw), wholes(raw)
 	for _, t := range f.typed {
 		if t.to[origin] {
+			continue
+		}
+		if utf8.RuneCountInString(t.value) < typedAnywhere {
+			if whole[t.value] {
+				return true
+			}
 			continue
 		}
 		for _, s := range seen {
@@ -92,6 +108,35 @@ func (f *sendFence) typedLeaves(raw, origin string) bool {
 		}
 	}
 	return false
+}
+
+// wholes are raw's query values and path segments, each as written and
+// URL-decoded once and twice, in lower case.
+func wholes(raw string) map[string]bool {
+	out := map[string]bool{}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return out
+	}
+	add := func(s string, unescape func(string) (string, error)) {
+		for range 3 {
+			out[strings.ToLower(s)] = true
+			d, err := unescape(s)
+			if err != nil || d == s {
+				return
+			}
+			s = d
+		}
+	}
+	for _, pair := range strings.Split(u.RawQuery, "&") {
+		if _, v, ok := strings.Cut(pair, "="); ok {
+			add(v, url.QueryUnescape)
+		}
+	}
+	for _, seg := range strings.Split(u.EscapedPath(), "/") {
+		add(seg, url.PathUnescape)
+	}
+	return out
 }
 
 // readings are raw as written and URL-decoded once and twice, as a query and

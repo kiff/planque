@@ -2124,6 +2124,9 @@ func (s *Server) runSteps(ctx context.Context, g *Grant, p permit.Permit, call *
 			if code == "" {
 				code, why = browser.Matches(page, st)
 			}
+			// What a fill types is held to where it's typed only when it's a
+			// person's detail, by the read (typed.go).
+			st.TypedFree = code == "" && browser.TypedFree(page, st)
 		}
 		if code == "" && p.Approval == "" {
 			// A search that no one was asked about takes its own words alone;

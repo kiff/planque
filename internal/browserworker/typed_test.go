@@ -44,3 +44,26 @@ func TestASessionFullOfTypedValuesRefusesANewOneAndLetsNoneGo(t *testing.T) {
 		t.Error("the first value typed was let go")
 	}
 }
+
+// A short value counts only as a whole value of the query or a whole segment of the path, and a long one anywhere.
+//
+// Fails when a short value is looked for anywhere, or a long one only whole.
+func TestAShortTypedValueCountsWholeAndALongOneAnywhere(t *testing.T) {
+	f := &sendFence{}
+	f.typedOn("Paris", "https://shop.example")
+	f.typedOn("12 Rue des Lilas, 75011", "https://shop.example")
+	for raw, held := range map[string]bool{
+		"https://cdn.example/paris-skyline.jpg":                                  false,
+		"https://cdn.example/px?city=parisian":                                   false,
+		"https://cdn.example/px?city=Paris":                                      true,
+		"https://cdn.example/px?a=1&city=paris&b=2":                              true,
+		"https://cdn.example/where/paris/map.png":                                true,
+		"https://cdn.example/where/Par%2569s":                                    true,
+		"https://cdn.example/px?d=" + "ship%3A12%20rue%20des%20lilas%2C%2075011": true,
+		"https://cdn.example/t/x12+Rue+des+Lilas,+75011y":                        true,
+	} {
+		if got := f.typedLeaves(raw, "https://cdn.example"); got != held {
+			t.Errorf("%s: held %v, want %v", raw, got, held)
+		}
+	}
+}

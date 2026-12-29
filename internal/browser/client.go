@@ -650,6 +650,9 @@ func (r *remote) Do(ctx context.Context, step Step) (Page, error) {
 	if step.Yes != nil {
 		in["yes"] = step.Yes
 	}
+	if step.TypedFree {
+		in["typed_free"] = true
+	}
 	err := r.do(ctx, http.MethodPost, "/sessions/"+r.id+"/step", in, &out)
 	if err == nil && PaceKey(out.Page.URL) != before {
 		// The step took the page to another host: a page load the worker
