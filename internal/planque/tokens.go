@@ -2,6 +2,7 @@ package planque
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,6 +262,13 @@ func (s *Server) refresh(ctx context.Context, g *Grant, ver int64) (string, int6
 	if err != nil {
 		s.releaseLease(ctx, it, ver)
 		if errors.Is(err, oauth.ErrInvalidGrant) {
+			// What the vendor said of it tells an end by time from one by another sign-in; its words stand in the log, cut
+			// to plain words, and never in the grant.
+			var refused *oauth.GrantRefused
+			if errors.As(err, &refused) {
+				s.log().WarnContext(ctx, "refresh refused", slog.String("grant", g.ID), slog.String("uses", g.TokenOf),
+					slog.String("server", hostOf(cmp.Or(g.Vendor.Issuer, g.Request.Server))), slog.String("why", refused.Why))
+			}
 			return "", 0, s.signOut(ctx, g, "the vendor refused its refresh (invalid_grant)", CauseRefreshRefused)
 		}
 		if errors.Is(err, oauth.ErrInvalidClient) {
