@@ -23,7 +23,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/egress"
 )
 
@@ -161,7 +160,7 @@ type FormMark struct {
 	Search bool `json:"search,omitempty"`
 	// Counts are the small numbers that a page's own request sends and that no
 	// field shows and no step types, by the name each goes under: "1", or
-	// "1, 3" for a name that's sent twice (contract.SmallNumbers). planque adds
+	// "1, 3" for a name that's sent twice (SmallNumbers). planque adds
 	// them to the mark of a request it keeps paused (own_send.go); a page's
 	// read never has them.
 	Counts map[string]string `json:"counts,omitempty"`
@@ -225,7 +224,7 @@ func FormFields(f FormMark) bool {
 		return !f.Search && f.Counts == nil
 	}
 	for name, numbers := range f.Counts {
-		if f.Method != "post" || !contract.SmallNumbers(numbers, f.Fields[name]) {
+		if f.Method != "post" || !SmallNumbers(numbers, f.Fields[name]) {
 			return false
 		}
 	}
@@ -240,6 +239,18 @@ func FormFields(f FormMark) bool {
 		total += len(name)
 	}
 	return total <= MaxFormNames
+}
+
+// SmallNumbers says whether s is one to most whole numbers of at most three
+// digits, as a mark's Counts write them. It's KIFF's own rule
+// (contract.SmallNumbers), held to it by a test and not called: the browser's
+// worker is built from this package, and holds none of KIFF's contract.
+func SmallNumbers(s string, most int) bool {
+	list := strings.Split(s, ", ")
+	return len(list) <= most && !slices.ContainsFunc(list, func(v string) bool {
+		n, err := strconv.Atoi(v)
+		return err != nil || n < 0 || n > 999 || strconv.Itoa(n) != v
+	})
 }
 
 // FormName says whether name is a field's name as a mark may carry it: not

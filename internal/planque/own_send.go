@@ -17,7 +17,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/kiff/cloud/contract"
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/logerr"
 	"github.com/kiff/planque/internal/permit"
@@ -359,7 +358,7 @@ func asShown(ctx context.Context, sess browser.Session, steps []browser.Step, pa
 			// A mark says the body's names alone, and none that a field of the
 			// page shows something else under.
 			ok = ok && !code && !said[f.Name] && i < len(view.Fields)
-			if code || secret[f.Name] || !contract.SmallNumbers(f.Value, 1) {
+			if code || secret[f.Name] || !browser.SmallNumbers(f.Value, 1) {
 				// It may be a code, or it's no plain number: not told either.
 				ok = false
 				continue
