@@ -621,3 +621,45 @@ func TestRegistrationsGoToKIFFAFewAtOnce(t *testing.T) {
 		t.Fatalf("%d refreshed after the leases lapsed, want %d", n, 2*registrationSlots)
 	}
 }
+
+// A tool whose yes or no KIFF won't take beside the settings it keeps is told the rest of its update all the same: its
+// settings stay as KIFF took them before, a vendor's hint that has turned true still reaches KIFF, and KIFF is never told
+// that a call's own arguments are all the vendor gets. Without that, each
+// later update would carry the refused yes or no again and be refused whole.
+//
+// Fails when a 409 keeps the whole update from KIFF.
+func TestAYesOrNoKIFFRefusesStillLetsTheRestOfAnUpdateThrough(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	g.Request.Connector = &ConnectorRequest{Provider: "composio", Toolkit: "googlecalendar"}
+	req := ToolRequest{Tool: "GOOGLECALENDAR_CREATE_EVENT", Name: "book",
+		Arguments: map[string]Argument{"summary": {Path: "summary", Type: "string"}, "start_datetime": {Path: "start_datetime", Type: "string"}},
+		Fixed:     map[string]json.RawMessage{"calendar_id": json.RawMessage(`"primary"`), "send_updates": json.RawMessage(`"none"`), "create_meeting_room": json.RawMessage(`true`)}}
+	book := GrantedTool{ToolRequest: req, InputSchema: req.schema(), Settings: plainSettings(req), Connector: &connector.Tool{Slug: req.Tool, Toolkit: "googlecalendar"}}
+	book.DestructiveHint = true
+	g.Tools = append(g.Tools, book)
+	const before = `{"calendar_id":"primary","send_updates":"none"}`
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: book.Name, Tool: book.Name, URL: g.Audience, FixedArgs: json.RawMessage(before)}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-fixed-args-6", Kept: true}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.refreshRegistration(ctx, g)
+	c, _ := e.kiff.Connection(tenant, book.Name)
+	if string(c.FixedArgs) != before || !c.DestructiveHint {
+		t.Fatalf("KIFF holds %s, destructive hint %v: want its settings as they were, and the vendor's hint", c.FixedArgs, c.DestructiveHint)
+	}
+	// planque still adds the yes or no KIFF refused, so KIFF is never told that what a call sends is all the vendor gets.
+	if c.VendorArgs {
+		t.Fatal("KIFF is told a call's own arguments are all the vendor gets, beside a yes or no it refused")
+	}
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != kiffRegistration || rec.Refused[book.Name] == "" {
+		t.Fatalf("record %+v (%v): want the stamp moved, and the whole update kept as refused", rec, err)
+	}
+	tries := e.kiff.PatchTries
+	e.s.refreshRegistration(ctx, g)
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("asked again: %d PATCHes, was %d", e.kiff.PatchTries, tries)
+	}
+}

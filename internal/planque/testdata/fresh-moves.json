@@ -1,5 +1,5 @@
 {
- "about": "The connections a fresh sign-in's yes brings back, as planque serves them (fresh_moves) and as a phone draws them, and the hash the phone signs of them (with_sha256): sha256 in lowercase hex of each one's id, a tab, its taf's name and a line break, in the list's order, as UTF-8. planque and every phone that draws the list read this file, byte for byte, so no side writes the hash its own way.",
+ "about": "The connections a fresh sign-in's yes brings back, as planque serves them (fresh_moves) and as a phone draws them, and the hash the phone signs of them (with_sha256): sha256 in lowercase hex of each one's id, a tab, its taf's name and a line break, in the list's order, as UTF-8. planque and every phone that draws the list read this file, byte for byte, so no side writes the hash its own way. A case's named, where it's there, is each taf's name as it was given: one with a control character, a tab or a line break among them, is served empty, and the hash is of what's served.",
  "cases": [
   {
    "name": "one connection, the one signed out",
@@ -56,6 +56,95 @@
     }
    ],
    "sha256": "437452da57f01ada5a88505fb327b71b67a1ddfa2325c0b802ec4bf3c267c6f9"
+  },
+  {
+   "name": "a taf's name with a tab or a line break, served empty",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    },
+    {
+     "id": "grt_f6",
+     "taf": ""
+    }
+   ],
+   "named": [
+    "Office pens buyer",
+    "Invoices\tQ4\nand more"
+   ],
+   "sha256": "6196dd4defd015a21b9d43912591e9963f678039603ad94672ecaa37d08f0acc"
+  }
+ ],
+ "asks_about": "A computer's ask for a fresh sign-in (POST /v1/me/asks, on planque's host), and whether a phone draws it: the body is the ask's JCS bytes, its with_sha256 the fresh_moves_sha256 planque gave the computer; the phone reads the grant itself, hashes the fresh_moves it gets (lists names the case it draws), and draws the ask only where its own hash is the body's. askable is KIFF's (api/internal/asks/askable.go, grantApprove): a connect-fresh needs with_sha256 and an approve may not carry one, in JCS bytes alone.",
+ "asks": [
+  {
+   "name": "a fresh sign-in: the grant's digest and its list's hash",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/connect-fresh",
+   "body": "{\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\",\"with_sha256\":\"51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366\"}",
+   "lists": "three, the one signed out first and the others by id",
+   "askable": true,
+   "drawn": true
+  },
+  {
+   "name": "with a profile, its digest between them",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/connect-fresh",
+   "body": "{\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\",\"kiff_profile\":{\"profile_sha256\":\"80139053d89397d56a71aadeca1be53efb0697b524903576e24ab5afcc44349d\"},\"with_sha256\":\"51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366\"}",
+   "lists": "three, the one signed out first and the others by id",
+   "askable": true,
+   "drawn": true
+  },
+  {
+   "name": "the phone drew another list",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/connect-fresh",
+   "body": "{\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\",\"with_sha256\":\"51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366\"}",
+   "lists": "one connection, the one signed out",
+   "askable": true,
+   "drawn": false,
+   "why": "the phone's own hash of what it read isn't the ask's: the list moved since the computer read it"
+  },
+  {
+   "name": "a fresh sign-in with no list's hash",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/connect-fresh",
+   "body": "{\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\"}",
+   "lists": null,
+   "askable": false,
+   "drawn": false,
+   "why": "a fresh sign-in's ask names its list's hash"
+  },
+  {
+   "name": "an approve that carries a list's hash",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/approve",
+   "body": "{\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\",\"with_sha256\":\"51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366\"}",
+   "lists": null,
+   "askable": false,
+   "drawn": false,
+   "why": "only a fresh sign-in has a list"
+  },
+  {
+   "name": "its keys out of order",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/connect-fresh",
+   "body": "{\"with_sha256\":\"51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366\",\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\"}",
+   "lists": null,
+   "askable": false,
+   "drawn": false,
+   "why": "not its JCS bytes"
+  },
+  {
+   "name": "its list's hash in upper case",
+   "method": "POST",
+   "path": "/v1/accounts/tnt_example/grants/grt_AbCdEfGhIjKlMnOp/connect-fresh",
+   "body": "{\"digest\":\"6b204ee27ee5403281de3747fbdbaa6aaad426580e47a4f12c7614a424f17430\",\"with_sha256\":\"51E8530FBFEA17CC86A9723F66EE766C2753B6A695E8D59E1CE27AD6FB4DF366\"}",
+   "lists": "three, the one signed out first and the others by id",
+   "askable": false,
+   "drawn": false,
+   "why": "a hash is 64 lower-case hex characters: one in upper case is never asked, and never drawn"
   }
  ]
 }

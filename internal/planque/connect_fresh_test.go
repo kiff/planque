@@ -406,6 +406,7 @@ func TestTheFreshListsHashIsTheSharedFiles(t *testing.T) {
 		Cases []struct {
 			Name   string
 			Moves  []freshMove
+			Named  []string
 			SHA256 string
 		}
 	}
@@ -415,6 +416,12 @@ func TestTheFreshListsHashIsTheSharedFiles(t *testing.T) {
 	for _, c := range file.Cases {
 		if got := freshMovesSHA256(c.Moves); got != c.SHA256 {
 			t.Errorf("%s: %s, the file says %s", c.Name, got, c.SHA256)
+		}
+		// A name as it was given is served as planque's label of it: one with a tab or a line break, empty.
+		for i, n := range c.Named {
+			if i >= len(c.Moves) || label(n) != c.Moves[i].Taf {
+				t.Errorf("%s: %q is served as %q, the file says %q", c.Name, n, label(n), c.Moves[min(i, len(c.Moves)-1)].Taf)
+			}
 		}
 	}
 	e := newEnv(t)

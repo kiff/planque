@@ -125,8 +125,9 @@ func TestAPlainProductReadsRefusalsNameTheShop(t *testing.T) {
 	e.b.PlainErrors = nil
 	// A page with no product is said, not kept.
 	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage}}
-	if _, sc := e.call(g, productData, map[string]any{"url": productPage}); code(sc) != browser.CodeNoProduct || sc["read_id"] != nil {
-		t.Errorf("no product: %v", sc)
+	if _, sc := e.call(g, productData, map[string]any{"url": productPage}); code(sc) != browser.CodeNoProduct || sc["read_id"] != nil ||
+		!strings.Contains(fmt.Sprint(sc["why"]), "open it with "+browseOpen) {
+		t.Errorf("no product, said with the way on: %v", sc)
 	}
 	items, err := e.kv.Query(context.Background(), tenantPK(tenant), "PRODUCT#")
 	if err != nil || len(items) != 0 {
