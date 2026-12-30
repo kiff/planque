@@ -65,8 +65,9 @@ type Permit struct {
 	// comes with the links in it. Whether or not its person was asked; "" from a KIFF that doesn't say.
 	Does string
 	// Pins are the values KIFF signed for the relay to set in the vendor's body (its claim "pins": a dotted
-	// path to a string or a boolean; a marker's value is the permit's op), and PinsSigned whether the claim
-	// was there at all: a tenant KIFF doesn't sign pins for sends none.
+	// path to a string, a boolean, a number as written (json.Number), or a list or object as its JSON
+	// (json.RawMessage); a marker's value is the permit's op), and PinsSigned whether the claim was there
+	// at all: a tenant KIFF doesn't sign pins for sends none.
 	Pins       map[string]any
 	PinsSigned bool
 	IssuedAt   time.Time
@@ -161,7 +162,7 @@ type claims struct {
 		SettledPays json.RawMessage `json:"settled_pays"`
 		Run         string          `json:"run"`
 		Does        string          `json:"does"`
-		// Pins KIFF signed (kiff/cloud step 3): read only as strings and booleans.
+		// Pins KIFF signed (kiff/cloud step 3): read as pinsOf has them.
 		Pins map[string]json.RawMessage `json:"pins"`
 	} `json:"authorization_details"`
 }
@@ -261,11 +262,19 @@ func pinsOf(raw map[string]json.RawMessage) map[string]any {
 	for path, v := range raw {
 		var s string
 		var b bool
+		var n json.Number
 		switch {
+		case !json.Valid(v) || bytes.Equal(bytes.TrimSpace(v), []byte("null")):
+			// Not signed: a null would read as an empty text below, since it unmarshals into anything.
 		case json.Unmarshal(v, &s) == nil:
 			out[path] = s
 		case json.Unmarshal(v, &b) == nil:
 			out[path] = b
+		case json.Unmarshal(v, &n) == nil:
+			// A number as KIFF wrote it, never through a float: 0.1 stays 0.1.
+			out[path] = n
+		default:
+			out[path] = json.RawMessage(v)
 		}
 	}
 	return out

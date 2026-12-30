@@ -1,8 +1,10 @@
 package fakes
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"net/http"
 	"net/url"
@@ -163,9 +165,33 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 <label>City <input name=city autocomplete="shipping address-level2" value="`+html.EscapeString(o.city)+`"></label>
 <button>Continue to payment</button></form>`))
 	}
-	// An order the shop doesn't hold: one past its two hours, or one another copy of the shop took, which may have been
-	// paid there. So it says what it knows, that this visit charged nothing, and never that nothing was paid.
-	gone := func(w http.ResponseWriter) {
+	// An order this copy of the shop doesn't hold: one past its two hours, or one another copy took, which may have been
+	// paid there. With a charger that reads the payment provider's record (OrderFinder), an order the record says was paid
+	// is said so, as its receipt says it, and one whose every charge was refused is said declined. Anything else (no
+	// record of it, a payment still at work, a record it couldn't read whole, a busy lookup, an id that isn't one of its
+	// visits') says what it knows, that this page can't say whether it was paid and charged nothing, never that nothing
+	// was paid.
+	gone := func(w http.ResponseWriter, r *http.Request) {
+		visit := r.PathValue("visit")
+		if f, ok := s.Charger.(OrderFinder); ok && visitID(visit) && s.lookups.TryLock() {
+			ctx, cancel := context.WithTimeout(r.Context(), orderFind)
+			got, err := f.FindOrder(ctx, "/order/"+visit)
+			cancel()
+			s.lookups.Unlock()
+			switch {
+			case err == nil && got.Paid:
+				total := ""
+				if got.Amount > 0 {
+					total = fmt.Sprintf(" Total %d.%02d %s.", got.Amount/100, got.Amount%100, html.EscapeString(got.Currency))
+				}
+				fmt.Fprint(w, page("Thank you", `<p>Thank you. Order `+html.EscapeString(orderNumber(got.Authorization))+` placed.`+total+`</p>`))
+				return
+			case err == nil && got.Declined:
+				w.WriteHeader(http.StatusNotFound)
+				fmt.Fprint(w, page("Your order", `<p>This order's payment was declined, so it isn't placed.</p><a href=/order>Start again</a>`))
+				return
+			}
+		}
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, page("Your order", `<p>This order isn't known here any more, so this page can't say whether it was paid. This page charged nothing.</p><a href=/order>Start again</a>`))
 	}
@@ -213,7 +239,7 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 	mux.HandleFunc("GET /order/{visit}", func(w http.ResponseWriter, r *http.Request) {
 		o := s.orderOf(r)
 		if o == nil {
-			gone(w)
+			gone(w, r)
 			return
 		}
 		at := "/order/" + r.PathValue("visit")
@@ -238,7 +264,7 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 	mux.HandleFunc("POST /order/{visit}/place", func(w http.ResponseWriter, r *http.Request) {
 		o, visit := s.orderOf(r), r.PathValue("visit")
 		if o == nil {
-			gone(w)
+			gone(w, r)
 			return
 		}
 		if o.number == "" {
@@ -254,7 +280,9 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 			if !ok {
 				return
 			}
-			if number, ok = s.take(w, r, card, pensTotal(o.pens), s.Merchant, "/order/"+visit+"/place"); !ok {
+			m := s.Merchant
+			m.URL = orderURL(r, visit)
+			if number, ok = s.take(w, r, card, pensTotal(o.pens), m, "/order/"+visit+"/place"); !ok {
 				return
 			}
 		}
@@ -263,7 +291,7 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 	mux.HandleFunc("GET /order/{visit}/done", func(w http.ResponseWriter, r *http.Request) {
 		o := s.orderOf(r)
 		if o == nil {
-			gone(w)
+			gone(w, r)
 			return
 		}
 		if o.number == "" {
@@ -278,6 +306,28 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 		fmt.Fprint(w, page("Thank you", `<p>Thank you. Order `+o.number+` placed. Total `+pensTotal(o.pens)+` EUR.</p>
 <p>Blue pen × `+strconv.Itoa(o.pens)+`, to `+html.EscapeString(to+", "+o.postal+" "+o.city)+`, France.</p>`))
 	})
+}
+
+// orderFind bounds a page's read of the payment provider's record.
+const orderFind = 5 * time.Second
+
+// orderURL is an order's own address, as its charge names it to the payment provider and a page finds it back: the same
+// on every copy of the shop, whichever took it.
+func orderURL(r *http.Request, visit string) string { return "https://" + r.Host + "/order/" + visit }
+
+// visitID says id has the shape of a visit's id as keepOrder makes it (rand.Text, in small letters), so a lookup at the
+// payment provider runs only for one of the shop's own, never for any word in an address.
+func visitID(id string) bool {
+	return len(id) == 26 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz234567") == ""
+}
+
+// orderNumber is an order's number, from its charge's authorization, so every copy of the shop gives the same one: "A-" and
+// eight digits made from the authorization's id. Digits, since a reader of a shop's page takes a word for an order's number
+// only where it has one (browser.OrderRefs), and an id's own letters may hold none.
+func orderNumber(authorization string) string {
+	h := fnv.New64a()
+	h.Write([]byte(authorization))
+	return fmt.Sprintf("A-%08d", h.Sum64()%100_000_000)
 }
 
 // shopCard is a card as a checkout got it.
@@ -313,6 +363,7 @@ func (s *Shop) cardOf(w http.ResponseWriter, r *http.Request, action string) (sh
 // take pays total with card at m and counts the order, whose number it gives; or it answers that the payment was declined.
 func (s *Shop) take(w http.ResponseWriter, r *http.Request, card shopCard, total string, m Merchant, action string) (string, bool) {
 	last4 := card.num[len(card.num)-4:] // the rest of the number goes no further
+	auth := ""
 	if s.Charger != nil {
 		month, year, ok := expiryOf(card.exp)
 		amount, okAmount := centsOf(total)
@@ -333,6 +384,7 @@ func (s *Shop) take(w http.ResponseWriter, r *http.Request, card shopCard, total
 		s.mu.Lock()
 		s.Charges = append(s.Charges, got)
 		s.mu.Unlock()
+		auth = got.Authorization
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -340,5 +392,9 @@ func (s *Shop) take(w http.ResponseWriter, r *http.Request, card shopCard, total
 	s.Paid = append(s.Paid, last4)
 	s.Exp = append(s.Exp, card.exp)
 	s.paidTotal = total
+	// A charge's number is its authorization's, the same on every copy; a counter only where nothing was charged.
+	if auth != "" {
+		return orderNumber(auth), true
+	}
 	return fmt.Sprintf("A-%d", 1000+s.PayCalls), true
 }

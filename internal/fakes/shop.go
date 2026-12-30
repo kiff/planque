@@ -87,6 +87,8 @@ type Shop struct {
 	paidTotal string
 	// orders are the visits to /order whose address is typed, by the id in their review's address (shop_order.go).
 	orders map[string]*order
+	// lookups lets one page at a time ask the payment provider about an order this copy doesn't hold (shop_order.go).
+	lookups sync.Mutex
 	// Robots is the shop's robots.txt (none when empty: 404), and
 	// RobotsStatus another answer for it (a 503, say). Seen records each
 	// request's headers by path, for the agent's signature.
