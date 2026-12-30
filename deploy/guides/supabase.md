@@ -37,6 +37,13 @@ changes every row; the taf always names the row by its id.
 **What to keep:** the project ref and table name; each row's id the taf
 adds.
 
+## What its tools don't say
+
+- `SUPABASE_GET_PROJECT_API_KEYS`, `SUPABASE_GET_PROJECT_API_KEY`,
+  `SUPABASE_ALPHA_CREATE_API_KEY` and `SUPABASE_EXCHANGE_OAUTH_TOKEN` hand
+  back a project's working keys or a token in their answer, which then stand
+  in the taf's own context.
+
 ## Access and plans
 
 - **Free projects pause after a week of low activity;** a paid plan's

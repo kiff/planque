@@ -53,7 +53,8 @@ is shown to the owner first.
 
 ## What its tools don't say
 
-- `CLICKUP_GET_ACCESS_TOKEN` is a step of signing in, not of a job.
+- `CLICKUP_GET_ACCESS_TOKEN` is a step of signing in, not of a job, and hands
+  back a working access token in its answer.
 
 ## Access and plans
 

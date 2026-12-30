@@ -52,6 +52,13 @@ like a write. Booking, moving, cancelling or declining touches someone else's da
 offer those tools only when the owner asked, and say each one waits for
 their yes. A cancelled recurring booking can take every later one with it.
 
+## What its tools don't say
+
+- `CAL_FETCH_PROVIDER_ACCESS_TOKEN` and the OAuth-client tools
+  (`CAL_GET_OAUTH_CLIENTS_USER`, `CAL_RETRIEVE_OAUTH_CLIENT_USER_BY_ID`) hand
+  back a working access token or client details in their answer, which then
+  stands in the taf's own context.
+
 ## Access and plans
 
 - **Team and organisation tools** (team bookings, team event types,

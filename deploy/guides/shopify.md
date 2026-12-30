@@ -55,6 +55,10 @@ owner the amount. A refund moves real money: it waits for their yes.
 ## What its tools don't say
 
 - `SHOPIFY_COMPLETE_DRAFT_ORDER` turns a draft into a real order.
+- `SHOPIFY_CREATE_DELEGATE_ACCESS_TOKEN`,
+  `SHOPIFY_CREATE_STOREFRONT_ACCESS_TOKEN` and
+  `SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS` hand back working access tokens in
+  their answer, which then stand in the taf's own context.
 
 ## Access and plans
 

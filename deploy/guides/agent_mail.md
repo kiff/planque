@@ -61,6 +61,8 @@ when I confirm" is one `AGENT_MAIL_SEND_MESSAGE`, held.
   security review.
 - The app's calendar isn't offered in its European region: the calendar tools
   fail there.
+- `AGENT_MAIL_CREATE_INBOX_API_KEY` and `AGENT_MAIL_GET_API_KEY` hand back a
+  working API key in their answer, which then stands in the taf's own context.
 
 ## Access and plans
 

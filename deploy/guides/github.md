@@ -40,6 +40,13 @@ There are hundreds; a job needs a handful. These are the ones seen working.
 **Writes are public in a public repository,** and notify people. Every
 comment or issue the taf writes is shown to the owner first.
 
+## What its tools don't say
+
+- `GITHUB_CREATE_A_SCOPED_ACCESS_TOKEN` and the runner token tools
+  (`GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_A_REPOSITORY`,
+  `GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_AN_ORGANIZATION`) hand back a
+  working token in their answer, which then stands in the taf's own context.
+
 ## Access and plans
 
 - **Reading and writing issues, files and releases** works without a paid
