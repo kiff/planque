@@ -55,21 +55,12 @@ draws Agent Mail sends). Not `AGENT_MAIL_SEND_DRAFT` or
 `AGENT_MAIL_REPLY_TO_MESSAGE`: a held one names only an id. "Draft, then send
 when I confirm" is one `AGENT_MAIL_SEND_MESSAGE`, held.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting tools (messages, threads, drafts, files, inboxes): they can't be
-  undone.
-- Inbox, pod, domain and API key tools: they change the owner's account,
-  not one job's mail.
-- Webhook tools and allow or block lists: they change what reaches every
-  inbox.
-- `AGENT_MAIL_RELEASE_HELD_MESSAGE`: it lets through mail the app held
-  back for a security review. That is the owner's call, in the app.
-- `AGENT_MAIL_FORWARD_MESSAGE`: forwarding sends someone's mail to a third
-  person; offer it only when the owner named the recipient.
-- `AGENT_MAIL_SEND_EMAIL`: use `AGENT_MAIL_SEND_MESSAGE` instead.
-- Calendar tools in Europe: the app's calendar isn't offered in its European
-  region, so they fail there.
+- `AGENT_MAIL_RELEASE_HELD_MESSAGE` lets through mail the app held back for a
+  security review.
+- The app's calendar isn't offered in its European region: the calendar tools
+  fail there.
 
 ## Access and plans
 

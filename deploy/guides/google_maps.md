@@ -33,15 +33,11 @@ new phone number); its id rarely does. Read the details again when they matter, 
 for the name, address and id costs less than asking for everything, and
 answers faster.
 
-## Don't offer
+## What its tools don't say
 
-- Map tiles, Street View and aerial video (`GOOGLE_MAPS_GET2D_TILE`,
-  `GOOGLE_MAPS_GET_STREET_VIEW_TILE`, `GOOGLE_MAPS_RENDER_AERIAL_VIDEO`):
-  they're for drawing maps in an app, not for a job.
-- `GOOGLE_MAPS_GEOLOCATE`: it guesses where a device is from its network,
-  which a taf has no reason to know.
-- Lists of places scraped for contact details in bulk: Google's terms forbid
-  storing place data beyond a short time, other than the place's id.
+- Google's terms allow keeping place data, beyond the place's id, only for a
+  short time: a list of places kept for their contact details goes against
+  them.
 
 ## Access and plans
 

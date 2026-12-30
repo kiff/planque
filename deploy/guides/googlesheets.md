@@ -57,15 +57,6 @@ proof the write landed, so the run's report should carry it.
 that clear, delete or sort. A job that only fills a column needs no other
 write.
 
-## Don't offer
-
-- Deleting or clearing tools (`GOOGLESHEETS_DELETE_SHEET`,
-  `GOOGLESHEETS_DELETE_DIMENSION`, `GOOGLESHEETS_CLEAR_VALUES` and the batch
-  clears) unless the job is clearly about removing data.
-- `GOOGLESHEETS_FIND_REPLACE`: it can change cells across a whole sheet.
-- Moving a spreadsheet between folders, or the Drive change feed: they act
-  on the owner's Drive, beyond the sheet.
-
 ## Access and plans
 
 - **What Google's page asks for:** the narrowest access the managed sign-in

@@ -58,6 +58,11 @@ owner's. Without the key it writes the reviewed entries only.
   table lists only the app's own refusals, by the status the taf gets back.
 - **Not a permission.** A guide never widens what a taf may do. The Card and
   the grant decide; a guide only helps Coach offer what will work.
+- **What is, never what not to offer.** A guide says what the app and its
+  tools do, and what its tools can't say themselves: a side effect, a tool
+  that is missing or marked wrong, the vendor's terms or a law, each with its
+  ground. It never tells Coach what not to offer: what a taf may do is the
+  Card's, which its person signs.
 
 ## Adapted guides
 

@@ -42,14 +42,6 @@ app's name, and it sees only the channels it's been added to.
 **What to keep:** the channel's id and each message's timestamp, as in
 [Slack's guide](slack.md).
 
-## Don't offer
-
-- Workspace administration: user groups, channel creation and archiving,
-  invites.
-- Deleting messages or files other than the app's own; sharing a file
-  publicly (`SLACKBOT_ENABLE_PUBLIC_SHARING_OF_A_FILE`).
-- Calls, canvases and lists, unless the job is about them.
-
 ## Access and plans
 
 - **On Slack's free plan,** only the last 90 days of messages and files

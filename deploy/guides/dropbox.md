@@ -51,20 +51,6 @@ file. A name clash then saves a renamed copy or is refused, never lost.
 saves something, and a shared link or file request only when the owner
 asked to share; each link is shown to the owner first.
 
-## Don't offer
-
-- Deleting tools (`DROPBOX_DELETE_FILE`, `DROPBOX_DELETE_BATCH`,
-  `DROPBOX_DELETE_FILE_REQUESTS`, `DROPBOX_DELETE_ALL_CLOSED_FILE_REQUESTS`,
-  `DROPBOX_DELETE_TEAM_FOLDER_PERMANENTLY`).
-- People and permissions: members of files and folders, sharing or
-  unsharing folders, folder policies, changing or revoking shared links
-  (`DROPBOX_SHARE_FOLDER`, `DROPBOX_ADD_FOLDER_MEMBER_ACTION` and the like).
-- Team admin: every team member, group, team folder, quota, allowlist,
-  device, linked-app and audit-log tool, and admin roles.
-- Bulk and outside-content tools: copy, move, folder and upload batches,
-  and `DROPBOX_SAVE_URL`, which pulls any web address into the Dropbox.
-- Account settings such as `DROPBOX_SET_PROFILE_PHOTO`.
-
 ## Access and plans
 
 - **Reading** needs Dropbox's file read access; **saving, copying and

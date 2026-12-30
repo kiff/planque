@@ -46,15 +46,9 @@ a document names both tools in the connect.
 characters, and it shifts with every edit. Read the document again before
 each write that depends on a position, or replace by phrase instead.
 
-## Don't offer
+## What its tools don't say
 
-- `GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN` on a document the owner wrote: it
-  replaces everything. Offer it only for documents the taf made.
-- Deleting content ranges, tabs, headers or tables in the owner's own
-  documents, unless the job is clearly about editing them.
-- `GOOGLEDOCS_UPLOAD_DRIVE_FILE`, `GOOGLEDOCS_CREATE_DRIVE_FILE` and the
-  Drive and Sheets reads in this app:
-  use the Drive and Sheets apps, whose guides cover them.
+- `GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN` replaces the whole document.
 
 ## Access and plans
 

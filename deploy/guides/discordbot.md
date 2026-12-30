@@ -54,31 +54,6 @@ a channel up by id, never by name each run.
 Offer posting only when the owner asked for it, and say each post waits
 for their yes: the whole channel sees it.
 
-## Don't offer
-
-- Deleting: `DISCORDBOT_DELETE_MESSAGE`, `DISCORDBOT_BULK_DELETE_MESSAGES`,
-  `DISCORDBOT_DELETE_CHANNEL`, `DISCORDBOT_DELETE_GUILD`, and every other
-  `DELETE_` tool.
-- People: `DISCORDBOT_BAN_USER_FROM_GUILD`, `DISCORDBOT_BULK_BAN_USERS_FROM_GUILD`,
-  `DISCORDBOT_DELETE_GUILD_MEMBER` (a kick), `DISCORDBOT_PRUNE_GUILD`,
-  `DISCORDBOT_UPDATE_GUILD_MEMBER` (timeouts, nicknames, roles),
-  `DISCORDBOT_ADD_GUILD_MEMBER`, `DISCORDBOT_ADD_GUILD_MEMBER_ROLE`,
-  `DISCORDBOT_UPDATE_VOICE_STATE`.
-- Roles and permissions: `DISCORDBOT_CREATE_GUILD_ROLE`,
-  `DISCORDBOT_UPDATE_GUILD_ROLE`, `DISCORDBOT_REORDER_GUILD_ROLES`,
-  `DISCORDBOT_SET_CHANNEL_PERMISSION_OVERWRITE`, and the command-permission
-  tools.
-- Server settings: `DISCORDBOT_UPDATE_GUILD`, `DISCORDBOT_UPDATE_CHANNEL`,
-  `DISCORDBOT_CREATE_GUILD_CHANNEL`, and the auto-moderation, onboarding,
-  welcome, widget, template, emoji and sticker tools.
-- Webhooks and invites: `DISCORDBOT_CREATE_WEBHOOK`, the `EXECUTE_` webhook
-  tools, `DISCORDBOT_CREATE_CHANNEL_INVITE`, `DISCORDBOT_INVITE_REVOKE`. A
-  webhook is a standing way to post that outlives the taf.
-- Direct messages (`DISCORDBOT_CREATE_DM`): they reach members one by one,
-  who didn't ask the taf for them.
-- `DISCORDBOT_LEAVE_GUILD`, the application-command and interaction tools,
-  and the audit log and ban list.
-
 ## Access and plans
 
 - **Message text needs a special allowance.** Without Discord's

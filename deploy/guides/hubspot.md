@@ -54,27 +54,15 @@ Notes and tasks need a time (when they happened, or when they're due).
 **Start with reads.** "Tell me which deals went quiet" is search and read
 tools only. Offer a write only for what the owner asked to change.
 
-## Don't offer
+## What its tools don't say
 
-- Archiving, merging and deleting (`HUBSPOT_ARCHIVE_*`,
-  `HUBSPOT_MERGE_*`, `HUBSPOT_DELETE_*`,
-  `HUBSPOT_PERMANENTLY_DELETE_CONTACT_VIA_GDPR`, `HUBSPOT_REMOVE_DEAL`):
-  merges and permanent deletes can't be undone.
-- Sending, publishing or scheduling (`HUBSPOT_PUBLISH_*`,
-  `HUBSPOT_SCHEDULE_*`) and changing email opt-ins
-  (`HUBSPOT_UPDATE_EMAIL_SUBSCRIPTIONS`): they reach the owner's customers.
-- Imports (`HUBSPOT_START_IMPORT`, `HUBSPOT_IMPORT_FILE_FROM_URL`), users
-  (`HUBSPOT_REMOVE_SETTINGS_USER`), and calling or video settings.
-- Enrolling contacts in sequences or workflows
-  (`HUBSPOT_ENROLL_CONTACT_IN_SEQUENCE`, `HUBSPOT_ENROLL_CONTACT_IN_WORKFLOW`):
-  they set off emails and automations the taf doesn't control.
-- Pipeline and schema changes (creating, replacing or deleting pipelines,
-  stages, properties or association labels): they change the account for the
-  whole team.
-- The "from natural language" create tools and the legacy contact-profile
-  tools: use the plain create and read tools above.
-- Batch creates and updates, unless the job really handles many records at
-  once; one at a time is easier for the owner to check.
+- `HUBSPOT_PERMANENTLY_DELETE_CONTACT_VIA_GDPR` erases a contact for good: it
+  answers an erasure request.
+- An email opt-in is its recipient's own choice:
+  `HUBSPOT_UPDATE_EMAIL_SUBSCRIPTIONS` changes it on their ask.
+- Enrolling a contact in a sequence or a workflow
+  (`HUBSPOT_ENROLL_CONTACT_IN_SEQUENCE`, `HUBSPOT_ENROLL_CONTACT_IN_WORKFLOW`)
+  sets off its emails and automations.
 
 ## Access and plans
 

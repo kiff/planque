@@ -15,7 +15,7 @@ Failure table checked against planque's answers on 2026-11-16.
   their own profile. **Acting for a company page** (posting as the page,
   reading its statistics) needs page access that LinkedIn gives only to apps
   it has approved for that. Our managed sign-in can't ask for it today, so
-  page tools come under `unusable`. Don't offer a page job yet.
+  page tools come under `unusable`.
 
 ## Tools a job usually needs
 
@@ -35,13 +35,11 @@ every post; each post's id, to read or delete it later.
 **Posts are public.** Every post is drafted, shown to the owner, and sent
 only on their yes. Offer "Delete a post" only for posts the taf made.
 
-## Don't offer
+## What its tools don't say
 
-- Messaging, connection requests, or reading other people's feeds: LinkedIn's
-  API doesn't allow them to outside apps, and the tools that seem to promise
-  them fail.
-- Page posting and page statistics, until page access is set up.
-- Scheduling posts in bulk: LinkedIn treats bursts as spam.
+- LinkedIn's API doesn't let outside apps send messages, ask for connections
+  or read other people's feeds: the tools that seem to promise it fail.
+- LinkedIn treats posts in bursts as spam.
 
 ## Access and plans
 

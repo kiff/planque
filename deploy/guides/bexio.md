@@ -52,24 +52,6 @@ tools plus `BEXIO_CREATE_INVOICE`. Issuing and sending are separate steps:
 offer `BEXIO_ISSUE_INVOICE` or `BEXIO_SEND_INVOICE` only when the owner asked
 for it, and say each one waits for their yes.
 
-## Don't offer
-
-- Deleting tools (`BEXIO_DELETE_INVOICE`, `BEXIO_DELETE_CONTACT`,
-  `BEXIO_DELETE_PAYMENT` and the other `BEXIO_DELETE_*`), and cancelling or
-  undoing tools (`BEXIO_CANCEL_INVOICE`, `BEXIO_CANCEL_PAYMENT`,
-  `BEXIO_REVERT_ISSUE_INVOICE`). They change the books.
-- Money and accounting: `BEXIO_CREATE_OUTGOING_PAYMENT`,
-  `BEXIO_CREATE_PAYMENT`, `BEXIO_CREATE_MANUAL_ENTRY`,
-  `BEXIO_CREATE_CALENDAR_YEAR`, `BEXIO_UPDATE_BILL_BOOKING_STATUS`,
-  `BEXIO_UPDATE_EXPENSE_BOOKING_STATUS`.
-- People and payroll: `BEXIO_CREATE_EMPLOYEE`, `BEXIO_UPDATE_EMPLOYEE`,
-  `BEXIO_CREATE_FICTIONAL_USER`, `BEXIO_DOWNLOAD_PAYSTUB_PDF`,
-  `BEXIO_GET_PERMISSIONS`.
-- Settings the whole company shares: currencies, taxes, countries, units,
-  titles and salutations (`BEXIO_CREATE_CURRENCY`, `BEXIO_UPDATE_COUNTRY`,
-  `BEXIO_DELETE_TAX` and the like).
-- Bulk writes: `BEXIO_CREATE_CONTACTS_BULK`.
-
 ## Access and plans
 
 - **Purchase tools** (bills, expenses, outgoing payments) work only for

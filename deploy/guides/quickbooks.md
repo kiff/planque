@@ -18,10 +18,9 @@ Failure table checked against planque's answers on 2026-11-16.
   production app: after the owner signs in, Intuit's page says "Create a
   company to use with your app" and offers no list, so a **developer
   sandbox company** (made at developer.intuit.com) is never offered (phone
-  run, 21 Nov 2026: nothing was granted). Don't offer a sandbox company
-  through this sign-in. A free QuickBooks Online company is offered, and a
-  test can run on one (a dummy company, no card). Coach never starts a
-  company or a trial for the owner itself.
+  run, 21 Nov 2026: nothing was granted). A free QuickBooks Online company
+  is offered, and a test can run on one (a dummy company, no card). Coach
+  never starts a company or a trial for the owner itself.
 
 ## Tools a job usually needs
 
@@ -59,23 +58,10 @@ each one waits for their yes. **This tool set has no "send invoice" tool**,
 so a taf can't email an invoice from QuickBooks; it can read the invoice
 (or its PDF) and the owner's own mail tools take it from there.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting (`QUICKBOOKS_DELETE_ITEM`,
-  `QUICKBOOKS_DELETE_BANK_ACCOUNT`): they remove records others rely on.
-- Replacing a whole invoice (`QUICKBOOKS_UPDATE_FULL_INVOICE`): fields not
-  sent are cleared. Use `QUICKBOOKS_UPDATE_SPARSE_INVOICE`.
-- Card and bank charges (`QUICKBOOKS_CAPTURE_CHARGE`,
-  `QUICKBOOKS_CREATE_ECHECK_PAYMENT`, `QUICKBOOKS_CREATE_BANK_ACCOUNT`): they
-  move real money.
-- The ledger and company setup: journal entries, accounts, deposits,
-  transfers, tax codes and agencies, terms, preferences, company info
-  (`QUICKBOOKS_UPDATE_COMPANY_INFO`, `QUICKBOOKS_UPDATE_PREFERENCES`).
-- Bills and vendor payments, unless the job is about paying suppliers and
-  the owner asked.
-- Batch calls (`QUICKBOOKS_EXECUTE_BATCH_OPERATION`): many writes the owner
-  can't check one by one.
-- Employees and time tracking.
+- `QUICKBOOKS_UPDATE_FULL_INVOICE` clears every field not sent;
+  `QUICKBOOKS_UPDATE_SPARSE_INVOICE` changes only those sent.
 
 ## Access and plans
 

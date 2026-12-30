@@ -69,19 +69,13 @@ approves.
 it uploads. Finding "Receipts" by name every run breaks the day the owner
 makes a second folder with that name.
 
-## Don't offer
+## What its tools don't say
 
-- Sharing (`GOOGLEDRIVE_CREATE_PERMISSION`, `GOOGLEDRIVE_UPDATE_PERMISSION`,
-  `GOOGLEDRIVE_PATCH_PERMISSION`, `GOOGLEDRIVE_DELETE_PERMISSION`,
-  `GOOGLEDRIVE_CREATE_PERMISSIONS_BATCH`), and publishing a revision
-  (`GOOGLEDRIVE_UPDATE_FILE_REVISION_METADATA`): it decides who outside can see
-  the owner's files. Offer it only for a job that is about sharing, with each
-  share shown to the owner first.
-- Deleting for good (`GOOGLEDRIVE_GOOGLE_DRIVE_DELETE_FOLDER_OR_FILE_ACTION`,
-  `GOOGLEDRIVE_DELETE_REVISION`, `GOOGLEDRIVE_EMPTY_TRASH`): it skips the
-  bin. Use the bin instead.
-- Shared drives (create, delete, hide), and the change feeds and watches:
-  they act on the whole Drive, beyond one job's files.
+- `GOOGLEDRIVE_GOOGLE_DRIVE_DELETE_FOLDER_OR_FILE_ACTION`,
+  `GOOGLEDRIVE_DELETE_REVISION` and `GOOGLEDRIVE_EMPTY_TRASH` delete for good,
+  past the bin.
+- `GOOGLEDRIVE_UPDATE_FILE_REVISION_METADATA` can publish a revision, for
+  anyone outside to see.
 
 ## Access and plans
 

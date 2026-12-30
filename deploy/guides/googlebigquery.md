@@ -33,18 +33,13 @@ itself, and a job that only reads says so in its instructions: `SELECT` only.
 **What to keep:** the project, dataset and table ids; the query, so the same
 one runs every time.
 
-## Don't offer
+## What its tools don't say
 
-- Creating, changing, deleting or restoring datasets, tables, models and routines, and deleting job history.
-- Publishing data to others (the data exchange, listing and query template tools), connections to outside data, and data policies.
-- `GOOGLEBIGQUERY_INSERT_JOB`: it runs any kind of job, exports and copies included. A query uses `GOOGLEBIGQUERY_QUERY`.
-- Reservations and capacity commitments
-  (`GOOGLEBIGQUERY_CREATE_CAPACITY_COMMITMENT`,
-  `GOOGLEBIGQUERY_CREATE_RESERVATION`): they commit the owner to spending.
-- Access policies (`GOOGLEBIGQUERY_SET_ROUTINE_IAM_POLICY` and the other
-  policy tools).
-- `GOOGLEBIGQUERY_INSERT_ALL` and uploads, unless the job is about loading
-  data the owner named.
+- `GOOGLEBIGQUERY_INSERT_JOB` runs any kind of job, exports and copies
+  included; a query alone is `GOOGLEBIGQUERY_QUERY`.
+- `GOOGLEBIGQUERY_CREATE_CAPACITY_COMMITMENT` and
+  `GOOGLEBIGQUERY_CREATE_RESERVATION` commit the account to paying for
+  capacity.
 
 ## Access and plans
 

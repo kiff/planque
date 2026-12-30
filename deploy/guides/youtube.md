@@ -33,16 +33,6 @@ first, or bounded by the Card.
 **What to keep:** video ids, and the last comment handled, so a reply job
 never answers twice.
 
-## Don't offer
-
-- Deleting videos, playlists, comments or captions.
-- Uploading videos (`YOUTUBE_UPLOAD_VIDEO`, `YOUTUBE_MULTIPART_UPLOAD_VIDEO`)
-  and changing videos (`YOUTUBE_UPDATE_VIDEO`) unless the job is about
-  publishing and the owner approves each one.
-- Live broadcasts, subscribing, rating and reporting videos.
-- Moderating others' comments
-  (`YOUTUBE_SET_COMMENT_MODERATION_STATUS`) unless the job is moderation.
-
 ## Access and plans
 
 - **The API is free but rationed, per app project, each day:** searches

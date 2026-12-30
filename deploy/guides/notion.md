@@ -56,21 +56,6 @@ made: titles change and repeat. Use the id it kept.
 **Start with reads.** For writes, prefer adding a row or a comment over
 editing what a person wrote.
 
-## Don't offer
-
-- Deleting and archiving (`NOTION_DELETE_BLOCK`, `NOTION_ARCHIVE_NOTION_PAGE`,
-  and `NOTION_UPDATE_ROW_DATABASE` or `NOTION_UPDATE_PAGE` with their delete
-  or archive option): they take content away from the team.
-- Rewriting what people wrote (`NOTION_UPDATE_PAGE_MARKDOWN`,
-  `NOTION_UPDATE_BLOCK`) except on pages the taf made; many rows at once
-  (`NOTION_UPSERT_ROW_DATABASE`); new databases or copies.
-- Changing a database's columns or views (`NOTION_UPDATE_SCHEMA_DATABASE`,
-  `NOTION_CREATE_VIEW`, `NOTION_UPDATE_VIEW`, `NOTION_DELETE_VIEW`): it
-  changes the table for everyone who uses it.
-- Moving pages, listing the workspace's members, and the tool that turns a
-  sentence into a row (`NOTION_INSERT_ROW_FROM_NL`): the owner can't see what
-  will be written first.
-
 ## Access and plans
 
 - **A tool the sign-in doesn't cover** comes under `unusable`: offer the tools

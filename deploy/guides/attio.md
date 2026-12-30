@@ -62,18 +62,13 @@ rather than written into the text.
 **Start with reads.** "Summarise my open deals" is search and read tools
 only. Offer a write only for what the owner asked to change.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting tools (records, people, companies, deals, notes, tasks, list
-  entries, comments): deleted records can't be brought back by the taf.
-- Merging records (`ATTIO_MERGE_RECORDS`): the two records it joins can't
-  be read or changed afterwards.
-- Overwriting tools (`ATTIO_PUT_V2_OBJECTS_OBJECT_RECORDS_RECORD_ID`,
-  `ATTIO_PUT_V2_LISTS_LIST_ENTRIES_ENTRY_ID`): a field that holds several
-  values keeps only the ones sent. Use the update tools, which add to them.
-- Workspace setup (creating or changing objects, attributes, options,
-  statuses or lists) and webhooks: they change Attio for the whole team.
-- Call recordings: they hold people's voices, which a job rarely needs.
+- `ATTIO_MERGE_RECORDS`: the two records it joins can't be read or changed
+  afterwards.
+- `ATTIO_PUT_V2_OBJECTS_OBJECT_RECORDS_RECORD_ID` and
+  `ATTIO_PUT_V2_LISTS_LIST_ENTRIES_ENTRY_ID` overwrite: a field that holds
+  several values keeps only the ones sent. The update tools add to them.
 
 ## Access and plans
 

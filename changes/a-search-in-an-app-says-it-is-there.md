@@ -1,0 +1,1 @@
+- **A search in an app whose tools have none of its words says the app is there.** An empty list read the same as no such app, so a job in an app we connect was turned down. Each app asked for that can be connected and matched nothing now comes back under `unmatched`, with its entry and why. ([internal/planque/catalog_search.go](../internal/planque/catalog_search.go))

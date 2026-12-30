@@ -46,20 +46,6 @@ on purpose, and say in the Card which one it is.
 **Times carry a time zone.** Ask for times with their zone, or read the
 calendar's own; never assume the server's.
 
-## Don't offer
-
-- Sharing settings (`GOOGLECALENDAR_ACL_INSERT`, `GOOGLECALENDAR_ACL_UPDATE`,
-  `GOOGLECALENDAR_ACL_PATCH`, `GOOGLECALENDAR_ACL_DELETE`): they decide who
-  sees the owner's calendar.
-- Deleting or clearing a whole calendar (`GOOGLECALENDAR_CALENDARS_DELETE`,
-  `GOOGLECALENDAR_CLEAR_CALENDAR`, `GOOGLECALENDAR_CALENDAR_LIST_DELETE`),
-  and many events at once (`GOOGLECALENDAR_BATCH_EVENTS`).
-- Watching for changes (`GOOGLECALENDAR_EVENTS_WATCH`,
-  `GOOGLECALENDAR_CALENDAR_LIST_WATCH`, `GOOGLECALENDAR_ACL_WATCH`,
-  `GOOGLECALENDAR_SETTINGS_WATCH`): a taf reads on its schedule instead.
-- `GOOGLECALENDAR_DELETE_EVENT` for events the taf didn't create, unless the
-  job is clearly about cancelling them.
-
 ## Access and plans
 
 - **What Google's page asks for:** the narrowest access the managed sign-in

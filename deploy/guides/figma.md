@@ -35,15 +35,9 @@ the API can't list the owner's teams, so ask for that link once.
 one opens it with no Figma sign-in, so each export asks first. Download what
 needs keeping.
 
-## Don't offer
+## What its tools don't say
 
-- Webhooks (`FIGMA_CREATE_A_WEBHOOK` and the others): a taf reads on its
-  schedule instead.
-- Variables (`FIGMA_CREATE_MODIFY_DELETE_VARIABLES`): they change a design
-  system everyone uses, and need an Enterprise plan.
-- Activity logs, payments and user provisioning: they're for an
-  organisation's admin.
-- Deleting comments other than the taf's own.
+- Variables (`FIGMA_CREATE_MODIFY_DELETE_VARIABLES`) need an Enterprise plan.
 
 ## Access and plans
 

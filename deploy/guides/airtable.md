@@ -49,19 +49,10 @@ Offer adding or changing records only when the owner asked for it.
 field the taf didn't send. Use the ones above, which change only the fields
 named.
 
-## Don't offer
+## What its tools don't say
 
-- **Deleting tools** (records, comments): a taf has no way to bring back
-  what it deleted.
-- **Structure tools** (creating a base or table, adding or changing fields
-  or tables): they change the base for everyone who uses it. If a job needs
-  a new field, the owner adds it.
-- **Replacing tools** (`AIRTABLE_UPDATE_RECORD_PUT`,
-  `AIRTABLE_UPDATE_MULTIPLE_RECORDS_PUT`): they clear the fields not sent.
-- **Record from free text** (`AIRTABLE_CREATE_RECORD_FROM_NATURAL_LANGUAGE`):
-  the taf can't check which values go where before it writes. Use
-  `AIRTABLE_CREATE_RECORDS` with named fields.
-- **Event triggers** (base or view changed): they aren't tools a taf calls.
+- **Event triggers** (a base or a view changed) aren't tools a taf calls:
+  they're the app's events.
 
 ## Access and plans
 

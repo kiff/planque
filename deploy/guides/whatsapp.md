@@ -47,15 +47,12 @@ and read reports name.
 **Every message reaches a real customer's phone.** The Card bounds who and
 how many, and the first message is shown to the owner.
 
-## Don't offer
+## What its tools don't say
 
-- Marketing messages to lists (`WHATSAPP_SEND_MARKETING_MESSAGE`): each one
-  is charged, and WhatsApp's policy requires the customer's opt-in before a
-  business writes to them first.
-- Messaging anyone who hasn't opted in to hear from the business.
-- Account, number and template administration: registering or removing
-  numbers, creating or deleting templates, business solutions, groups,
-  blocking users, flows.
+- WhatsApp's policy lets a business write first only to someone who opted in
+  to hear from it, and each marketing message
+  (`WHATSAPP_SEND_MARKETING_MESSAGE`) is charged. In the EU, the rules on
+  unsolicited messages apply too.
 
 ## Access and plans
 

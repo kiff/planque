@@ -57,17 +57,6 @@ needs the parse and result tools for invoices only. Changing records is
 offered only when the owner asked, and each change is shown first and
 waits for their yes.
 
-## Don't offer
-
-- **The raw call tool** (`ODOO_CALL_ODOO_JSONRPC`): it can run any method on
-  any kind of record, deleting included, so a Card can't say what it will
-  do.
-- **`ODOO_UPDATE_RECORD` on accounting records** (posted invoices, payments,
-  journal entries): it changes the books. Offer it only for the kind of
-  record the owner named, such as contacts.
-- **CV reading for anything but a recruiting job:** a CV holds personal
-  details.
-
 ## Access and plans
 
 - **Credits:** each successful document read costs one credit from the

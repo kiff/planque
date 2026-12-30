@@ -47,14 +47,12 @@ invoices is the owner's step.
 goes back to its default. Read the invoice just before changing it, and
 check the answer after.
 
-## Don't offer
+## What its tools don't say
 
-- `HOLDED_DELETE_INVOICE`: deleting removes the invoice and any payments
-  recorded on it for good, and its number isn't reused.
-- `HOLDED_DELETE_CONTACT`: it removes a customer or supplier the owner's
-  documents name.
-- Setting your own invoice numbers: Holded warns that a number shaped like
-  an active series breaks that series' order. Leave numbering to Holded.
+- `HOLDED_DELETE_INVOICE` removes the invoice and any payments recorded on it
+  for good, and its number isn't reused.
+- Holded warns that an invoice number set by hand in the shape of an active
+  series breaks that series' order.
 
 ## Access and plans
 

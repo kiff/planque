@@ -50,15 +50,9 @@ a card the taf made: use the id it kept.
 tools. Offer adding, moving or commenting only when the owner asked for it,
 and name the board and columns the taf may touch.
 
-## Don't offer
+## What its tools don't say
 
-- **Deleting** (`TRELLO_DELETE_CARDS_BY_ID_CARD` and the other delete tools):
-  a deleted card can't be brought back. Moving a card to a "Done" column, or
-  archiving it with `TRELLO_UPDATE_CARDS_CLOSED_BY_ID_CARD`, keeps it.
-- **Board and workspace admin:** creating or closing boards, changing members
-  or permissions, and workspace settings. They change things for everyone on
-  the board.
-- **Webhooks and power-ups:** they set up lasting links that outlive the job.
+- `TRELLO_UPDATE_CARDS_CLOSED_BY_ID_CARD` archives a card, which keeps it.
 
 ## Access and plans
 

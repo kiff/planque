@@ -34,15 +34,6 @@ when the owner asked, bounded by the Card.
 **What to keep:** each ticket's id the taf handled, or a tag it adds
 (`acknowledged`), so it never answers the same ticket twice.
 
-## Don't offer
-
-- Deleting tickets, users or organisations; merging them.
-- Redacting comments (`ZENDESK_CREATE_COMMENT_REDACTION`): it erases what a
-  customer wrote, for good.
-- Administration: triggers, automations, macros, ticket fields and forms,
-  brands, support addresses, deletion schedules, help-centre articles.
-- Bulk ticket creation or imports.
-
 ## Access and plans
 
 - **Rate:** a limit for the whole account, by plan: 200 calls a minute on

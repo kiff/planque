@@ -55,17 +55,6 @@ the cursor from one page to get the next, while Linear says there is more.
 tools. Offer creating, updating or commenting only when the owner asked for
 it; each shows under the owner's name.
 
-## Don't offer
-
-- Deleting and archiving (`LINEAR_DELETE_LINEAR_ISSUE`,
-  `LINEAR_ARCHIVE_ISSUE`, `LINEAR_ARCHIVE_PROJECT`).
-- Team setup (`LINEAR_CREATE_TEAM`, `LINEAR_UPDATE_TEAM`): it changes how
-  the whole workspace is organised.
-- The free-form query tool (`LINEAR_RUN_QUERY_OR_MUTATION`): it can do
-  anything the sign-in allows, so a Card can't say what it will do. Use the
-  named tools.
-- Credential tools (`LINEAR_VALIDATE_CREDENTIAL`): nothing a job needs.
-
 ## Access and plans
 
 - **Rate:** per person, 5,000 calls an hour through a sign-in, plus a

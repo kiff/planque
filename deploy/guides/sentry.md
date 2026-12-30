@@ -50,26 +50,12 @@ and is told about, so offer
 `SENTRY_UPDATE_ISSUE_ATTRIBUTES_IN_ORGANIZATION` only when the owner asked,
 and each change waits for their yes. Sentry changes only the fields sent.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting anything: issues (`SENTRY_DELETE_ORGANIZATION_ISSUE`,
-  `SENTRY_DELETE_PROJECT_ISSUES`, `SENTRY_BULK_REMOVE_AN_ORGANIZATIONS_ISSUES`),
-  projects, releases, alerts, monitors or replays. A deleted issue's history
-  is gone.
-- Bulk changes (`SENTRY_BULK_MUTATE_AN_ORGANIZATIONS_ISSUES`,
-  `SENTRY_UPDATE_PROJECT_ISSUE_STATUS_AND_DETAILS`, which changes many issues
-  of a project at once and can merge them). Change one issue at a time.
-- Project and organization admin: members, teams, roles, keys, alert rules,
-  webhooks, integrations, spike protection, ownership settings.
-- Creating releases or deploys (`SENTRY_CREATE_RELEASE_FOR_ORGANIZATION`,
-  `SENTRY_CREATE_RELEASE_DEPLOY_FOR_ORG`): that's the team's build pipeline's
-  job.
-- Sending events in (`SENTRY_INGEST_EVENT_VIA_DSN`): it would put made-up
-  errors into the owner's data.
-- Starting an automated fix (`SENTRY_START_SEER_ISSUE_FIX`): it acts on
-  the team's code outside the owner's view.
-- `SENTRY_RETRIEVE_CUSTOM_INTEG_ISSUE_LINKS_GIVEN_SENTRY_ISSUE` is generated
-  as a write though it reads; leave it out.
+- `SENTRY_UPDATE_PROJECT_ISSUE_STATUS_AND_DETAILS` changes many issues of a
+  project at once, and can merge them.
+- `SENTRY_RETRIEVE_CUSTOM_INTEG_ISSUE_LINKS_GIVEN_SENTRY_ISSUE` only reads,
+  though it's marked as a write.
 
 ## Access and plans
 

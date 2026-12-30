@@ -53,18 +53,10 @@ doesn't page. Filter and order by a unique field instead.
 job adds records, and updates only when the owner names what may change.
 Each update is shown to the owner first.
 
-## Don't offer
+## What its tools don't say
 
-- Every deleting tool (`DYNAMICS365_DELETE_ACCOUNT`,
-  `DYNAMICS365_DELETE_LEAD` and the rest), and
-  `DYNAMICS365_CLEAR_ACCOUNT_DESCRIPTION`.
-- People and permissions: `DYNAMICS365_CREATE_SYSTEM_USER`,
-  `DYNAMICS365_UPDATE_SYSTEM_USER`, `DYNAMICS365_ASSIGN_USER_SECURITY_ROLE`.
-- Billing and catalogue: invoices, quotes, sales orders and their line
-  items, price lists, products and currencies (create and update tools).
-- Bulk and raw tools: `DYNAMICS365_EXECUTE_BATCH`, and
-  `DYNAMICS365_QUERY_ENTITY_DATA`, which reads any table by name, users
-  and settings included.
+- `DYNAMICS365_QUERY_ENTITY_DATA` reads any table by its name, users and
+  settings included.
 
 ## Access and plans
 

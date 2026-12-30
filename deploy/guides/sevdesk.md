@@ -53,21 +53,16 @@ emailing it, booking a payment and recording a voucher are offered only
 when the owner asked, and each one waits for their yes. Once an invoice is
 emailed it's marked sent, and Sevdesk doesn't let it change after that.
 
-## Don't offer
+## What its tools don't say
 
-- **Deleting anything** (the 14 delete tools): contacts, orders, credit
-  notes, accounts and transactions.
-- **Cancelling an invoice** (`SEVDESK_CANCEL_INVOICE`): it makes a
-  cancellation invoice that is booked as paid at once.
-- **Resetting** an invoice, credit note or voucher to open
-  (`SEVDESK_RESET_INVOICE_TO_OPEN` and the like): it unlinks its bank
+- `SEVDESK_CANCEL_INVOICE` makes a cancellation invoice that is booked as paid
+  at once.
+- Resetting an invoice, credit note or voucher to open
+  (`SEVDESK_RESET_INVOICE_TO_OPEN` and the like) unlinks its bank
   transactions.
-- **Locking records for good** (`SEVDESK_ENSHRINE_CHECK_ACCOUNT_TRANSACTION`):
-  locked records can't be changed or reset.
-- **Account set-up:** payment methods, bank accounts, clearing accounts,
-  transaction rules, custom fields and export settings.
-- **Marking as sent without sending** (`SEVDESK_SEND_INVOICE_BY`): it
-  changes the invoice's status without the customer getting it.
+- `SEVDESK_ENSHRINE_CHECK_ACCOUNT_TRANSACTION` locks records for good: they
+  can't be changed or reset.
+- `SEVDESK_SEND_INVOICE_BY` marks an invoice as sent without sending it.
 
 ## Access and plans
 

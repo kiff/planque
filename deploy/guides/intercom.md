@@ -54,17 +54,11 @@ answers for me" needs only the read tools. A reply reaches the customer, so
 offer replying or closing with a message only when the owner asked for it,
 and each reply waits for the owner's yes.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting or redacting (`INTERCOM_DELETE_CONVERSATION`,
-  `INTERCOM_REDACT_CONVERSATION_CONTENT`, `INTERCOM_DELETE_CONTACT`,
-  `INTERCOM_DELETE_TICKET`, `INTERCOM_DELETE_A_TAG_DELETE_TAG`): permanent.
-- Blocking a person (`INTERCOM_BLOCK_CONTACT`): it stops them reaching the
-  business at all.
-- Outbound messages (`INTERCOM_SEND_OUTBOUND_MESSAGE`): they start new
-  conversations with customers who didn't write in.
-- Team and setup changes: teammates' away status, ticket types and their
-  fields, and email subscriptions.
+- `INTERCOM_SEND_OUTBOUND_MESSAGE` starts a conversation the customer didn't
+  open; a marketing one goes only to someone who agreed to hear from the
+  business.
 
 ## Access and plans
 

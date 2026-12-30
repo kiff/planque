@@ -51,21 +51,11 @@ shown to the owner, and sent only on their yes. Read the community's rules
 first: many limit links, require text, or ban self-promotion. Offer deleting
 only for posts the taf made, and each one waits for the owner's yes too.
 
-## Don't offer
+## What its tools don't say
 
-- Voting (`REDDIT_VOTE_ON_CONTENT`): it changes how other people see
-  content, and it isn't a job for a taf.
-- Private messages (`REDDIT_SEND_PRIVATE_MESSAGE`): writing to strangers
-  is what Reddit's terms call spam.
-- Moderation (`REDDIT_LIST_MODERATION_QUEUE`, `REDDIT_LIST_MODERATION_LOG`,
-  `REDDIT_CONFIGURE_FLAIR_TEMPLATE`, the modmail tools): they act for a
-  community, not for the person.
-- Joining or leaving communities (`REDDIT_MANAGE_SUBREDDIT_SUBSCRIPTION`)
-  and inbox housekeeping (`REDDIT_MARK_ALL_INBOX_MESSAGES_READ`,
-  `REDDIT_TOGGLE_INBOX_REPLIES`): they change the account, and marking all
-  read hides messages from the owner.
-- Posting the same text to many communities: it can read as spam under
-  Reddit's terms.
+- Reddit's terms call private messages to strangers spam
+  (`REDDIT_SEND_PRIVATE_MESSAGE`), and the same text posted to many
+  communities can read as spam too.
 
 ## Access and plans
 

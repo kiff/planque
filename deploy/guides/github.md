@@ -40,15 +40,6 @@ There are hundreds; a job needs a handful. These are the ones seen working.
 **Writes are public in a public repository,** and notify people. Every
 comment or issue the taf writes is shown to the owner first.
 
-## Don't offer
-
-- Deleting a repository, branch or release; changing a repository's
-  settings, collaborators or visibility; managing secrets, keys or
-  webhooks. None is a job a taf should hold.
-- Merging pull requests, or pushing to the default branch: they change what
-  others build on.
-- Anything in an organisation's admin area.
-
 ## Access and plans
 
 - **Reading and writing issues, files and releases** works without a paid

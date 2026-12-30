@@ -50,31 +50,10 @@ tools. Every post shows under the owner's name to colleagues, so offer a
 posting tool only when the owner asked, and each post waits for their yes.
 A note to self is the gentlest way to report.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting, archiving or cloning teams and channels, and removing members:
-  they change the organization's workspace for everyone. The same goes for
-  creating or changing teams, channels and tabs (`MICROSOFT_TEAMS_CREATE_TEAM`,
-  `MICROSOFT_TEAMS_CREATE_CHANNEL`, `MICROSOFT_TEAMS_UPDATE_TEAM`,
-  `MICROSOFT_TEAMS_UPDATE_CHANNEL`, `MICROSOFT_TEAMS_ADD_TAB`,
-  `MICROSOFT_TEAMS_UPDATE_TAB`, `MICROSOFT_TEAMS_DELETE_TAB`) and a channel's
-  email address (`MICROSOFT_TEAMS_PROVISION_CHANNEL_EMAIL`,
-  `MICROSOFT_TEAMS_REMOVE_CHANNEL_EMAIL`).
-- Deleting or editing messages (`MICROSOFT_TEAMS_DELETE_SOFT_MESSAGE`,
-  `MICROSOFT_TEAMS_UPDATE_CHANNEL_MESSAGE`,
-  `MICROSOFT_TEAMS_UPDATE_CHAT_MESSAGE`): people may have read them already.
-- Acting as the person beyond one message: new chats or meetings
-  (`MICROSOFT_TEAMS_TEAMS_CREATE_CHAT`, `MICROSOFT_TEAMS_CREATE_MEETING`),
-  alerts (`MICROSOFT_TEAMS_SEND_ACTIVITY_NOTIFICATION`), presence
-  (`MICROSOFT_TEAMS_SET_PRESENCE*`) and hiding chats
-  (`MICROSOFT_TEAMS_HIDE_CHAT_FOR_USER`).
-- Membership and admin tools (adding people to teams, chats or groups;
-  listing directory roles, licences or app grants).
-- Meeting recordings and transcripts: sensitive, and not needed for
-  messaging jobs.
-- Change subscriptions: the taf reads on its schedule, it doesn't listen.
-- Shift, time-off, task-board, file and workbook tools: they belong to
-  other jobs and need access a messaging sign-in doesn't ask for.
+- The shift, time-off, task-board, file and workbook tools need access that
+  the messaging sign-in doesn't ask for.
 
 ## Access and plans
 

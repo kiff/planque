@@ -51,22 +51,12 @@ kept id next time; don't look the server up by name.
 **Start with reads.** Every tool a job needs here is a read. Nothing in this
 app posts anything.
 
-## Don't offer
+## What its tools don't say
 
-- Writes that change the owner's linked roles or a developer app's
-  settings: `DISCORD_UPDATE_USER_APPLICATION_ROLE_CONNECTION`,
-  `DISCORD_DELETE_USER_APPLICATION_ROLE_CONNECTION`.
-- Command permissions (`DISCORD_EDIT_APPLICATION_COMMAND_PERMISSIONS`):
-  it changes who may use an app's commands in a server, an admin task.
-- Purchases and subscriptions (`DISCORD_GET_CURRENT_USER_APPLICATION_ENTITLEMENTS`,
-  `DISCORD_GET_SKU_SUBSCRIPTION`, `DISCORD_LIST_SKU_SUBSCRIPTIONS`): billing
-  data of a developer's own app, no job of a taf.
-- Developer plumbing with no owner job: `DISCORD_GET_GATEWAY`,
-  `DISCORD_GET_PUBLIC_KEYS`, `DISCORD_LIST_STICKER_PACKS`,
-  `DISCORD_GET_APPLICATION_COMMAND_PERMISSIONS`,
-  `DISCORD_GET_BATCH_APPLICATION_COMMAND_PERMISSIONS`,
-  `DISCORD_GET_USER_APPLICATION_ROLE_CONNECTION`.
-- Any promise to read or send messages: no tool here can.
+- No tool in this app reads or sends messages.
+- `DISCORD_GET_CURRENT_USER_APPLICATION_ENTITLEMENTS`,
+  `DISCORD_GET_SKU_SUBSCRIPTION` and `DISCORD_LIST_SKU_SUBSCRIPTIONS` read the
+  sales of a developer's own Discord app, not the person's own purchases.
 
 ## Access and plans
 

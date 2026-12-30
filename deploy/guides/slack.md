@@ -41,17 +41,6 @@ edit or a link needs.
 channel, and the first post is shown to the owner before it goes. A summary
 posted to the owner alone goes as a direct message to themselves.
 
-## Don't offer
-
-- Workspace administration: inviting or removing people, user groups,
-  default channels, resetting sessions, converting or archiving channels.
-- Deleting messages (`SLACK_DELETES_A_MESSAGE_FROM_A_CHAT`) other than the
-  taf's own.
-- Setting the owner's presence or profile: it speaks for them in a way they
-  didn't ask for.
-- Reading every channel to search for something: ask the owner which
-  channels matter.
-
 ## Access and plans
 
 - **On Slack's free plan, only the last 90 days** of messages and files can

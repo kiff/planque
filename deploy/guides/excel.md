@@ -36,16 +36,6 @@ name every time finds the wrong file the day a copy exists.
 **Prefer tables.** Adding a row to a table (`EXCEL_ADD_TABLE_ROW`) never
 writes over what's there; writing a range can.
 
-## Don't offer
-
-- Sharing and permissions (`EXCEL_CREATE_WORKBOOK_SHARING_LINK`,
-  `EXCEL_ADD_WORKBOOK_PERMISSION`, `EXCEL_REVOKE_WORKBOOK_PERMISSION`).
-- Deleting files, sheets, tables or ranges (`EXCEL_DELETE_DRIVE_ITEM`,
-  `EXCEL_DELETE_WORKSHEET`, `EXCEL_DELETE_TABLE`, `EXCEL_DELETE_RANGE`,
-  `EXCEL_CLEAR_RANGE` and the others) unless the job is about removing data.
-- Protecting or unprotecting sheets, and the raw batch tools
-  (`EXCEL_RUN_GRAPH_MUTATION_BATCH`).
-
 ## Access and plans
 
 - **A work or school account is needed.** The workbook must be in the new format

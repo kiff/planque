@@ -49,15 +49,6 @@ checks and finalizes in the app. A finalized invoice is open in the books
 and the API can't change its status afterwards, so finalizing is the
 owner's call, not the taf's.
 
-## Don't offer
-
-- Finalizing on create, unless the owner asked for it in so many words.
-- `LEXOFFICE_DELETE_ARTICLE`: removes a product from the catalog for good.
-- Event subscription tools: the taf reads on its schedule, it doesn't
-  listen.
-- Credit notes, delivery notes and order confirmations, unless the job is
-  about them: each is a document the owner's customer receives.
-
 ## Access and plans
 
 - **Rate:** 2 calls a second per client, across all tools. Over that, the

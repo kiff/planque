@@ -61,27 +61,6 @@ read tools. Adding a follow-up activity or a note is a small write; moving
 a deal's stage or marking it won or lost changes the owner's pipeline, so
 offer it only when asked, and each change waits for the owner's yes.
 
-## Don't offer
-
-- Deleting (`PIPEDRIVE_DELETE_PERSON`, `PIPEDRIVE_DELETE_A_PERSON`,
-  `PIPEDRIVE_DELETE_DEAL` and the others): records are removed for everyone.
-- Merging (`PIPEDRIVE_MERGE_PERSONS`, `PIPEDRIVE_MERGE_DEALS`,
-  `PIPEDRIVE_MERGE_ORGANIZATIONS` and their two-record versions): a merge
-  can't be undone from here.
-- Setup and admin: pipelines and stages (`PIPEDRIVE_ADD_PIPELINE`,
-  `PIPEDRIVE_ADD_STAGE`), custom fields (`PIPEDRIVE_ADD_PERSON_FIELD`),
-  saved filters, activity types and lead labels. They change Pipedrive for
-  the whole team.
-- Users, roles and teams (`PIPEDRIVE_ADD_USER`, `PIPEDRIVE_UPDATE_USER*`,
-  `PIPEDRIVE_ADD_ROLE*`, `PIPEDRIVE_ADD_OR_UPDATE_ROLE_SETTING`,
-  `PIPEDRIVE_ADD_TEAM_USERS`, `PIPEDRIVE_DELETE_TEAM_USERS`,
-  `PIPEDRIVE_UPDATE_PIPELINE_VISIBILITY_FOR_ROLE`) and webhooks
-  (`PIPEDRIVE_CREATE_WEBHOOK`, `PIPEDRIVE_DELETE_WEBHOOK`): they change who
-  sees what, or send data elsewhere.
-- Bulk deletes (`PIPEDRIVE_DELETE_*_BULK`): one call removes many records.
-- Turning deals into leads or back (`PIPEDRIVE_CONVERT_DEAL_TO_LEAD`,
-  `PIPEDRIVE_CONVERT_LEAD_TO_DEAL`) unless the owner asks.
-
 ## Access and plans
 
 - **A daily budget, per company:** Pipedrive gives each company a number of

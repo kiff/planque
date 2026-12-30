@@ -37,15 +37,10 @@ the taf kept.
 **Fields have API names** (`Last_Name`, not "Last name"), which an owner's
 custom fields change. Read the module's fields once and keep them.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting records, notes, tags or drafts.
-- `ZOHO_CONVERT_ZOHO_LEAD` unless the job is about converting: it turns a lead
-  into a contact, an account and a deal at once, and costs 5 calls' worth of
-  credits.
-- Workflow rules, functions, blueprints and assignment rules: they change
-  what happens to every record.
-- Email drafts sent from Zoho, unless the job is about emailing.
+- `ZOHO_CONVERT_ZOHO_LEAD` turns a lead into a contact, an account and a deal
+  at once, and costs 5 calls' worth of credits.
 
 ## Access and plans
 

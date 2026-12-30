@@ -38,14 +38,6 @@ the Card.
 **What to keep:** each ticket's id; the tickets the taf already tagged or
 answered, so it never acts twice.
 
-## Don't offer
-
-- Deleting tickets or customers (`GORGIAS_DELETE_TICKET`,
-  `GORGIAS_DELETE_CUSTOMER`, `GORGIAS_DELETE_CUSTOMERS`).
-- `GORGIAS_MERGE_CUSTOMERS`: it can't be undone.
-- Rules, macros, views, teams and account settings: they change how every
-  agent works.
-
 ## Access and plans
 
 - **Gorgias bills by ticket:** a ticket counts once any message is sent
