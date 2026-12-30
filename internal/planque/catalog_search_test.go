@@ -290,7 +290,14 @@ func TestAJobsWordsNeverPutAReviewedEntryBeforeTheAppsThatDoIt(t *testing.T) {
 // noToolsProvider is a catalog whose search finds nothing, in any app.
 type noToolsProvider struct{ fakeCatalogProvider }
 
-func (noToolsProvider) Search(_ context.Context, _ string, apps []string, cursor string) (connector.Search, error) {
+func (noToolsProvider) Search(_ context.Context, q string, apps []string, cursor string) (connector.Search, error) {
+	// A tool it couldn't read, or more that matched than it answers: it didn't see them all.
+	switch {
+	case strings.Contains(q, "unread"):
+		return connector.Search{Skipped: 1}, nil
+	case strings.Contains(q, "plenty"):
+		return connector.Search{More: 12}, nil
+	}
 	// Notion asked beside Gmail matches on the first of two pages; nothing matches anywhere else.
 	if cursor == "" && slices.Contains(apps, "gmail") {
 		return connector.Search{Tools: []connector.Tool{{Slug: "NOTION_SEARCH", Toolkit: "notion", Name: "Search"}},
@@ -306,6 +313,9 @@ func (noToolsProvider) App(_ context.Context, id string) (connector.App, error) 
 			return connector.App{Slug: a, Name: a, Setup: connector.SetupReady}, nil
 		}
 	}
+	if id == "zoho_desk" {
+		return connector.App{Slug: id, Name: id, Setup: connector.SetupNeedsSetup}, nil
+	}
 	return connector.App{}, connector.ErrNotSetUp
 }
 
@@ -318,7 +328,7 @@ func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
 	e.enrol()
 	e.s.Connectors = map[string]connector.Provider{"fake": noToolsProvider{}}
 	e.s.ManagedApps, e.s.ManagedTestTenants = map[string]bool{provedKey("notion"): true, provedKey("pipedrive"): true,
-		provedKey("gmail"): true, provedKey("notoin"): true}, map[string]bool{}
+		provedKey("gmail"): true, provedKey("notoin"): true, provedKey("zoho_desk"): true}, map[string]bool{}
 	search := func(query string) map[string]any {
 		t.Helper()
 		st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?"+query, nil, nil, "k_setup")
@@ -343,8 +353,11 @@ func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
 	// a search of several pages (which may have found the app on another) and a search naming no app: nothing said.
 	e.s.ManagedExcept = map[string]bool{}
 	e.s.ManagedApps = nil
+	// Nor of one that needs an operator's setup first, nor where the search didn't see every tool: one it couldn't read, or
+	// more that matched than it answers.
 	for _, q := range []string{"q=share&apps=asana", "q=share&apps=notoin", "q=share&apps=stripe", "q=share&apps=gmail,notion",
-		"q=share&apps=gmail,notion&cursor=c2", "q=share"} {
+		"q=share&apps=gmail,notion&cursor=c2", "q=share", "q=share&apps=zoho_desk", "q=share%20unread&apps=notion",
+		"q=share%20plenty&apps=notion"} {
 		if q == "q=share&apps=asana" {
 			e.s.ManagedExcept = map[string]bool{provedKey("asana"): true}
 		} else {

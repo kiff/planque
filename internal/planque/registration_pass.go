@@ -70,6 +70,7 @@ func (s *Server) passRegistrations(ctx context.Context) {
 		end = d.Add(-passLast)
 	}
 	if !time.Now().Before(end) {
+		s.log().WarnContext(ctx, "registration pass: no time left in this run", slog.String("version", at.Version))
 		return
 	}
 	ctx, cancel := context.WithDeadline(ctx, end)
