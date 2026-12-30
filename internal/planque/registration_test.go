@@ -3,6 +3,7 @@ package planque
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -678,5 +679,108 @@ func TestAYesOrNoKIFFRefusesStillLetsTheRestOfAnUpdateThrough(t *testing.T) {
 	e.s.refreshRegistration(ctx, g)
 	if e.kiff.PatchTries != tries {
 		t.Fatalf("asked again: %d PATCHes, was %d", e.kiff.PatchTries, tries)
+	}
+}
+
+// A grant that can never be told costs one round of the table in each retry, and the pass ends after passRounds rounds,
+// so it never reads the whole table on every run for ever. A run with too little time left before its own end reads
+// nothing, so its place is never lost to the run being cut short.
+//
+// Fails when a round starts before the retry is due, when the rounds never end, or when a run starts a page it can't
+// finish before its end.
+func TestThePassEndsWhereAGrantCanNeverBeTold(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	at := time.Now()
+	e.s.Now = func() time.Time { return at }
+	c := siblingOfGrant(t, e, g, "grt_older_never")
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(c.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.kiff.RefusePatch = http.StatusServiceUnavailable
+	place := func() (p registrationPass) {
+		t.Helper()
+		if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Too little time left in the run: nothing is read, and no place is written.
+	short, cancel := context.WithTimeout(ctx, passLast/2)
+	tries := e.kiff.PatchTries
+	e.s.passRegistrations(short)
+	cancel()
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("a run with %s left told KIFF %d times", passLast/2, e.kiff.PatchTries-tries)
+	}
+	if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &registrationPass{}); !errors.Is(err, errNotFound) {
+		t.Fatalf("a run with no time left kept a place: %v", err)
+	}
+	for round := 1; round <= passRounds; round++ {
+		e.s.passRegistrations(ctx)
+		if p := place(); p.Rounds != round || p.Done != (round == passRounds) {
+			t.Fatalf("round %d: %+v", round, p)
+		}
+		// Before the retry is due no round starts, and KIFF isn't asked.
+		tries := e.kiff.PatchTries
+		e.s.passRegistrations(ctx)
+		if e.kiff.PatchTries != tries || place().Rounds != round {
+			t.Fatalf("round %d started again before its retry: %+v", round, place())
+		}
+		at = at.Add(registrationRetry + time.Minute)
+	}
+	tries = e.kiff.PatchTries
+	e.s.passRegistrations(ctx)
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("the pass went on after its last round: %+v", place())
+	}
+}
+
+// staleScan answers a page of the table as it was when it was made, as a read of a page a moment old does.
+type staleScan struct {
+	store.KV
+	page []store.Item
+}
+
+func (k staleScan) ScanPage(context.Context, string, string, int) ([]store.Item, string, error) {
+	return k.page, "", nil
+}
+
+// The pass reads each grant again as it stands before KIFF is told: one the page shows connected and that has been
+// disconnected since is never told.
+//
+// Fails when the pass tells KIFF of the grant as the table's page had it.
+func TestThePassTellsAGrantAsItStandsNotAsThePageHadIt(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	c := siblingOfGrant(t, e, g, "grt_older_gone")
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(c.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	page, _, err := e.s.KV.ScanPage(ctx, "GRANT#", "", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err = e.s.loadRecord(ctx, tenant, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status = StatusDisconnected
+	if err := e.s.saveGrant(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	// The other grants on the page are told as they stand; this one isn't.
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: kiffRegistration}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	kv := e.s.KV
+	e.s.KV = staleScan{KV: kv, page: page}
+	tries := e.kiff.PatchTries
+	e.s.passRegistrations(ctx)
+	e.s.KV = kv
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("a grant disconnected since the page was read was told to KIFF %d times", e.kiff.PatchTries-tries)
 	}
 }

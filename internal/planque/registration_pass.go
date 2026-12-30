@@ -27,6 +27,10 @@ type registrationPass struct {
 	Cursor  string `json:"cursor,omitempty"`
 	Again   bool   `json:"again,omitempty"`
 	Done    bool   `json:"done,omitempty"`
+	// Rounds is how many rounds of the table this version has taken; a round after one that left a grant waits for
+	// NextRound, when a retry is due, so a grant that never can be told costs one round in each registrationRetry.
+	Rounds    int       `json:"rounds,omitempty"`
+	NextRound time.Time `json:"next_round,omitzero"`
 }
 
 // passWithin bounds one run of the pass, beside the rest of the five-minute sweep; passPage is how many records it reads
@@ -34,6 +38,10 @@ type registrationPass struct {
 const (
 	passWithin = 20 * time.Second
 	passPage   = 100
+	// passRounds is the most rounds of the table one version takes: what's left then waits for its own call or read.
+	passRounds = 8
+	// passLast is the most a refresh begun just before the pass's end can take, and the write of its place after it.
+	passLast = registrationTimeout + registrationRecordTimeout + 2*time.Second
 )
 
 // passRegistrations tells KIFF, within passWithin, the grants whose registration is older than kiffRegistration, from
@@ -52,11 +60,25 @@ func (s *Server) passRegistrations(ctx context.Context) {
 	if at.Version != kiffRegistration {
 		at = registrationPass{Version: kiffRegistration}
 	}
-	if at.Done {
+	if at.Done || (at.Cursor == "" && s.now().Before(at.NextRound)) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, passWithin)
+	// Within passWithin, and done before the run's own end: a refresh under way runs on past it (passLast), and the
+	// place is kept after each page, so a run cut short loses no more than the page it was in.
+	end := time.Now().Add(passWithin)
+	if d, ok := ctx.Deadline(); ok && d.Add(-passLast).Before(end) {
+		end = d.Add(-passLast)
+	}
+	if !time.Now().Before(end) {
+		return
+	}
+	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
+	keep := func() {
+		if err := putDoc(context.WithoutCancel(ctx), s.KV, registrationPassItem, at, store.Cond{}); err != nil {
+			s.log().WarnContext(ctx, "registration pass: its place not kept", logerr.Err(err))
+		}
+	}
 	read, left := 0, 0
 	for ctx.Err() == nil {
 		items, next, err := s.KV.ScanPage(ctx, "GRANT#", at.Cursor, passPage)
@@ -65,13 +87,27 @@ func (s *Server) passRegistrations(ctx context.Context) {
 			break
 		}
 		for _, it := range items {
-			var g Grant
-			if json.Unmarshal(it.Doc, &g) != nil || g.ID == "" || g.Status != StatusConnected {
+			var seen Grant
+			if json.Unmarshal(it.Doc, &seen) != nil || seen.ID == "" || seen.Tenant == "" || seen.Status != StatusConnected {
 				continue
 			}
-			g.ver = it.Ver
+			// The page is what the table held a moment ago: the grant is read again as it stands, and ended if its
+			// time is out, as any read of it does, before KIFF is told of it.
+			g, err := s.loadRecord(ctx, seen.Tenant, seen.ID)
+			if err != nil {
+				if !errors.Is(err, errNotFound) {
+					left++
+				}
+				continue
+			}
+			if ended, err := s.expire(ctx, g); err != nil || ended || g.Status != StatusConnected {
+				if err != nil {
+					left++
+				}
+				continue
+			}
 			read++
-			if s.refreshRegistration(ctx, &g) {
+			if s.refreshRegistration(ctx, g) {
 				left++
 			}
 		}
@@ -81,12 +117,17 @@ func (s *Server) passRegistrations(ctx context.Context) {
 		}
 		at.Cursor, at.Again = next, at.Again || left > 0
 		if next == "" {
-			at.Done, at.Again = !at.Again, false
+			at.Rounds++
+			at.Done = !at.Again || at.Rounds >= passRounds
+			if at.Again && at.Done {
+				s.log().WarnContext(ctx, "registration pass: grants left after its last round", slog.String("version", at.Version),
+					slog.Int("rounds", at.Rounds))
+			}
+			at.Again, at.NextRound = false, s.now().Add(registrationRetry)
+			keep()
 			break
 		}
-	}
-	if err := putDoc(context.WithoutCancel(ctx), s.KV, registrationPassItem, at, store.Cond{}); err != nil {
-		s.log().WarnContext(ctx, "registration pass: its place not kept", logerr.Err(err))
+		keep()
 	}
 	s.log().InfoContext(ctx, "registration pass", slog.String("version", at.Version), slog.Int("connected", read),
 		slog.Int("left", left), slog.Bool("done", at.Done))

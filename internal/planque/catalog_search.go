@@ -2,6 +2,7 @@ package planque
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"sort"
@@ -54,20 +55,27 @@ type unmatchedApp struct {
 // unmatchedWhy is what an unmatched app says, the same for every app.
 const unmatchedWhy = "it can be connected, and none of its tools has these words: search it again in other words, or read its guide"
 
-// unmatchedApps are the apps of apps that can be connected through provider and have none of tools: each one once, in the
-// order asked, the closed ones left to closed. Said only at a search's last page, when no later page can find it.
-func (s *Server) unmatchedApps(tenant, provider string, apps []string, tools []foundTool) (out []unmatchedApp) {
+// unmatchedApps are the apps of apps that provider has, that can be connected through it, and that have none of tools:
+// each one once, in the order asked, by the provider's own slug. Never one it doesn't have or can't say it has, the closed
+// ones (left to closed), or its Stripe, which planque's own entry stands for. Said only of a search's one page: a search of
+// several pages may have found an app on another.
+func (s *Server) unmatchedApps(ctx context.Context, tenant, providerID string, provider connector.Provider, apps []string,
+	tools []foundTool) (out []unmatchedApp) {
 	seen := map[string]bool{}
 	for _, t := range tools {
 		seen[provedKey(t.App)] = true
 	}
 	for _, a := range apps {
 		k := provedKey(a)
-		if seen[k] || moneyAccountNamed(a) != "" || !s.managedAllowed(tenant, a) {
+		if seen[k] || k == stripeToolkit || moneyAccountNamed(a) != "" || !s.managedAllowed(tenant, a) {
 			continue
 		}
 		seen[k] = true
-		out = append(out, unmatchedApp{App: a, Entry: "connector:" + provider + ":" + a, Why: unmatchedWhy})
+		app, err := provider.App(ctx, a)
+		if err != nil || app.Slug == "" || provedKey(app.Slug) != k {
+			continue
+		}
+		out = append(out, unmatchedApp{App: app.Slug, Entry: "connector:" + providerID + ":" + app.Slug, Why: unmatchedWhy})
 	}
 	return out
 }
@@ -257,9 +265,9 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
 	answer := map[string]any{"provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped}
-	// An app asked for that matched nothing, and can be connected, is said to be there, at the last page.
-	if found.Next == "" {
-		if unmatched := s.unmatchedApps(tenant, providerID, apps, tools); len(unmatched) > 0 {
+	// An app asked for that matched nothing, and can be connected, is said to be there, where the search is one page.
+	if r.URL.Query().Get("cursor") == "" && found.Next == "" {
+		if unmatched := s.unmatchedApps(r.Context(), tenant, providerID, provider, apps, tools); len(unmatched) > 0 {
 			answer["unmatched"] = unmatched
 		}
 	}

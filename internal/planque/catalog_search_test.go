@@ -290,8 +290,23 @@ func TestAJobsWordsNeverPutAReviewedEntryBeforeTheAppsThatDoIt(t *testing.T) {
 // noToolsProvider is a catalog whose search finds nothing, in any app.
 type noToolsProvider struct{ fakeCatalogProvider }
 
-func (noToolsProvider) Search(context.Context, string, []string, string) (connector.Search, error) {
+func (noToolsProvider) Search(_ context.Context, _ string, apps []string, cursor string) (connector.Search, error) {
+	// Notion asked beside Gmail matches on the first of two pages; nothing matches anywhere else.
+	if cursor == "" && slices.Contains(apps, "gmail") {
+		return connector.Search{Tools: []connector.Tool{{Slug: "NOTION_SEARCH", Toolkit: "notion", Name: "Search"}},
+			Apps: map[string]connector.App{"notion": {Slug: "notion", Name: "Notion", Setup: connector.SetupReady}}, Next: "c2"}, nil
+	}
 	return connector.Search{}, nil
+}
+
+// App is an app this catalog has, and none other.
+func (noToolsProvider) App(_ context.Context, id string) (connector.App, error) {
+	for _, a := range []string{"notion", "pipedrive", "asana", "gmail", stripeToolkit} {
+		if id == a {
+			return connector.App{Slug: a, Name: a, Setup: connector.SetupReady}, nil
+		}
+	}
+	return connector.App{}, connector.ErrNotSetUp
 }
 
 // A search in one app whose words fit none of its tools says that app is there to connect, for any app, and an empty list
@@ -302,7 +317,8 @@ func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
 	e := newInProcessEnv(t)
 	e.enrol()
 	e.s.Connectors = map[string]connector.Provider{"fake": noToolsProvider{}}
-	e.s.ManagedApps, e.s.ManagedTestTenants = map[string]bool{provedKey("notion"): true, provedKey("pipedrive"): true}, map[string]bool{}
+	e.s.ManagedApps, e.s.ManagedTestTenants = map[string]bool{provedKey("notion"): true, provedKey("pipedrive"): true,
+		provedKey("gmail"): true, provedKey("notoin"): true}, map[string]bool{}
 	search := func(query string) map[string]any {
 		t.Helper()
 		st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?"+query, nil, nil, "k_setup")
@@ -323,8 +339,17 @@ func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
 			t.Fatalf("%s: %v", app, m)
 		}
 	}
-	// An app that can't be connected here is said nothing of; a search naming no app says nothing of any.
-	for _, q := range []string{"q=share&apps=asana", "q=share"} {
+	// An app that can't be connected here, one the catalog doesn't have, the managed Stripe (whatever an account may try),
+	// a search of several pages (which may have found the app on another) and a search naming no app: nothing said.
+	e.s.ManagedExcept = map[string]bool{}
+	e.s.ManagedApps = nil
+	for _, q := range []string{"q=share&apps=asana", "q=share&apps=notoin", "q=share&apps=stripe", "q=share&apps=gmail,notion",
+		"q=share&apps=gmail,notion&cursor=c2", "q=share"} {
+		if q == "q=share&apps=asana" {
+			e.s.ManagedExcept = map[string]bool{provedKey("asana"): true}
+		} else {
+			e.s.ManagedExcept = map[string]bool{}
+		}
 		if out := search(q); out["unmatched"] != nil {
 			t.Fatalf("%s: %v", q, out)
 		}
