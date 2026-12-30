@@ -367,4 +367,9 @@ func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
 			t.Fatalf("%s: %v", q, out)
 		}
 	}
+	// A proof test account is offered no own sign-in to Stripe: the managed Stripe is still never said in its place.
+	e.s.ProofTestTenants = map[string]bool{tenant: true}
+	if out := search("q=share&apps=stripe"); out["unmatched"] != nil {
+		t.Fatalf("a test account's search for Stripe: %v", out)
+	}
 }
