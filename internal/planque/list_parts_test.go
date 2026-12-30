@@ -55,3 +55,37 @@ func TestTheOwnersListSaysEachPartOfItsTime(t *testing.T) {
 		t.Fatalf("a slow read of the records isn't in its own part: %v", parts)
 	}
 }
+
+// The owner's list says how many records it saved again before its rows, and how long those writes took: none when nothing
+// changed since the last list, and one for a request it ended, which nobody approved in its week.
+func TestTheOwnersListSaysWhatItSavedBeforeItsRows(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	e.request()
+	parts := func(d time.Duration) map[string]float64 {
+		t.Helper()
+		var l logLines
+		e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
+		readGrants(t, e, d)
+		for _, b := range strings.Split(l.String(), "\n") {
+			var m struct {
+				Msg   string             `json:"msg"`
+				Parts map[string]float64 `json:"parts"`
+			}
+			if json.Unmarshal([]byte(b), &m) == nil && m.Msg == "the owner's list" {
+				return m.Parts
+			}
+		}
+		t.Fatal("no line for the owner's list")
+		return nil
+	}
+	parts(0)
+	if p := parts(time.Minute); p["saves"] != 0 {
+		t.Fatalf("nothing changed, and the list says it saved: %v", p)
+	} else if _, ok := p["writes_ms"]; !ok {
+		t.Fatalf("the list's line says no writes_ms: %v", p)
+	}
+	if p := parts(pendingTTL + time.Hour); p["saves"] != 1 {
+		t.Fatalf("the request ended past its week, and the list says it saved %v", p["saves"])
+	}
+}
