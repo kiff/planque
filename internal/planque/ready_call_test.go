@@ -248,3 +248,68 @@ func TestEachPartWrittenAsTheReadGivesItIsReady(t *testing.T) {
 		}
 	}
 }
+
+// Invariant: a call that would spend its person's yes on a form it can't send whole is turned back before anybody is asked: a
+// press whose form would also send a field the read shows filled that no step wrote, and a fill that no press of the call sends,
+// since each call opens its page anew. The whole form in one call is ready, and another form's fields aren't asked for
+//
+// Category: authority
+// Attack: one order spread over four yeses, each going stale or refused after its person said yes, nothing bought
+// Refused: each such call answers not ready, call true, naming the field, and nothing reaches the browser
+func TestAFormSentWholeInOneCallIsTheOnlyOneAsked(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	const order = "https://shop.example/order"
+	mark := &browser.FormMark{Host: "https://shop.example"}
+	e.b.Pages = map[string]browser.Page{order: {URL: order, Title: "Your order", Text: "Blue pens",
+		Fields: []browser.Field{
+			{Ref: "qty", Label: "Quantity", Kind: "number", Value: "5", Form: mark, Sends: "the order"},
+			{Ref: "line1", Label: "Address", Kind: "text", Personal: true, Form: mark, Sends: "the order"},
+			{Ref: "q", Label: "Search", Kind: "search", Value: "pens", Sends: "a search"},
+			{Ref: "mail", Label: "Email", Kind: "email", Value: "set by the site", Form: mark, Sends: "a sign-in"},
+			{Ref: "pw", Label: "Password", Kind: "password", Form: mark, Sends: "a sign-in"}},
+		Controls: []browser.Control{
+			{Ref: "go", Label: "Continue to payment", Submits: true, Form: mark, Sends: "the order"},
+			{Ref: "find", Label: "Find", Submits: true, Sends: "a search"},
+			{Ref: "in", Label: "Sign in", Submits: true, Form: mark, Sends: "a sign-in"}}}}
+	_, sc := e.call(g, browseOpen, map[string]any{"url": order})
+	read := sc["read"]
+	qty := map[string]any{"fill": "qty", "value": "5", "label": "Quantity"}
+	addr := map[string]any{"fill": "line1", "value": "1 rue du Test", "label": "Address", "submits": true}
+	press := map[string]any{"click": "go", "label": "Continue to payment", "submits": true, "form": controlOn(sc, "go")["form"]}
+	sent := e.b.Sent()
+
+	for name, c := range map[string]struct {
+		steps []map[string]any
+		code  string
+		says  string
+	}{
+		"the address alone":            {[]map[string]any{addr}, codeFillUnsent, `step 1: each call opens its page anew, so what it writes in line1 is gone`},
+		"the press alone":              {[]map[string]any{press}, browser.CodeFormUnsaid, `step 1: the form holds something of your person's, and it also sends what the page has in "Quantity" (qty)`},
+		"the address and the press":    {[]map[string]any{addr, press}, browser.CodeFormUnsaid, `step 2: the form holds something of your person's, and it also sends what the page has in "Quantity" (qty)`},
+		"the quantity, then the press": {[]map[string]any{qty, press}, "", ""},
+		// What isn't sure is left to the press: a line break typed sends its form, another click after a fill may act, and a
+		// form that holds a secret isn't taken by a yes alone.
+		"a search typed with its Enter":           {[]map[string]any{{"fill": "q", "value": "pens\n", "label": "Search", "keys": true, "submits": true}}, "", ""},
+		"the address, then another click":         {[]map[string]any{addr, {"click": "find", "label": "Find", "submits": true}}, "", ""},
+		"a sign-in's press, its email the site's": {[]map[string]any{{"click": "in", "label": "Sign in", "submits": true, "form": controlOn(sc, "in")["form"]}}, "", ""},
+	} {
+		out := readyOn(e, g, read, c.steps...)
+		if c.code == "" {
+			if out["ready"] != true {
+				t.Errorf("%s: %v", name, out)
+			}
+			continue
+		}
+		if words, _ := out["words"].(string); !turnedBack(out, c.code) || !strings.Contains(words, c.says) || strings.Contains(words, "Search") {
+			t.Errorf("%s: %v", name, out)
+		}
+	}
+	// The whole form, in one call: ready, and the search form's filled box isn't asked for.
+	if out := readyOn(e, g, read, qty, addr, press); out["ready"] != true || len(out) != 1 {
+		t.Fatalf("the whole form in one call: %v", out)
+	}
+	if e.b.Sent() != sent {
+		t.Fatalf("asking reached the browser: %d steps", e.b.Sent()-sent)
+	}
+}

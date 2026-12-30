@@ -142,6 +142,10 @@ func TestAnOrderIsKeptForItsVisitAlone(t *testing.T) {
 	now := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { return now }
 	_, first, _ := ask("/order", typed())
+	// Known and not paid yet: it says so, and not that it's unknown.
+	if st, _, body := ask(first+"/done", nil); st != http.StatusNotFound || !strings.Contains(body, "isn't placed yet") || strings.Contains(body, "isn't known") {
+		t.Errorf("its receipt before it's paid: %d %s", st, body)
+	}
 	now = now.Add(orderKeep)
 	if st, _, _ := ask(first, nil); st != http.StatusOK {
 		t.Errorf("at two hours: %d", st)

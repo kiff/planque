@@ -80,6 +80,12 @@ func (s *Server) readyCall(ctx context.Context, g *Grant, params json.RawMessage
 		}
 		faults = append(faults, why)
 	}
+	for _, f := range formFaults(*r, a.Steps) {
+		if code == "" {
+			code = f.code
+		}
+		faults = append(faults, f.why)
+	}
 	if code == "" {
 		return "", ""
 	}
@@ -133,6 +139,111 @@ func stepOnRead(page browser.Page, salt string, st browser.Step) (code, why stri
 		}
 	}
 	return "", ""
+}
+
+// codeFillUnsent is a ready answer's code for a fill that no press of this call sends: in the hosted browser each call opens its
+// page anew, so it's gone by the next one.
+const codeFillUnsent = "fill_unsent"
+
+type formFault struct{ code, why string }
+
+// formFaults is what a call does to a form that the next call can't mend, found on the read's kept parts before anybody is asked:
+//   - a press of a form that says its site alone (an address in it, browser.FormMark.HostOnly) that would also send a field the
+//     read shows filled in or chosen, which no step of the call wrote before it: the press would be refused at the page for it
+//     (form_unsaid), after its person's yes;
+//   - a fill typed into a form that a control on the page sends, with no step after it in the call that clicks or presses
+//     anything: each call opens its page anew, so what it typed is gone by the next.
+//
+// Each says only what's sure: a form holding a secret field, a box or a radio left as it is, a choice (which may act by
+// itself), and a press of another button than the form's own are left as today, and the press's own check stays behind it.
+// A form the press wouldn't take the yes's way (one sent elsewhere or by GET) may still have a field named: the call writes
+// it as it stands, which costs no yes. A form's fields are those whose press is the control's, by the digest of all that a
+// press sends (shownPart.Sends), which the read gives a field for its form's default button.
+func formFaults(r shownRead, steps []browser.Step) []formFault {
+	if r.Page == nil {
+		return nil
+	}
+	control := map[string]browser.Control{}
+	for _, c := range r.Page.Controls {
+		control[c.Ref] = c
+	}
+	field := map[string]browser.Field{}
+	for _, f := range r.Page.Fields {
+		field[f.Ref] = f
+	}
+	// sent is the digest a step's press sends, and its form's mark, or "".
+	sent := func(st browser.Step) (string, *browser.FormMark) {
+		switch {
+		case st.Click != "":
+			if c, ok := control[st.Click]; ok && browser.ControlSubmits(c) {
+				return r.part(st.Click).Sends, c.Form
+			}
+		case st.Press != "" && st.Key == "Enter":
+			if f, ok := field[st.Press]; ok {
+				return r.part(st.Press).Sends, f.Form
+			}
+		}
+		return "", nil
+	}
+	// acts says a step may send or move the page: any click or key, or a fill typed with a line break.
+	acts := func(st browser.Step) bool {
+		return st.Click != "" || st.Press != "" || st.Fill != "" && st.Keys && strings.ContainsAny(st.Value, "\r\n")
+	}
+	wrote := func(st browser.Step) string {
+		switch {
+		case st.Fill != "":
+			return st.Fill
+		case st.Select != "":
+			return st.Select
+		case st.Tick != "":
+			return st.Tick
+		}
+		return ""
+	}
+	secret := map[string]bool{}
+	for _, f := range r.Page.Fields {
+		if browser.Secret(f) {
+			secret[r.part(f.Ref).Sends] = true
+		}
+	}
+	submitted := map[string]bool{}
+	for _, c := range r.Page.Controls {
+		if s := r.part(c.Ref).Sends; s != "" && browser.ControlSubmits(c) {
+			submitted[s] = true
+		}
+	}
+	var out []formFault
+	written := map[string]bool{}
+	for i, st := range steps {
+		if s, mark := sent(st); s != "" && mark != nil && mark.HostOnly() && !secret[s] {
+			var unsaid []string
+			for _, f := range r.Page.Fields {
+				if p := r.part(f.Ref); p.Sends == s && p.Held && !written[f.Ref] {
+					unsaid = append(unsaid, namedField(f))
+				}
+			}
+			if len(unsaid) > 0 {
+				out = append(out, formFault{browser.CodeFormUnsaid, fmt.Sprintf("step %d: the form holds something of your person's, and it also sends what the page has in %s, which no step of this call wrote, so nobody would be shown it. Write each one in this call, filled or chosen as it should be sent", i+1, strings.Join(unsaid, ", "))})
+			}
+		}
+		if ref := wrote(st); ref != "" {
+			written[ref] = true
+			s := r.part(ref).Sends
+			if st.Fill == "" || acts(st) || s == "" || !submitted[s] || slices.ContainsFunc(steps[i+1:], acts) {
+				continue
+			}
+			out = append(out, formFault{codeFillUnsent, fmt.Sprintf("step %d: each call opens its page anew, so what it writes in %s is gone by the next call. Send its form in this call, with the press of its button after it", i+1, namedField(field[ref]))})
+		}
+	}
+	return out
+}
+
+// namedField is a field as a ready answer names it: its label and ref, or its ref alone where its label is kept as a digest.
+func namedField(f browser.Field) string {
+	if l := strings.TrimSpace(f.Label); l != "" && !strings.HasPrefix(l, "#") {
+		return fmt.Sprintf("%q (%s)", l, f.Ref)
+	}
+	return f.Ref
 }
 
 // namedForm says a step could name mark: there is one, and it isn't a mark

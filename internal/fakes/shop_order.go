@@ -167,7 +167,7 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 	// paid there. So it says what it knows, that this visit charged nothing, and never that nothing was paid.
 	gone := func(w http.ResponseWriter) {
 		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, page("Your order", `<p>This order isn't known here any more, so this page can't say whether it was paid. This visit charged nothing.</p><a href=/order>Start again</a>`))
+		fmt.Fprint(w, page("Your order", `<p>This order isn't known here any more, so this page can't say whether it was paid. This page charged nothing.</p><a href=/order>Start again</a>`))
 	}
 	mux.HandleFunc("GET /order", func(w http.ResponseWriter, r *http.Request) {
 		// The review's own way back names its visit, by an id as long as a real shop's, so what was typed there is shown again.
@@ -262,8 +262,13 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 	})
 	mux.HandleFunc("GET /order/{visit}/done", func(w http.ResponseWriter, r *http.Request) {
 		o := s.orderOf(r)
-		if o == nil || o.number == "" {
+		if o == nil {
 			gone(w)
+			return
+		}
+		if o.number == "" {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, page("Your order", `<p>This order isn't placed yet.</p><a href=/order>Start again</a>`))
 			return
 		}
 		to := o.line1
