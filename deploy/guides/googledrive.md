@@ -57,13 +57,10 @@ access; for files the owner already has, the sign-in needs the whole Drive.
 | `GOOGLEDRIVE_MOVE_FILE` | Moves a file to another folder | write | |
 | `GOOGLEDRIVE_TRASH_FILE` | Puts a file in the bin, where it stays 30 days | write | |
 
-**Reading a Google Doc's text:** Coach never tells the owner a taf will read
-a document until the tool that does it returns text in its result. For a
-Google Doc that is `GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT` in the Docs app,
-whose catalog access (`documents`) is the same access the Docs writes ask
-for, so a taf that writes a document can read it with no second sign-in.
-If a read can't be done, Coach says so at the connect, before the owner
-approves.
+**Reading a Google Doc's text:** the tool that returns a Google Doc's text
+is `GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT`, in the Docs app, whose catalog
+access (`documents`) is the same access the Docs writes ask for, so a taf
+that writes a document can read it with no second sign-in.
 
 **What to keep:** the id of the folder the taf files into, and of each file
 it uploads. Finding "Receipts" by name every run breaks the day the owner

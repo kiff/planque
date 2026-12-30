@@ -64,6 +64,3 @@ refusals, and an expired sign-in, are in the part below.
 | Refused (429), too many calls | Over LinkedIn's daily limit | "LinkedIn's daily limit is reached. The taf will try again tomorrow." |
 | LinkedIn's sign-in has expired (401) | Expired after about 60 days, or removed | "LinkedIn needs you to sign in again. Nothing was posted." |
 | Refused (404), not found | The post was deleted | "That post isn't there any more. The taf will skip it." |
-
-A refused post is never retried with the text changed unless the owner
-changed it.

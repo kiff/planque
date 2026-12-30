@@ -89,5 +89,3 @@ refusals, and an expired sign-in, are in the part below.
 | Refused (422), rejected as invalid | A value is well formed but doesn't fit, such as an unknown teammate | "Intercom didn't accept that change. The taf has stopped and will show you what it tried." |
 | Refused (429), too many calls | Over the per-minute limit, or replies too fast in one conversation | "Intercom asked us to slow down. The taf will try again in a moment." |
 | Refused (500 or above) | Trouble on Intercom's side | "Intercom isn't answering right now. The taf will try once more later." |
-
-A taf that can't find a conversation never starts a new one in its place.

@@ -91,6 +91,3 @@ Reddit's reference lists few error codes, so these rows give none.
 | Refused, too many calls | Over Reddit's call limit | "Reddit asked us to slow down. The taf will try again later." |
 | Refused, not found | The post or comment was deleted | "That post isn't there any more. The taf will skip it." |
 | Refused, blocked by Reddit | Reddit has restricted this account or app | "Reddit has blocked this account or connection. The taf has stopped. Check the account on Reddit." |
-
-A refused post is never sent again with the text changed unless the owner
-changed it, and a refused read never leads to a write.

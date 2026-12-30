@@ -17,10 +17,9 @@ Failure table checked against planque's answers on 2026-11-16.
 - **Only a real QuickBooks Online company connects.** The managed sign-in is a
   production app: after the owner signs in, Intuit's page says "Create a
   company to use with your app" and offers no list, so a **developer
-  sandbox company** (made at developer.intuit.com) is never offered (phone
-  run, 21 Nov 2026: nothing was granted). A free QuickBooks Online company
-  is offered, and a test can run on one (a dummy company, no card). Coach
-  never starts a company or a trial for the owner itself.
+  sandbox company** (made at developer.intuit.com) isn't offered by it. A
+  free QuickBooks Online company is. A company or a trial is started by its
+  owner, at Intuit.
 
 ## Tools a job usually needs
 
