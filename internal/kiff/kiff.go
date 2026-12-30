@@ -412,12 +412,16 @@ func (c *Client) UpdateConnection(ctx context.Context, key, name string, u Updat
 	return err
 }
 
-// Pin is one value planque sets in the vendor's body: a dotted path to a
-// string or a boolean, or a marker (the permit's op) with no value.
+// Pin is one value planque sets in the vendor's body: a dotted path to its
+// value, or a marker (the permit's op) with no value. Fixed says the value is
+// one the grant fixes, as its person approved it (a coupon's percent_off 50),
+// sent as the JSON it is: KIFF signs it and says it with a held call, so what
+// the person is shown is what goes out.
 type Pin struct {
 	Path   string `json:"path"`
 	Value  any    `json:"value,omitempty"`
 	Marker bool   `json:"marker,omitempty"`
+	Fixed  bool   `json:"fixed,omitempty"`
 }
 
 // RecipientLookup is the read KIFF's gateway makes for a send: Tool (its

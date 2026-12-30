@@ -170,6 +170,27 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 		refused.add(checkPin(t, p, t.Fixed[p]))
 		paths[p] = true
 	}
+	// Each value fixed is signed by KIFF, which shows it with a call held: held to KIFF's own bounds (how many, how long
+	// together, each number exact), a tool KIFF couldn't register is refused here, with why, and never granted with a figure
+	// nobody is shown.
+	if len(refused.each()) == 0 {
+		pins := fixedPins(t.Fixed)
+		why := contract.VendorPinsRefusal(pins)
+		// All of them together, planque's own two among them, whatever KIFF counts today.
+		if size := 0; why == "" {
+			for _, p := range pins {
+				b, _ := json.Marshal(p)
+				if size += len(b); size > contract.MaxPinsBytes {
+					why = fmt.Sprintf("with %s they take more than %d bytes together", p.Path, contract.MaxPinsBytes)
+					break
+				}
+			}
+		}
+		if why != "" {
+			refused.add(&toolRefusal{Code: refPinShape, Tool: tool, Want: fmt.Sprintf("at most %d fixed values, about %d bytes together", contract.MaxVendorPins-2, contract.MaxPinsBytes-256),
+				Msg: tool + ": its fixed arguments can't all be signed for the person to see: " + strings.TrimPrefix(why, "vendor_pins: ") + ". Fix fewer, or let the taf give the rest as arguments"})
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(t.Arguments)) {
 		a := t.Arguments[name]
 		switch {

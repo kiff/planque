@@ -5,8 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"math/big"
 	"slices"
 	"strings"
+
+	"github.com/kiff/cloud/contract"
 
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/permit"
@@ -17,8 +21,11 @@ import (
 // permit: the account a Stripe tool acts
 // in (callAccount), and a profile's marker (profileMarker), whose value is
 // the permit's op. They're read from the same steps the relay runs, on empty
-// arguments, so what's registered is exactly what the relay sets. None for
-// any other tool.
+// arguments, so what's registered is exactly what the relay sets. And each
+// value the grant fixes in the body (t.Fixed), as the JSON it is, fixed: true,
+// but those KIFF holds already as the tool's fixed arguments (kiffFixed): a
+// coupon's percent_off 50 is signed into the permit and said with a held call,
+// and never added after KIFF decides without KIFF knowing it.
 func toolPins(g *Grant, t GrantedTool) []kiff.Pin {
 	var pins []kiff.Pin
 	if held, _, _, why := callAccount(g, t.Tool, json.RawMessage(`{}`)); why == "" && !bytes.Equal(bytes.TrimSpace(held), []byte(`{}`)) {
@@ -32,7 +39,152 @@ func toolPins(g *Grant, t GrantedTool) []kiff.Pin {
 	if op, ok := profileOperation(activeProfile(g), t.Name); ok && op.Marker != nil {
 		pins = append(pins, kiff.Pin{Path: op.Marker.Field, Marker: true})
 	}
+	told := t.kiffFixed()
+	for _, path := range slices.Sorted(maps.Keys(t.Fixed)) {
+		// A value fixed at null is no figure to sign, and KIFF takes none (any JSON value but null).
+		if _, held := told[path]; held || nullJSON(t.Fixed[path]) || slices.ContainsFunc(pins, func(p kiff.Pin) bool { return p.Path == path }) {
+			continue
+		}
+		var v bytes.Buffer
+		if json.Compact(&v, t.Fixed[path]) != nil {
+			v.Reset()
+			v.Write(t.Fixed[path])
+		}
+		pins = append(pins, kiff.Pin{Path: path, Value: json.RawMessage(v.Bytes()), Fixed: true})
+	}
 	return pins
+}
+
+// nullJSON says whether v is JSON's null.
+func nullJSON(v json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(v), []byte("null")) }
+
+// fixedPins are the values a request fixes, as KIFF is sent them to sign (toolPins), each at most: those it holds as the
+// tool's fixed arguments are among them, so what they take is never less than what goes. Before them stands room for the two
+// pins planque sets itself (an account a call acts in, and a profile's marker), each at the longest KIFF takes, since KIFF
+// holds all of a tool's pins to its bounds together.
+func fixedPins(fixed map[string]json.RawMessage) []contract.Pin {
+	pins := []contract.Pin{
+		{Path: "planque_account_room", Value: strings.Repeat("a", contract.MaxPinValueSize)},
+		{Path: strings.Repeat("m", 63) + "." + strings.Repeat("m", 63), Marker: true},
+	}
+	for _, path := range slices.Sorted(maps.Keys(fixed)) {
+		if nullJSON(fixed[path]) {
+			continue
+		}
+		var v any
+		dec := json.NewDecoder(bytes.NewReader(fixed[path]))
+		dec.UseNumber()
+		if dec.Decode(&v) != nil {
+			continue
+		}
+		pins = append(pins, contract.Pin{Path: path, Value: v, Fixed: true})
+	}
+	return pins
+}
+
+// pinKey is a pin's value as one text to compare by: a text byte for byte, a yes or no, a number by its exact decimal
+// value (50 and 50.0 alike, read as json.Number and never through a float), and a list or object as its compact JSON with
+// its numbers read the same way. ok is false for a value that isn't JSON, which is never the same as anything.
+func pinKey(v any) (string, bool) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var w any
+	if dec.Decode(&w) != nil {
+		return "", false
+	}
+	return keyOf(w)
+}
+
+func keyOf(w any) (string, bool) {
+	switch x := w.(type) {
+	case string:
+		return "s" + x, true
+	case bool:
+		if x {
+			return "b1", true
+		}
+		return "b0", true
+	case json.Number:
+		r, ok := new(big.Rat).SetString(string(x))
+		if !ok {
+			return "", false
+		}
+		return "n" + r.RatString(), true
+	case []any:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			k, ok := keyOf(e)
+			if !ok {
+				return "", false
+			}
+			parts[i] = k
+		}
+		b, _ := json.Marshal(parts)
+		return "l" + string(b), true
+	case map[string]any:
+		parts := map[string]string{}
+		for name, e := range x {
+			k, ok := keyOf(e)
+			if !ok {
+				return "", false
+			}
+			parts[name] = k
+		}
+		b, _ := json.Marshal(parts)
+		return "o" + string(b), true
+	case nil:
+		return "z", true
+	}
+	return "", false
+}
+
+// samePin says a and b are one value, as pinKey compares them.
+func samePin(a, b any) bool {
+	ka, oka := pinKey(a)
+	kb, okb := pinKey(b)
+	return oka && okb && ka == kb
+}
+
+// sentBody is a vendor body as pins are read in it, its numbers as json.Number.
+func sentBody(body json.RawMessage) map[string]any {
+	var sent map[string]any
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	_ = dec.Decode(&sent)
+	return sent
+}
+
+// fixedPinRefusal is why a call is refused, for every account, where a value the grant fixes (a pin with fixed: true) was
+// signed by KIFF at another value, or the body about to be sent doesn't carry what KIFF signed: what its person was shown
+// and KIFF permitted would then not be what goes out. A fixed value KIFF didn't sign is only logged (logPinDiffs), as any
+// pin is, until KIFF signs pins for every account. Paths only, never a value. "" when every signed one holds.
+func fixedPinRefusal(want []kiff.Pin, p permit.Permit, body json.RawMessage) string {
+	if !p.PinsSigned {
+		return ""
+	}
+	sent := sentBody(body)
+	var out []string
+	for _, w := range want {
+		signed, ok := p.Pins[w.Path]
+		if !w.Fixed || !ok {
+			continue
+		}
+		if !samePin(signed, w.Value) {
+			out = append(out, w.Path+": signed with another value")
+		}
+		if got, ok := valueAt(sent, w.Path); !ok || !samePin(got, signed) {
+			out = append(out, w.Path+": the body sent doesn't carry the signed value")
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	slices.Sort(out)
+	return "a value the connection fixes doesn't hold (" + strings.Join(out, "; ") + ")"
 }
 
 // pinValue reports whether v can be pinned: a permit signs only strings and
@@ -58,8 +210,7 @@ func mapsKeys[V any](m map[string]V) []string {
 // is "<path>: <what differs>", never a value. Empty when they agree, or when
 // neither side has a pin.
 func pinDiffs(want []kiff.Pin, p permit.Permit, body json.RawMessage) []string {
-	var sent map[string]any
-	_ = json.Unmarshal(body, &sent)
+	sent := sentBody(body)
 	var out []string
 	pinned := map[string]bool{}
 	for _, w := range want {
@@ -72,10 +223,10 @@ func pinDiffs(want []kiff.Pin, p permit.Permit, body json.RawMessage) []string {
 		switch {
 		case !ok:
 			out = append(out, w.Path+": pinned here, not signed")
-		case signed != expect:
+		case !samePin(signed, expect):
 			out = append(out, w.Path+": signed with another value")
 		}
-		if got, ok := valueAt(sent, w.Path); !ok || got != expect {
+		if got, ok := valueAt(sent, w.Path); !ok || !samePin(got, expect) {
 			out = append(out, w.Path+": the body sent doesn't carry the pinned value")
 		}
 	}
