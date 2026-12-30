@@ -376,15 +376,17 @@ func (d *Dynamo) Get(ctx context.Context, pk, sk string) (Item, bool, error) {
 // getAllMax is how many items DynamoDB reads in one TransactGetItems.
 const getAllMax = 100
 
-// GetAll reads by TransactGetItems, which the role's GetItem allows. DynamoDB
-// refuses one whole where any of its items is just being written, or where
-// together they pass 4 MB. Then each is read by itself, side by side, so a
-// refusal costs time and never an item.
+// GetAll reads by TransactGetItems, which the role's GetItem allows, a hundred at a time, those requests side by side, and
+// answers the items in the order asked. DynamoDB refuses one whole where any of its items is just being written, or where
+// together they pass 4 MB. Then each of that hundred is read by itself, side by side, so a refusal costs time and never an
+// item.
 func (d *Dynamo) GetAll(ctx context.Context, pk string, sks []string) ([]Item, error) {
-	var items []Item
-	for some := range slices.Chunk(sks, getAllMax) {
-		gets := make([]av, len(some))
-		for i, sk := range some {
+	chunks := slices.Collect(slices.Chunk(sks, getAllMax))
+	read := make([][]Item, len(chunks))
+	refused := make([]bool, len(chunks))
+	if err := SideBySide(len(chunks), func(c int) error {
+		gets := make([]av, len(chunks[c]))
+		for i, sk := range chunks[c] {
 			gets[i] = av{"Get": av{"TableName": d.Table, "Key": d.key(pk, sk)}}
 		}
 		var out struct {
@@ -395,29 +397,39 @@ func (d *Dynamo) GetAll(ctx context.Context, pk string, sks []string) ([]Item, e
 		err := d.read(ctx, "TransactGetItems", av{"TransactItems": gets}, &out)
 		var answered *awsapi.Error
 		if errors.As(err, &answered) {
-			each := make([]Item, len(some))
-			if err := SideBySide(len(some), func(i int) error {
-				it, ok, err := d.Get(ctx, pk, some[i])
-				if ok {
-					each[i] = it
-				}
-				return err
-			}); err != nil {
-				return nil, err
-			}
-			items = append(items, slices.DeleteFunc(each, func(it Item) bool { return it.SK == "" })...)
-			continue
+			refused[c] = true
+			return nil
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, r := range out.Responses {
 			if it := decode(r.Item); r.Item != nil && d.live(it) {
-				items = append(items, it)
+				read[c] = append(read[c], it)
 			}
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	return items, nil
+	// A hundred refused whole: each by itself, one hundred after another, so no more than sideBySideMax are under way.
+	for c, some := range chunks {
+		if !refused[c] {
+			continue
+		}
+		each := make([]Item, len(some))
+		if err := SideBySide(len(some), func(i int) error {
+			it, ok, err := d.Get(ctx, pk, some[i])
+			if ok {
+				each[i] = it
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		read[c] = slices.DeleteFunc(each, func(it Item) bool { return it.SK == "" })
+	}
+	return slices.Concat(read...), nil
 }
 
 // sideBySideMax is how many of an account's reads or writes are under way at once.
