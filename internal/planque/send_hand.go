@@ -532,14 +532,17 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 	}
 	switch {
 	case errors.Is(err, browser.ErrHeldLapsed):
+		s.noteNothingWent(ctx, g, rec)
 		s.endClaimed(ctx, g, rec, handExpired, sendLapsed)
 		return nil, sendLapsed
 	case errors.Is(err, browser.ErrHeldMismatch):
+		s.noteNothingWent(ctx, g, rec)
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
 		return nil, "mismatch"
 	case errors.Is(err, browser.ErrHeldGone):
 		// The worker answers a release that didn't send as gone.
 		s.log().WarnContext(ctx, "a held send's release sent nothing", slog.String("grant", g.ID), logerr.Err(err))
+		s.noteNothingWent(ctx, g, rec)
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
 		return nil, sendGaveUp
 	case err != nil:
@@ -812,6 +815,19 @@ dt{color:#9bd}
 
 // noteSendLetGo writes on the call that held rec's send that its person's Send lets it go, before it goes.
 func (s *Server) noteSendLetGo(ctx context.Context, g *Grant, rec *signInRecord) error {
+	return s.markSendLetGo(ctx, g, rec, true)
+}
+
+// noteNothingWent takes the mark back where the worker's own answer to the release says nothing went (lapsed, a mismatch, or
+// gone), so its end can be written. Where that can't be written, the record keeps the mark, and it reads unknown.
+func (s *Server) noteNothingWent(ctx context.Context, g *Grant, rec *signInRecord) {
+	if err := s.markSendLetGo(context.WithoutCancel(ctx), g, rec, false); err != nil {
+		s.log().WarnContext(ctx, "a held send that didn't go keeps its call let go: it reads unknown", slog.String("grant", g.ID), logerr.Err(err))
+	}
+}
+
+// markSendLetGo sets SendLetGo on the call that held rec's send.
+func (s *Server) markSendLetGo(ctx context.Context, g *Grant, rec *signInRecord, letGo bool) error {
 	var h chromeHand
 	if _, err := getDoc(ctx, s.KV, pkHostedHand(g.ID, rec.Hand), "-", &h); err != nil {
 		return err
@@ -824,6 +840,6 @@ func (s *Server) noteSendLetGo(ctx context.Context, g *Grant, rec *signInRecord)
 	if err != nil {
 		return err
 	}
-	op.SendLetGo = true
+	op.SendLetGo = letGo
 	return putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver})
 }

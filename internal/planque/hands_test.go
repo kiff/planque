@@ -351,6 +351,13 @@ func TestASendLetGoWithNoEndWrittenIsUnknown(t *testing.T) {
 	if got := askHands(t, e.s, g, handAsked{Op: "op_sent", Hand: "hh_sent"}); got[0] != (handEnd{Op: "op_sent", State: handUnknown}) {
 		t.Fatalf("its hand-over kept: %+v", got)
 	}
+	// The taf's own read, its view gone, says unknown too, and never expired.
+	if _, out := e.s.browseHandResult(ctx, g, browserArgs{Hand: "hh_sent"}); fmt.Sprint(out.(map[string]any)["structuredContent"].(map[string]any)["state"]) != handUnknown {
+		t.Fatalf("the taf's read: %v", out)
+	}
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: pkHostedHand(g.ID, "hh_sent"), SK: "-"}, h, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := e.s.KV.Delete(ctx, pkHostedHand(g.ID, "hh_sent"), "-"); err != nil {
 		t.Fatal(err)
 	}
@@ -360,5 +367,36 @@ func TestASendLetGoWithNoEndWrittenIsUnknown(t *testing.T) {
 	}
 	if line := opLine(t, e.s, g, "op_sent"); line != nil {
 		t.Fatalf("an end was written for a send that may have gone: %+v", line)
+	}
+}
+
+// A send its person let go takes no end beside it but "sent": settled as expired by whoever reads it first, the record
+// stays as it was, and KIFF's question and the taf's read both say unknown from it.
+func TestASendLetGoTakesNoEndButSent(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skOp(g.ID, "op_go")}, operation{Tool: browseAct, State: OpDone, StartedAt: time.Now(), HandsOver: true, SendLetGo: true}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	h := chromeHand{Tenant: g.Tenant, Grant: g.ID, Op: "op_go", Hand: "hh_go", Opened: time.Now(), Send: &handSend{Method: "POST", Origin: "https://shop.example"}}
+	for _, why := range []string{sendLapsed, sendGaveUp, ""} {
+		h.Outcome, h.Why = handExpired, why
+		e.s.noteHandOutcome(ctx, h)
+		if line := opLine(t, e.s, g, "op_go"); line != nil {
+			t.Fatalf("expired (%q) was written beside a send let go: %+v", why, line)
+		}
+	}
+	if got := askHands(t, e.s, g, handAsked{Op: "op_go", Hand: "hh_go"}); got[0] != (handEnd{Op: "op_go", State: handUnknown}) {
+		t.Fatalf("KIFF's question: %+v", got)
+	}
+	h.Outcome, h.Why = handExpired, sendLapsed
+	if !e.s.sendMayHaveGone(ctx, g, h) {
+		t.Fatal("the taf's read would say expired")
+	}
+	h.Outcome, h.Why = handSent, ""
+	e.s.noteHandOutcome(ctx, h)
+	if line := opLine(t, e.s, g, "op_go"); line == nil || line.Outcome != handSent {
+		t.Fatalf("sent wasn't written: %+v", line)
 	}
 }

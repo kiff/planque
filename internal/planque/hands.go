@@ -147,3 +147,21 @@ func (s *Server) handLapsed(ctx context.Context, g *Grant, h chromeHand, hand st
 	open, err := s.openSignIn(ctx, g)
 	return err == nil && (open == nil || open.Hand != hand)
 }
+
+// sendMayHaveGone says h is a send its person let go whose end nobody wrote: its why says it can't be told, or its call's
+// record says it was let go with no end beside it. A record that can't be read says so too, rather than "nothing went".
+func (s *Server) sendMayHaveGone(ctx context.Context, g *Grant, h chromeHand) bool {
+	if h.Why == sendNotKnown {
+		return true
+	}
+	if h.Op == "" {
+		return false
+	}
+	var op operation
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skOp(g.ID, h.Op), &op); errors.Is(err, errNotFound) {
+		return false
+	} else if err != nil {
+		return true
+	}
+	return op.SendLetGo && op.Hand == nil
+}

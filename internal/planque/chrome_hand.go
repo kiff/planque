@@ -57,6 +57,11 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 	if op.Hand != nil && !(op.Hand.Outcome == handExpired && answered(h.Outcome)) {
 		return
 	}
+	// Beside a send its person let go, only "sent" can still be true: any other end, a lapse judged by whoever reads first
+	// among them, stays unwritten, and every reader says unknown from the record.
+	if op.SendLetGo && h.Outcome != handSent {
+		return
+	}
 	op.Hand = line
 	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver}); err != nil {
 		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), logerr.Err(err))
@@ -446,6 +451,12 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 		return OpNotSent, browserRefusal(CodeBadArguments, "no hand-over "+a.Hand+" of this connection (or its answer was read already)", false)
 	} else if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the hand-over", false)
+	}
+	if !answered(h.Outcome) && h.Outcome != handWaiting && s.sendMayHaveGone(ctx, g, h) {
+		// Never "expired" for a send its person let go: it may have reached the site, and doing the step again could do it
+		// twice. KIFF's own question says the same (hands.go).
+		return OpDone, browserAnswer(map[string]any{"hand": a.Hand, "state": handUnknown,
+			"next": "The person let this send go, and whether it reached the site can't be told. Don't do the step again: look at the site first (its order list, or the mail it sends), and tell the person it may have gone."})
 	}
 	out := map[string]any{"hand": a.Hand, "state": h.Outcome}
 	// A held send that ended with nothing sent says why: it lapsed, its page

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -645,6 +646,10 @@ func TestASendThatMayHaveGoneIsNeverSaidToHaveLapsed(t *testing.T) {
 	op, rec := e.sentCall(g)
 	if !rec.SendLetGo || rec.Hand != nil {
 		t.Fatalf("its call's record: %+v", rec)
+	}
+	// The taf reads the same, and is told not to do the step again before it looks.
+	if got := e.result(g, hand); got["state"] != handUnknown || !strings.Contains(fmt.Sprint(got["next"]), "Don't do the step again") {
+		t.Fatalf("the taf's read: %v", got)
 	}
 	if got := askHands(t, e.s, g, handAsked{Op: op, Hand: hand}); got[0] != (handEnd{Op: op, State: handUnknown}) {
 		t.Fatalf("now: %+v", got)
