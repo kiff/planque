@@ -286,3 +286,47 @@ func TestAJobsWordsNeverPutAReviewedEntryBeforeTheAppsThatDoIt(t *testing.T) {
 		t.Errorf("google calendar: first %s", got[0])
 	}
 }
+
+// noToolsProvider is a catalog whose search finds nothing, in any app.
+type noToolsProvider struct{ fakeCatalogProvider }
+
+func (noToolsProvider) Search(context.Context, string, []string, string) (connector.Search, error) {
+	return connector.Search{}, nil
+}
+
+// A search in one app whose words fit none of its tools says that app is there to connect, for any app, and an empty list
+// never reads as no such app. An app that can't be connected isn't said to be, and one found isn't said twice.
+//
+// Fails when a search in one app that matched nothing answers an empty list alone.
+func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.Connectors = map[string]connector.Provider{"fake": noToolsProvider{}}
+	e.s.ManagedApps, e.s.ManagedTestTenants = map[string]bool{provedKey("notion"): true, provedKey("pipedrive"): true}, map[string]bool{}
+	search := func(query string) map[string]any {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?"+query, nil, nil, "k_setup")
+		if st != 200 {
+			t.Fatalf("%s: %d %v", query, st, out)
+		}
+		return out
+	}
+	// Two apps with nothing in common, each asked alone with words that fit none of its tools.
+	for _, app := range []string{"notion", "pipedrive"} {
+		out := search("q=share%20the%20weekly%20plan&apps=" + app)
+		u, _ := out["unmatched"].([]any)
+		if len(u) != 1 {
+			t.Fatalf("%s: %v", app, out)
+		}
+		m := u[0].(map[string]any)
+		if m["app"] != app || m["entry"] != "connector:fake:"+app || m["why"] != unmatchedWhy || len(out["tools"].([]any)) != 0 {
+			t.Fatalf("%s: %v", app, m)
+		}
+	}
+	// An app that can't be connected here is said nothing of; a search naming no app says nothing of any.
+	for _, q := range []string{"q=share&apps=asana", "q=share"} {
+		if out := search(q); out["unmatched"] != nil {
+			t.Fatalf("%s: %v", q, out)
+		}
+	}
+}

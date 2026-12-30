@@ -43,6 +43,35 @@ func closedApps(q string, apps []string) (out []closedApp) {
 	return out
 }
 
+// unmatchedApp is an app a search names that can be connected, and none of whose tools has the search's words: it's there
+// all the same, so whoever searched isn't left to read an empty list as no such app.
+type unmatchedApp struct {
+	App   string `json:"app"`
+	Entry string `json:"entry"`
+	Why   string `json:"why"`
+}
+
+// unmatchedWhy is what an unmatched app says, the same for every app.
+const unmatchedWhy = "it can be connected, and none of its tools has these words: search it again in other words, or read its guide"
+
+// unmatchedApps are the apps of apps that can be connected through provider and have none of tools: each one once, in the
+// order asked, the closed ones left to closed. Said only at a search's last page, when no later page can find it.
+func (s *Server) unmatchedApps(tenant, provider string, apps []string, tools []foundTool) (out []unmatchedApp) {
+	seen := map[string]bool{}
+	for _, t := range tools {
+		seen[provedKey(t.App)] = true
+	}
+	for _, a := range apps {
+		k := provedKey(a)
+		if seen[k] || moneyAccountNamed(a) != "" || !s.managedAllowed(tenant, a) {
+			continue
+		}
+		seen[k] = true
+		out = append(out, unmatchedApp{App: a, Entry: "connector:" + provider + ":" + a, Why: unmatchedWhy})
+	}
+	return out
+}
+
 // withClosed is answer with the apps a search named that can't be connected, when there are any.
 func withClosed(answer map[string]any, closed []closedApp) map[string]any {
 	if len(closed) > 0 {
@@ -227,8 +256,16 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	}
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
+	answer := map[string]any{"provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped}
+	// An app asked for that matched nothing, and can be connected, is said to be there, at the last page.
+	if found.Next == "" {
+		if unmatched := s.unmatchedApps(tenant, providerID, apps, tools); len(unmatched) > 0 {
+			answer["unmatched"] = unmatched
+		}
+	}
 	tools, more := capFound(tools)
-	writeJSON(w, http.StatusOK, withClosed(map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More}, closed))
+	answer["tools"], answer["more"] = tools, more+found.More
+	writeJSON(w, http.StatusOK, withClosed(answer, closed))
 }
 
 // namesApp reports whether q says the entry's app by its name: its vendor's
