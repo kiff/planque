@@ -148,7 +148,7 @@ func TestAnOrderIsKeptForItsVisitAlone(t *testing.T) {
 	}
 	now = now.Add(time.Second)
 	for path, form := range map[string]url.Values{first: nil, first + "/place": orderCard, first + "/done": nil, "/order/nobodys": nil} {
-		if st, _, body := ask(path, form); st != http.StatusNotFound || !strings.Contains(body, "nothing was paid here") {
+		if st, _, body := ask(path, form); st != http.StatusNotFound || !strings.Contains(body, "can't say whether it was paid") || strings.Contains(body, "nothing was paid") {
 			t.Errorf("%s, past its end: %d %s", path, st, body)
 		}
 	}
