@@ -64,6 +64,15 @@ type handNote struct {
 // noteAnswer is what a hand-over's outcome says in a note: done (a step done,
 // or a held send sent), skipped (the person said not now), expired (a held
 // send that lapsed or moved). Anything else isn't told.
+// handAnswer is what the note says of h: unknown for a send its person let go whose release can't say whether it went, which
+// no other answer is true of, so the waiting run reads planque at once; otherwise its outcome's (noteAnswer).
+func handAnswer(h chromeHand) string {
+	if h.Why == sendNotKnown {
+		return "unknown"
+	}
+	return noteAnswer(h.Outcome)
+}
+
 func noteAnswer(outcome string) string {
 	switch outcome {
 	case handDone, handSent:
@@ -101,7 +110,7 @@ var errHandNoteFinal = errors.New("hand note refused")
 // its half hour's end.
 func (s *Server) tellHand(ctx context.Context, h chromeHand) {
 	n := s.HandNotes
-	answer := noteAnswer(h.Outcome)
+	answer := handAnswer(h)
 	if !n.on() || answer == "" || !noteID(h.Tenant) || !noteID(h.AgentRun) || !noteID(h.Hand) {
 		return
 	}
@@ -119,13 +128,19 @@ func (s *Server) tellHand(ctx context.Context, h chromeHand) {
 		return
 	}
 	sig64 := base64.RawURLEncoding.EncodeToString(sig)
+	// An unknown is told once: it comes after a release that failed, in its person's answer, and its run paused long before,
+	// so it's never early; a post that isn't taken leaves the run to read planque at its half hour's end, as before.
+	tries := handNoteTries
+	if answer == "unknown" {
+		tries = 1
+	}
 	for try := 1; ; try++ {
 		err := n.post(ctx, body, sig64)
 		if err == nil {
 			s.log().InfoContext(ctx, "hand note: told", slog.String("grant", h.Grant), slog.String("answer", answer))
 			return
 		}
-		if errors.Is(err, errHandNoteFinal) || try >= handNoteTries {
+		if errors.Is(err, errHandNoteFinal) || try >= tries {
 			s.log().WarnContext(ctx, "hand note: not told", slog.String("grant", h.Grant), slog.Int("tries", try), logerr.Err(err))
 			return
 		}

@@ -163,6 +163,13 @@ func TestAHandOversOutcomeIsToldAsDoneSkippedOrExpired(t *testing.T) {
 			t.Errorf("%q: %q, want %q", outcome, got, want)
 		}
 	}
+	// A send whose release can't say whether it went is unknown, whatever outcome ended its hand-over; a lapsed one is expired.
+	if got := handAnswer(chromeHand{Outcome: handExpired, Why: sendNotKnown}); got != "unknown" {
+		t.Errorf("not known: %q", got)
+	}
+	if got := handAnswer(chromeHand{Outcome: handExpired, Why: sendLapsed}); got != "expired" {
+		t.Errorf("lapsed: %q", got)
+	}
 	r, sink, _ := handNotesRig(t)
 	ctx := context.Background()
 	now := time.Now()
