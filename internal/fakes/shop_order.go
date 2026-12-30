@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"net/http"
 	"net/url"
@@ -321,13 +322,12 @@ func visitID(id string) bool {
 }
 
 // orderNumber is an order's number, from its charge's authorization, so every copy of the shop gives the same one: "A-" and
-// the authorization id's last eight letters.
+// eight digits made from the authorization's id. Digits, since a reader of a shop's page takes a word for an order's number
+// only where it has one (browser.OrderRefs), and an id's own letters may hold none.
 func orderNumber(authorization string) string {
-	id := authorization[strings.LastIndex(authorization, "_")+1:]
-	if len(id) > 8 {
-		id = id[len(id)-8:]
-	}
-	return "A-" + strings.ToUpper(id)
+	h := fnv.New64a()
+	h.Write([]byte(authorization))
+	return fmt.Sprintf("A-%08d", h.Sum64()%100_000_000)
 }
 
 // shopCard is a card as a checkout got it.

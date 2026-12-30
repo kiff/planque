@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/kiff/planque/internal/browser"
 )
 
 // findingCharger is fakeCharger that keeps each charge under the order address it named, as the provider's record does,
@@ -110,12 +112,16 @@ func TestACopyOfTheShopThatNeverHeldAnOrderSaysHowItsPaymentEnded(t *testing.T) 
 	if !strings.Contains(receipt, "Order "+number+" placed. Total 3.75 EUR") {
 		t.Fatalf("the receipt: %s", receipt)
 	}
+	// Read as a taf's browser reads a shop's page, the number is the one placed.
+	if got := browser.OrderRef(receipt); got != number {
+		t.Fatalf("the receipt's number read as %q, want %q", got, number)
+	}
 	if len(f.asked) != 1 || f.asked[0].Merchant.URL != "https://"+strings.TrimPrefix(srv.URL, "http://")+paid {
 		t.Fatalf("the charge didn't name its order: %+v", f.asked)
 	}
 	use(other)
 	for _, path := range []string{paid, paid + "/done"} {
-		if st, _, body := ask(path, nil); st != http.StatusOK || !strings.Contains(body, "Order "+number+" placed. Total 3.75 EUR.") {
+		if st, _, body := ask(path, nil); st != http.StatusOK || !strings.Contains(body, "Order "+number+" placed. Total 3.75 EUR.") || browser.OrderRef(body) != number {
 			t.Errorf("%s on a copy that never held it: %d %s", path, st, body)
 		}
 	}
@@ -234,5 +240,25 @@ func TestTheChargerFindsAnOrdersAuthorizationByItsAddress(t *testing.T) {
 	}
 	if read == 0 {
 		t.Error("the last day's authorizations weren't asked for")
+	}
+}
+
+// An order's number has a digit whatever its authorization's id holds, so a reader of a shop's page, which takes a word for an
+// order's number only where it has one, reads it; the same authorization gives the same number on every copy, and two give two.
+func TestAnOrdersNumberIsReadWhateverItsAuthorizationsIdHolds(t *testing.T) {
+	ids := []string{"iauth_IJKLMNOPQRSTUVWX", "iauth_abcdefghijklmnop", "iauth_1Nq8ZtR2eZvKYlo2C0e1QwXy"}
+	seen := map[string]string{}
+	for _, id := range ids {
+		n := orderNumber(id)
+		if got := browser.OrderRef("<p>Thank you. Order " + n + " placed.</p>"); got != n {
+			t.Errorf("%s: %q read as %q", id, n, got)
+		}
+		if orderNumber(id) != n {
+			t.Errorf("%s: two numbers", id)
+		}
+		if other, ok := seen[n]; ok {
+			t.Errorf("%s and %s: one number, %s", id, other, n)
+		}
+		seen[n] = id
 	}
 }
