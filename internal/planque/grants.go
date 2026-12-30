@@ -5105,7 +5105,6 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	queried, stored := time.Since(began), 0
 	out := []connection{}
-	var listed []*Grant
 	for _, it := range items {
 		stored += len(it.Doc)
 		var g Grant
@@ -5117,7 +5116,6 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		if !holdsSignIn(&g) || !listsFor(me, &g) {
 			continue
 		}
-		listed = append(listed, &g)
 		c := connectionOf(&g)
 		if ids {
 			c.Grant = g.ID
@@ -5127,12 +5125,8 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 		c.Guide = s.guideOf(&g)
 		out = append(out, c)
 	}
-	// Each listed grant is updated in place in KIFF as a grant read does
-	// (getGrant), so opening the app is enough for an older one, with no
-	// call. Together, so the list waits one registrationTimeout at most
-	// however many are older, and before the answer: on Lambda, work left
-	// after it may never run.
-	s.refreshAll(r.Context(), listed)
+	// The list only reads: an older grant is told to KIFF by planque's own pass (passRegistrations), where nobody waits, as
+	// well as by its own read and its calls; never in a person's list.
 	// As the owner's list says it: counts and times, and nobody's id.
 	s.log().InfoContext(r.Context(), "the account's connections", slog.Int("records", len(items)), slog.Int("rows", len(out)), slog.Int("stored_bytes", stored),
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))

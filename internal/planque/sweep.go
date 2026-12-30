@@ -526,6 +526,7 @@ func (s *Server) sweepCardsSoon(w http.ResponseWriter, r *http.Request) {
 		s.log().InfoContext(r.Context(), "sweep: purchase cards and tokens ended", slog.Int("canceled", canceled), slog.Int("revoked", revoked))
 	}
 	s.readAhead(r.Context())
+	s.passRegistrations(r.Context())
 	writeJSON(w, http.StatusOK, map[string]int{"canceled": canceled, "revoked": revoked})
 }
 

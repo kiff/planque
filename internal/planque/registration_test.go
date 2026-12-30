@@ -183,13 +183,12 @@ func TestReadingAnOlderNarrowedReadsGrantGivesKIFFItsOperation(t *testing.T) {
 	}
 }
 
-// The account's connections list, which tafs cloud reads when a conversation
-// with Coach starts and when Connect opens, refreshes each connected grant it
-// reads the same way: so opening the app is enough, with no call, no Card and
-// no reconnect. A grant already stamped isn't sent again.
+// The account's connections list, which an app reads before a card it shows, only reads: an older grant is told to KIFF
+// by planque's own pass, with no call, no read of the grant and no list, so one whose calls KIFF holds is told too. A pass
+// after a whole round reads nothing more for that version.
 //
-// Fails when the connections list doesn't refresh.
-func TestTheConnectionsListGivesAnOlderNarrowedReadItsOperation(t *testing.T) {
+// Fails when the list tells KIFF, or when the pass doesn't.
+func TestAnOlderGrantIsToldByThePassAndNeverByTheList(t *testing.T) {
 	e := newEnv(t)
 	g := e.connect()
 	ctx := context.Background()
@@ -202,59 +201,66 @@ func TestTheConnectionsListGivesAnOlderNarrowedReadItsOperation(t *testing.T) {
 	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
 		t.Fatal(err)
 	}
-	path := "/v1/accounts/" + tenant + "/connections"
-	if st, _ := e.do("GET", path, nil, nil, "k_setup"); st != http.StatusOK {
-		t.Fatalf("connections: %d", st)
-	}
-	if c, _ := e.kiff.Connection(tenant, read.Name); string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` {
-		t.Fatalf("KIFF holds %s after the connections were read, want the grant's own operation", c.FixedArgs)
-	}
 	tries := e.kiff.PatchTries
-	if st, _ := e.do("GET", path, nil, nil, "k_setup"); st != http.StatusOK || e.kiff.PatchTries != tries {
-		t.Fatalf("read again: %d, %d PATCHes, was %d", st, e.kiff.PatchTries, tries)
+	if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup"); st != http.StatusOK || e.kiff.PatchTries != tries {
+		t.Fatalf("the list: %d, %d PATCHes, was %d", st, e.kiff.PatchTries, tries)
+	}
+	e.s.passRegistrations(ctx)
+	if c, _ := e.kiff.Connection(tenant, read.Name); string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` {
+		t.Fatalf("KIFF holds %s after the pass, want the grant's own operation", c.FixedArgs)
+	}
+	var at registrationPass
+	if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &at); err != nil || !at.Done || at.Version != kiffRegistration {
+		t.Fatalf("the pass's place after a whole round: %+v %v", at, err)
+	}
+	tries = e.kiff.PatchTries
+	e.s.passRegistrations(ctx)
+	if e.kiff.PatchTries != tries {
+		t.Fatalf("a pass after its round sent %d PATCHes", e.kiff.PatchTries-tries)
 	}
 }
 
-// The connections list refreshes its older grants together, so it waits for
-// one refresh at most, not one per grant: two older grants whose PATCHes are
-// slow at KIFF answer in about the time of one, both stamped.
+// A grant KIFF won't take now holds up no other: the pass tries every older grant in one run, and goes round the table
+// again until a whole round leaves none.
 //
-// Fails when the list refreshes its grants one after another.
-func TestTheConnectionsListRefreshesItsOlderGrantsTogether(t *testing.T) {
+// Fails when the pass stops at the first grant it can't tell, or calls a round done with one left.
+func TestThePassGoesPastAGrantItCantTellAndRoundAgain(t *testing.T) {
 	e := newEnv(t)
 	g := e.connect()
 	ctx := context.Background()
-	read := stripeReadPinned(stripeListInvoices)
-	g.Tools = append(g.Tools, read)
-	if err := e.s.saveGrant(ctx, g); err != nil {
-		t.Fatal(err)
-	}
-	other := *g
-	other.ID, other.ver = g.ID+"b", 0
-	if err := e.s.saveGrant(ctx, &other); err != nil {
-		t.Fatal(err)
-	}
-	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
-	for _, id := range []string{g.ID, other.ID} {
-		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(id)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+	at := time.Now()
+	e.s.Now = func() time.Time { return at }
+	var ids []string
+	for i := range 3 {
+		c := siblingOfGrant(t, e, g, fmt.Sprintf("grt_older_%02d", i))
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(c.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
+		ids = append(ids, c.ID)
 	}
-	// One grant's refresh takes about 1.2 s, well inside registrationTimeout.
-	one := 1200 * time.Millisecond
-	e.kiff.PatchSlow = one / time.Duration(len(g.Tools))
-	start := time.Now()
-	if st, _ := e.do("GET", "/v1/accounts/"+tenant+"/connections", nil, nil, "k_setup"); st != http.StatusOK {
-		t.Fatalf("connections: %d", st)
+	e.kiff.RefusePatch = http.StatusServiceUnavailable
+	tries := e.kiff.PatchTries
+	e.s.passRegistrations(ctx)
+	if got := e.kiff.PatchTries - tries; got < len(ids) {
+		t.Fatalf("with KIFF failing, one run tried %d PATCHes for %d older grants: it stopped at one", got, len(ids))
 	}
-	if took := time.Since(start); took > one*3/2 {
-		t.Fatalf("the list took %v for two older grants of about %v each: refreshed one after another", took, one)
+	var place registrationPass
+	if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &place); err != nil || place.Done {
+		t.Fatalf("a round with grants left: %+v %v", place, err)
 	}
-	for _, id := range []string{g.ID, other.ID} {
+	// KIFF answers again, and their retry is due: the next round tells each, and is done.
+	e.kiff.RefusePatch = 0
+	at = at.Add(registrationRetry + time.Minute)
+	e.s.passRegistrations(ctx)
+	e.s.passRegistrations(ctx)
+	for _, id := range ids {
 		var rec registrationRecord
 		if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(id), &rec); err != nil || rec.Version != kiffRegistration {
-			t.Fatalf("%s not stamped: %+v %v", id, rec, err)
+			t.Fatalf("%s not told: %+v %v", id, rec, err)
 		}
+	}
+	if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &place); err != nil || !place.Done {
+		t.Fatalf("the pass after every grant was told: %+v %v", place, err)
 	}
 }
 
@@ -528,32 +534,6 @@ func TestSettingsKIFFIsToldAreKeptOnTheGrantFirst(t *testing.T) {
 	}
 }
 
-// The connections list waits one bound for its refresh, however many of its grants are older: with KIFF slow, it starts none
-// once registrationTimeout has passed, and those it didn't reach are refreshed at the next read. It never waits a refresh for
-// each eight grants, which held a list of a hundred connections for most of a minute.
-//
-// Fails when refreshAll starts every grant and waits for each.
-func TestTheListWaitsOneBoundForItsRefresh(t *testing.T) {
-	e := newEnv(t)
-	g := e.connect()
-	ctx := context.Background()
-	var gs []*Grant
-	for i := range 40 {
-		c := siblingOfGrant(t, e, g, fmt.Sprintf("grt_older_%02d", i))
-		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(c.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
-			t.Fatal(err)
-		}
-		gs = append(gs, c)
-	}
-	e.kiff.PatchSlow = time.Second
-	start := time.Now()
-	e.s.refreshAll(ctx, gs)
-	bound := 2*registrationTimeout + registrationRecordTimeout + time.Second
-	if took := time.Since(start); took > bound {
-		t.Fatalf("the list waited %s for 40 older grants, more than %s", took, bound)
-	}
-}
-
 // siblingOfGrant saves a copy of g under id, a connection of its own on the same account.
 func siblingOfGrant(t *testing.T, e *env, g *Grant, id string) *Grant {
 	t.Helper()
@@ -577,7 +557,7 @@ func siblingOfGrant(t *testing.T, e *env, g *Grant, id string) *Grant {
 // free tells KIFF nothing now, so the next call or read does. A read of an account's connections that fanned out to sixty
 // refreshes at once failed a burst of KIFF's writes, and every one failed came back at the next such read.
 //
-// Fails when a refresh tells KIFF without a slot.
+// Fails when a refresh tells KIFF without a slot, keeps its slot once it ends, or frees one it no longer holds.
 func TestRegistrationsGoToKIFFAFewAtOnce(t *testing.T) {
 	e := newEnv(t)
 	g := e.connect()
@@ -602,23 +582,60 @@ func TestRegistrationsGoToKIFFAFewAtOnce(t *testing.T) {
 		}
 		return n
 	}
-	for _, c := range gs {
-		e.s.refreshRegistration(ctx, c)
+	// Two refreshes hold both slots: a third tells KIFF nothing, and says it's left for the next call, read or pass.
+	var held []func()
+	for range registrationSlots {
+		free, ok := e.s.registrationSlot(ctx)
+		if !ok {
+			t.Fatal("a slot wasn't free with none taken")
+		}
+		held = append(held, free)
 	}
-	if n := stamped(); n != registrationSlots {
-		t.Fatalf("%d of 10 refreshed inside one lease, want %d", n, registrationSlots)
+	if !e.s.refreshRegistration(ctx, gs[0]) || stamped() != 0 {
+		t.Fatalf("a refresh told KIFF with both slots held: %d stamped", stamped())
 	}
 	// Another account's wait too: the bound is KIFF's, for everybody.
-	if e.s.registrationSlot(ctx) {
+	if _, ok := e.s.registrationSlot(ctx); ok {
 		t.Fatal("a slot was free inside the leases")
 	}
-	// Once the leases lapse, the next reads go on with the rest.
-	at = at.Add(registrationTimeout + registrationRecordTimeout + time.Second)
-	for _, c := range gs {
+	// A refresh that ends gives its slot back at once: the next goes on, with no wait for its lease.
+	held[0]()
+	if e.s.refreshRegistration(ctx, gs[0]) || stamped() != 1 {
+		t.Fatalf("a freed slot wasn't taken: %d stamped", stamped())
+	}
+	// One after another, each gives back its slot: all are told, never more than the slots at once.
+	for _, c := range gs[1:] {
 		e.s.refreshRegistration(ctx, c)
 	}
-	if n := stamped(); n != 2*registrationSlots {
-		t.Fatalf("%d refreshed after the leases lapsed, want %d", n, 2*registrationSlots)
+	if n := stamped(); n != len(gs) {
+		t.Fatalf("%d of %d told one after another", n, len(gs))
+	}
+	// A slot whose lease ran out, and that another took, is never freed under it by the first.
+	held[1]()
+	held = held[:0]
+	for range registrationSlots {
+		free, ok := e.s.registrationSlot(ctx)
+		if !ok {
+			t.Fatal("slots not free after their refreshes ended")
+		}
+		held = append(held, free)
+	}
+	at = at.Add(registrationTimeout + registrationRecordTimeout + time.Second)
+	late, ok := e.s.registrationSlot(ctx)
+	if !ok {
+		t.Fatal("a slot whose lease ran out wasn't taken")
+	}
+	_ = late
+	held[0]()
+	held[1]()
+	n := 0
+	for range registrationSlots {
+		if _, ok := e.s.registrationSlot(ctx); ok {
+			n++
+		}
+	}
+	if n != registrationSlots-1 {
+		t.Fatalf("%d slots free after the first refreshes ended late, want %d: one was freed under the refresh that took it", n, registrationSlots-1)
 	}
 }
 

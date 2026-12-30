@@ -1,0 +1,93 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/kiff/planque/internal/logerr"
+	"github.com/kiff/planque/internal/store"
+)
+
+// A grant's tools are told to KIFF again when what planque tells it changes (kiffRegistration). Its own calls and its own
+// read do it, but a call that KIFF holds or refuses never reaches planque, and a grant nobody opens is never read: those
+// would stay as KIFF had them. So planque's own pass tells each, where nobody waits: once for each version, every grant
+// on the table, in pages, keeping its place between runs, through the same few slots every refresh takes
+// (registrationSlots). A person's list of connections only reads.
+
+// registrationPassItem is where the pass keeps its place.
+var registrationPassItem = store.Item{PK: "KIFFREGPASS", SK: "-"}
+
+// registrationPass is the pass's place: the version it tells, the page it's on, whether a grant was left this time round
+// the table, and whether it's done.
+type registrationPass struct {
+	Version string `json:"version"`
+	Cursor  string `json:"cursor,omitempty"`
+	Again   bool   `json:"again,omitempty"`
+	Done    bool   `json:"done,omitempty"`
+}
+
+// passWithin bounds one run of the pass, beside the rest of the five-minute sweep; passPage is how many records it reads
+// at once.
+const (
+	passWithin = 20 * time.Second
+	passPage   = 100
+)
+
+// passRegistrations tells KIFF, within passWithin, the grants whose registration is older than kiffRegistration, from
+// where the last run stopped. A grant it can't tell now (no slot free, a retry not due, a failure) is passed and counted,
+// so one that keeps failing holds up no other, and the pass goes round the table again until a whole round leaves none:
+// then it's done for that version, and a run reads nothing but its place. A grant told already costs one read of its stamp.
+func (s *Server) passRegistrations(ctx context.Context) {
+	if s.KIFF == nil {
+		return
+	}
+	var at registrationPass
+	if _, err := getDoc(ctx, s.KV, registrationPassItem.PK, registrationPassItem.SK, &at); err != nil && !errors.Is(err, errNotFound) {
+		s.log().WarnContext(ctx, "registration pass: its place not read", logerr.Err(err))
+		return
+	}
+	if at.Version != kiffRegistration {
+		at = registrationPass{Version: kiffRegistration}
+	}
+	if at.Done {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, passWithin)
+	defer cancel()
+	read, left := 0, 0
+	for ctx.Err() == nil {
+		items, next, err := s.KV.ScanPage(ctx, "GRANT#", at.Cursor, passPage)
+		if err != nil {
+			s.log().WarnContext(ctx, "registration pass: a page not read", logerr.Err(err))
+			break
+		}
+		for _, it := range items {
+			var g Grant
+			if json.Unmarshal(it.Doc, &g) != nil || g.ID == "" || g.Status != StatusConnected {
+				continue
+			}
+			g.ver = it.Ver
+			read++
+			if s.refreshRegistration(ctx, &g) {
+				left++
+			}
+		}
+		if ctx.Err() != nil {
+			// Out of time inside a page: the next run reads it again.
+			break
+		}
+		at.Cursor, at.Again = next, at.Again || left > 0
+		if next == "" {
+			at.Done, at.Again = !at.Again, false
+			break
+		}
+	}
+	if err := putDoc(context.WithoutCancel(ctx), s.KV, registrationPassItem, at, store.Cond{}); err != nil {
+		s.log().WarnContext(ctx, "registration pass: its place not kept", logerr.Err(err))
+	}
+	s.log().InfoContext(ctx, "registration pass", slog.String("version", at.Version), slog.Int("connected", read),
+		slog.Int("left", left), slog.Bool("done", at.Done))
+}
