@@ -301,12 +301,10 @@ func (s *Server) settleHandAt(ctx context.Context, pk, outcome, why string, page
 		return err
 	}
 	// Kept: its line goes onto the call's record too, once, and the run that waits for it is told, from what's kept. A send
-	// whose release can't say whether it went tells the run nothing: no answer it takes is true of it, and the run's own wait
-	// ends, where its read of the hand-over says that nobody knows (browseHandResult).
+	// whose release can't say whether it went is told as unknown, so the run reads the hand-over at once, which says that
+	// nobody knows (browseHandResult), and never waits out its half hour.
 	s.noteHandOutcome(ctx, h)
-	if h.Why != sendNotKnown {
-		s.tellHand(ctx, h)
-	}
+	s.tellHand(ctx, h)
 	return nil
 }
 

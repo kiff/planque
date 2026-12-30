@@ -51,12 +51,16 @@ type shownRead struct {
 // shows of that: the form's mark and its fields with their values, or all the
 // page's where it takes none; a link's address. Sends is all of it, what the
 // page hides and its whole address included, as the browser says it
-// (browser.Control.Sends), "" where that browser can't.
+// (browser.Control.Sends), "" where that browser can't. Held: a field that
+// would send a value as read (one filled in or chosen, with a name, never a
+// secret, a box or a radio: a field with no name is never sent), so a press of
+// its form sends it whoever wrote it; the value itself is never kept.
 type shownPart struct {
 	Ref   string `json:"r"`
 	Kind  string `json:"k"`
 	Seen  string `json:"f,omitempty"`
 	Sends string `json:"s,omitempty"`
+	Held  bool   `json:"h,omitempty"`
 }
 
 // saltedDigest is v's digest under salt: a read's own, so it says nothing of
@@ -156,7 +160,8 @@ func shownAs(page browser.Page, salt string) shownRead {
 		return digest([]any{m, byForm[digest(m)]})
 	}
 	for _, f := range page.Fields {
-		r.Parts = append(r.Parts, shownPart{Ref: f.Ref, Kind: f.Kind, Seen: seen(f.Form), Sends: sends(f.Sends)})
+		held := f.Value != "" && f.Name != "" && !browser.Secret(f) && f.Kind != "checkbox" && f.Kind != "radio"
+		r.Parts = append(r.Parts, shownPart{Ref: f.Ref, Kind: f.Kind, Seen: seen(f.Form), Sends: sends(f.Sends), Held: held})
 	}
 	for _, c := range page.Controls {
 		r.Parts = append(r.Parts, shownPart{Ref: c.Ref, Kind: "control", Seen: seen(c.Form), Sends: sends(c.Sends)})

@@ -1,0 +1,1 @@
+- **A run that waits on a send nobody can say went is told so at once.** It was told nothing, and waited half an hour before it read that nobody knew. It's told "unknown" now, and reads it at once, never that the send was done or that it lapsed. ([internal/planque/hand_note.go](../internal/planque/hand_note.go))
