@@ -95,21 +95,27 @@ func TestARunClaimIsKeptOnlyAsARunsID(t *testing.T) {
 	}
 }
 
-// KIFF signs the relay's pins as strings and booleans (kiff/cloud step 3): the relay reads exactly those, and a
-// value of another kind reads as not signed. No claim at all is told apart from an empty one.
-func TestAPermitsPinsAreReadAsStringsAndBooleans(t *testing.T) {
+// KIFF signs the relay's pins as the values they are (kiff/cloud step 3): a text, a yes or no, a number exactly as
+// written and never through a float, and a list or object as its JSON. A null reads as not signed. No claim at all is
+// told apart from an empty one.
+func TestAPermitsPinsAreReadAsTheValuesTheyAre(t *testing.T) {
 	got := pinsOf(map[string]json.RawMessage{
 		"status": json.RawMessage(`"draft"`), "report_einvoicing": json.RawMessage(`false`),
-		"metadata.kiff_op": json.RawMessage(`"op_1"`), "amount": json.RawMessage(`12`), "nested": json.RawMessage(`{"a":1}`),
+		"metadata.kiff_op": json.RawMessage(`"op_1"`), "amount": json.RawMessage(`0.1`), "nested": json.RawMessage(`{"a":1}`),
+		"gone": json.RawMessage(`null`),
 	})
-	want := map[string]any{"status": "draft", "report_einvoicing": false, "metadata.kiff_op": "op_1"}
+	want := map[string]string{"status": `"draft"`, "report_einvoicing": `false`, "metadata.kiff_op": `"op_1"`, "amount": `0.1`, "nested": `{"a":1}`}
 	if len(got) != len(want) {
 		t.Fatalf("pins %v, want %v", got, want)
 	}
 	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %v, want %v", k, got[k], v)
+		b, err := json.Marshal(got[k])
+		if err != nil || string(b) != v {
+			t.Errorf("%s = %s, want %s", k, b, v)
 		}
+	}
+	if _, isNumber := got["amount"].(json.Number); !isNumber {
+		t.Errorf("a number reads as %T, not as written", got["amount"])
 	}
 	if pinsOf(nil) != nil {
 		t.Error("no claim reads as no pins")

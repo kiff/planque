@@ -27,8 +27,9 @@ import (
 // grant whose tools were registered before them carries an older stamp, and
 // is updated in place (refreshRegistration). At 6 every tool is told once again: what a record at 5 kept of what KIFF took
 // counted a tool KIFF refused, and one told nothing at stamp 4, as told (sentKept). At 7 a setting fixed at a yes or no is told
-// too, and only the tools that have one are told again.
-var kiffRegistration = "app-pins-fixed-args-7"
+// too, and only the tools that have one are told again. At 8 each value a grant fixes is a pin too, fixed: true (toolPins),
+// so KIFF signs it and a held call says it; only the tools that fix one are told again.
+var kiffRegistration = "app-pins-fixed-args-8"
 
 // sentKept says a record's Sent and Refused are what KIFF took and what it refused for good: from stamp 6 on. Before it, Sent
 // can't say which tools KIFF holds, and a stamp moved tells each tool again.
