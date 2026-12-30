@@ -51,8 +51,10 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), logerr.Err(err))
 		return
 	}
-	if op.Hand != nil {
-		return // written once: whoever read the end first, the taf or KIFF (hands.go)
+	// Written once, whoever reads the end first, the taf or KIFF (hands.go); only an end that was judged to have lapsed gives
+	// way to the person's own answer, if it comes after all.
+	if op.Hand != nil && !(op.Hand.Outcome == handExpired && answered(h.Outcome)) {
+		return
 	}
 	op.Hand = line
 	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver}); err != nil {
