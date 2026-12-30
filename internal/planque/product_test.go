@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,7 +166,7 @@ func TestAPageWithNoOneProductGivesNoneAndKeepsNothing(t *testing.T) {
 	several.Count = 4
 	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TVs", Product: several}}
 	_, sc := e.call(g, browseProduct, map[string]any{"url": productPage})
-	if sc["code"] != browser.CodeNoProduct || sc["read_id"] != nil || !strings.Contains(sc["why"].(string), "4 products") {
+	if sc["code"] != browser.CodeNoProduct || sc["read_id"] != nil || !strings.Contains(sc["why"].(string), "4 products") || strings.Contains(sc["why"].(string), "open it with") {
 		t.Fatalf("several: %v", sc)
 	}
 	items, err := e.kv.Query(context.Background(), tenantPK(tenant), "PRODUCT#")
@@ -175,6 +176,11 @@ func TestAPageWithNoOneProductGivesNoneAndKeepsNothing(t *testing.T) {
 	_, sc = e.call(g, browseProduct, map[string]any{"url": fakes.ShopItem})
 	if sc["code"] != browser.CodeNoProduct {
 		t.Errorf("a page with no structured product: %v", sc)
+	}
+	// A page that states none says the way on, by the grant's own open: its words may hold its price.
+	open := g.Tools[slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Tool == browseOpen })].Name
+	if why, _ := sc["why"].(string); !strings.Contains(why, "open it with "+open) {
+		t.Errorf("a page with no structured product names no way on: %v", sc["why"])
 	}
 	e.b.Pages = map[string]browser.Page{productPage: {URL: productPage, Title: "TV", Product: productRead()}}
 	if out, _ := e.call(g, browseOpen, map[string]any{"url": productPage}); strings.Contains(out, "379.00") || strings.Contains(out, `"offers"`) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,8 +25,9 @@ import (
 // its arguments are the vendor's own (sendsAsNamed), with the plain settings a managed app's narrowed tool fixes (Settings). A
 // grant whose tools were registered before them carries an older stamp, and
 // is updated in place (refreshRegistration). At 6 every tool is told once again: what a record at 5 kept of what KIFF took
-// counted a tool KIFF refused, and one told nothing at stamp 4, as told (sentKept).
-var kiffRegistration = "app-pins-fixed-args-6"
+// counted a tool KIFF refused, and one told nothing at stamp 4, as told (sentKept). At 7 a setting fixed at a yes or no is told
+// too, and only the tools that have one are told again.
+var kiffRegistration = "app-pins-fixed-args-7"
 
 // sentKept says a record's Sent and Refused are what KIFF took and what it refused for good: from stamp 6 on. Before it, Sent
 // can't say which tools KIFF holds, and a stamp moved tells each tool again.
@@ -166,6 +168,35 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 			// false): final for this tool. Said once, in the log a sweep reads, and never asked again on a call.
 			s.log().WarnContext(ctx, "registration update refused", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
 			refused[t.Name] = sent[t.Name]
+			// KIFF takes a setting beside those a tool keeps only where its reviewed row names it harmless at that value,
+			// and refuses the whole update otherwise. So the rest of it (the app, the vendor's hint) is told again without
+			// the yes or no, as KIFF took it before: a fact that changes later still reaches KIFF, and the refusal stands.
+			fixed, ok := t.kiffFixedJSONWithoutYesOrNo()
+			if !ok || a.Status != http.StatusConflict {
+				break
+			}
+			// What KIFF holds now isn't all the vendor gets, since planque still adds the yes or no KIFF refused: never
+			// "what a call sends is all", or KIFF would take a call as plain that isn't.
+			back := u
+			back.FixedArgs, back.VendorArgs = fixed, false
+			select {
+			case registrationWrites <- struct{}{}:
+			case <-ctx.Done():
+				done = false
+				continue
+			}
+			asked++
+			err := s.KIFF.UpdateConnection(ctx, key, t.Name, back)
+			<-registrationWrites
+			switch {
+			case err == nil:
+				told[t.Name] = sentDigest(back)
+			case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
+				s.log().WarnContext(ctx, "registration update refused without its yes or no", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
+			default:
+				s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
+				done = false
+			}
 		default:
 			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
 			done = false
@@ -260,10 +291,11 @@ func (g *Grant) keepSettings() map[string]bool {
 	changed := map[string]bool{}
 	for i := range g.Tools {
 		t := &g.Tools[i]
-		if t.Connector == nil || !t.narrowed() || len(t.Settings) > 0 {
+		if t.Connector == nil || !t.narrowed() {
 			continue
 		}
-		if kept := plainSettings(t.ToolRequest); len(kept) > 0 {
+		// One granted before a yes or no was told keeps what it told, and learns that one too.
+		if kept := plainSettings(t.ToolRequest); len(kept) > len(t.Settings) && !slices.ContainsFunc(t.Settings, func(s string) bool { return !slices.Contains(kept, s) }) {
 			t.Settings, changed[t.Name] = kept, true
 		}
 	}

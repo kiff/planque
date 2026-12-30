@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"encoding/json"
 	"net/url"
 	"strings"
 	"unicode"
@@ -108,4 +109,33 @@ func withReadMark(res any, read string) any {
 	meta[metaRead] = map[string]any{"session": read}
 	r["_meta"] = meta
 	return res
+}
+
+// withoutVendorsReadMark is a vendor's answer with no read mark of its own: one it wrote under metaRead is taken out, and
+// every other key of its _meta stays. agents reads the mark to tell the person's records from what isn't theirs, so only
+// planque writes it, and a vendor can't say its own answers aren't the person's. An answer that isn't an object, or that
+// carries no such mark, is left byte for byte.
+func withoutVendorsReadMark(res json.RawMessage) json.RawMessage {
+	var r map[string]json.RawMessage
+	if json.Unmarshal(res, &r) != nil || r == nil {
+		return res
+	}
+	var meta map[string]json.RawMessage
+	if json.Unmarshal(r["_meta"], &meta) != nil {
+		return res
+	}
+	if _, had := meta[metaRead]; !had {
+		return res
+	}
+	delete(meta, metaRead)
+	if len(meta) == 0 {
+		delete(r, "_meta")
+	} else if b, err := json.Marshal(meta); err == nil {
+		r["_meta"] = b
+	}
+	out, err := json.Marshal(r)
+	if err != nil {
+		return res
+	}
+	return out
 }

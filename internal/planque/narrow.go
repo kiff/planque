@@ -513,18 +513,53 @@ func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	return f
 }
 
-// plainSettings are the arguments t fixes at the top level of a managed app's tool, each at one text value (GrantedTool.Settings):
-// what KIFF can hold as the tool's fixed arguments, typed as text (relay's listing). A dotted pin, a number, a list or an
-// object stays planque's alone, and KIFF then holds the tool for the worst it can do, as before.
+// plainSettings are the arguments t fixes at the top level of a managed app's tool, each at one text value or a yes or no
+// (GrantedTool.Settings, such as a calendar event's create_meeting_room: false): what KIFF can hold as the tool's fixed
+// arguments, typed as they are (relay's listing). A dotted pin, a number, a list or an object stays planque's alone, and KIFF
+// then holds the tool for the worst it can do, as before.
 func plainSettings(t ToolRequest) []string {
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(t.Fixed)) {
-		var s string
-		if !strings.Contains(name, ".") && json.Unmarshal(t.Fixed[name], &s) == nil {
+		if !strings.Contains(name, ".") && settingType(t.Fixed[name]) != "" {
 			out = append(out, name)
 		}
 	}
 	return out
+}
+
+// settingType is the JSON Schema type a fixed setting is told to KIFF as: "string" for a text, "boolean" for a yes or no, ""
+// for anything KIFF can't hold.
+func settingType(pin json.RawMessage) string {
+	var v any
+	if json.Unmarshal(pin, &v) != nil {
+		return ""
+	}
+	switch v.(type) {
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	}
+	return ""
+}
+
+// kiffFixedJSONWithoutYesOrNo is kiffFixedJSON with no setting that's fixed at a yes or no: what KIFF was told of t before a
+// yes or no was told (stamp 6), which KIFF keeps where its reviewed row takes no further setting. ok is false where t fixes
+// none, since nothing differs then.
+func (t GrantedTool) kiffFixedJSONWithoutYesOrNo() (json.RawMessage, bool) {
+	f := t.kiffFixed()
+	cut := false
+	for _, name := range t.Settings {
+		if v, ok := f[name]; ok && settingType(v) == "boolean" {
+			delete(f, name)
+			cut = true
+		}
+	}
+	if !cut || len(f) == 0 {
+		return nil, cut
+	}
+	b, _ := json.Marshal(f)
+	return b, true
 }
 
 // kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.

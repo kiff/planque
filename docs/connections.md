@@ -36,6 +36,13 @@ leading segments, as a server at `https://mcp.example.com/mcp` may name
 `https://mcp.example.com`. The sign-in is bound to the resource the metadata names. Another
 host, a port, a query or a sibling path (`/mcpx` for `/mcp`) is refused.
 
+**The read mark is planque's alone.** agents tells a person's records from
+what isn't theirs by the mark planque puts on a browser's answer (`_meta`
+`dev.kiff/read`, `{"session": "person"}` or `"none"`). A vendor's own
+`dev.kiff/read` is taken out of every answer planque relays, whatever it says,
+and the rest of its `_meta` stays: no server marks its own answers as not the
+person's.
+
 **A vendor that refuses planque's client.** Some authorization servers let
 only the clients they allow register (some allow-list the redirect URIs of
 MCP clients). When one refuses planque's registration with a 4xx, approving
