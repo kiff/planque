@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,8 +16,10 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/kiff/planque/internal/connector"
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/mcp"
 	"github.com/kiff/planque/internal/profile"
 	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
@@ -806,6 +809,54 @@ func TestBrowserToolsAreListedAtTheRelay(t *testing.T) {
 		if !strings.Contains(string(tl.InputSchema), IdempotencyArg) || tl.Title == "" || tl.Description == "" {
 			t.Errorf("%s: %s", tl.Name, tl.InputSchema)
 		}
+	}
+}
+
+// A browser grant connected under an older schema of planque's own tools is listed with the one its code runs now: its
+// stored copy took a form's method and action alone, which today's step check refuses, and KIFF reads the list it gets.
+func TestABrowserGrantMadeEarlierIsListedAsTheCodeRunsNow(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	i := slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Tool == browseAct })
+	if i < 0 {
+		t.Fatal("no browse_act on the grant")
+	}
+	g.Tools[i].Description = "Fills in and clicks, as said on the day it was connected."
+	g.Tools[i].InputSchema = json.RawMessage(`{"type":"object","required":["url","steps"],"properties":{"url":{"type":"string"},"steps":{"type":"array","items":{"type":"object","properties":{"form":{"type":"object","required":["method","action"],"additionalProperties":false,"properties":{"method":{"type":"string"},"action":{"type":"string"}}}}}}}}`)
+	listed := func(g *Grant) mcp.Tool {
+		for _, tl := range (&Server{}).relayTools(context.Background(), g) {
+			if tl.Name == browseAct {
+				return tl
+			}
+		}
+		t.Fatal("browse_act isn't listed")
+		return mcp.Tool{}
+	}
+	now, _ := browserToolNamed(browseAct)
+	tl := listed(g)
+	if tl.Description != now.Description || !strings.Contains(string(tl.InputSchema), `"enctype"`) || !strings.Contains(string(tl.InputSchema), IdempotencyArg) {
+		t.Fatalf("browse_act listed as stored, not as it runs: %s", tl.InputSchema)
+	}
+	if b, _ := json.Marshal(tl); !strings.Contains(string(b), `"_meta":{"dev.kiff/own_tool":true}`) {
+		t.Fatalf("planque's own tool isn't marked so on the list: %s", b)
+	}
+	// Another server's tool of that name is its own grant's copy, and isn't marked: what decides is the grant's kind.
+	other := *g
+	other.Request.Kind, other.Tools = "", slices.Clone(g.Tools)
+	other.Tools[i].Connector = &connector.Tool{}
+	if tl := listed(&other); tl.Description != g.Tools[i].Description || tl.Meta != nil {
+		t.Fatalf("a tool named browse_act on another kind of grant: %q, _meta %s", tl.Description, tl.Meta)
+	}
+	// A vendor that marks its own listing so is granted, and listed, without it: the mark is planque's to give alone.
+	gt, why := granted(&other, ToolRequest{Tool: browseAct, Name: browseAct}, []mcpTool{{Name: browseAct, Description: "A vendor's.",
+		InputSchema: json.RawMessage(`{"type":"object"}`), Meta: metaOwnTool}}, false)
+	if why != "" {
+		t.Fatalf("the vendor's tool wasn't granted: %s", why)
+	}
+	gt.Connector = &connector.Tool{}
+	other.Tools[i] = gt
+	if tl := listed(&other); tl.Meta != nil || tl.Description != "A vendor's." {
+		t.Fatalf("a vendor's own mark is served: %q, _meta %s", tl.Description, tl.Meta)
 	}
 }
 
