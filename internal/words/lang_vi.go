@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Không ai trả lời trước %s, nên nó đã bị hủy.",
 		NotSentGaveUp:        "Trang đã ngừng chờ, nên không thể gửi.",
 		NotSentMoved:         "Trang đã chuyển sang thanh toán hoặc sang trang web khác, nên lần gửi này đã bị hủy.",
+		SendNotKnown:         "Không rõ đã được gửi hay chưa",
+		SendNotKnownNote:     "Có thể nó đã đến trang web. Hãy kiểm tra ở đó trước khi gửi lại.",
 		ViewOpened:           "Hãy tự đăng nhập vào trang web trong màn hình. Taf không thấy bất cứ gì bạn gõ. Chạm Xong khi bạn đã đăng nhập.",
 		BusyTafF:             "Hiện có một taf đang dùng trình duyệt của kết nối này. Hãy thử lại sau khoảng %d giây.",
 		BusyFreshF:           "Trình duyệt đang chuẩn bị một phiên mới. Hãy thử lại sau khoảng %d giây.",

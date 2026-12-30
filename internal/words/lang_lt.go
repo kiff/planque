@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Iki %s niekas neatsakė, todėl tai atmesta.",
 		NotSentGaveUp:        "Puslapis nustojo to laukti, todėl to nepavyko išsiųsti.",
 		NotSentMoved:         "Puslapis perėjo prie mokėjimo arba į kitą svetainę, todėl šis siuntimas atmestas.",
+		SendNotKnown:         "Nežinoma, ar tai buvo išsiųsta",
+		SendNotKnownNote:     "Tai galėjo pasiekti svetainę. Patikrinkite ten prieš siųsdami dar kartą.",
 		ViewOpened:           "Prisijunkite prie svetainės patys šiame vaizde. Taf nemato nieko, ką rašote. Prisijungę palieskite Atlikta.",
 		BusyTafF:             "Šio ryšio naršyklę dabar naudoja kitas taf. Bandykite dar kartą maždaug po %d s.",
 		BusyFreshF:           "Naršyklė ruošia naują seansą. Bandykite dar kartą maždaug po %d s.",

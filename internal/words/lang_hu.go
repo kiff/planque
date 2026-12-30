@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Senki sem válaszolt eddig: %s, ezért törlődött.",
 		NotSentGaveUp:        "Az oldal már nem várt rá, ezért nem lehetett elküldeni.",
 		NotSentMoved:         "Az oldal fizetésre vagy másik webhelyre lépett, ezért ez a küldés törlődött.",
+		SendNotKnown:         "Nem tudni, hogy elküldték-e",
+		SendNotKnownNote:     "Lehet, hogy megérkezett a webhelyre. Nézze meg ott, mielőtt újra elküldi.",
 		ViewOpened:           "Jelentkezz be magad az oldalra a nézetben. A taf semmit sem lát abból, amit beírsz. Ha bejelentkeztél, koppints a Kész gombra.",
 		BusyTafF:             "Egy taf éppen használja ennek a kapcsolatnak a böngészőjét. Próbáld újra körülbelül %d másodperc múlva.",
 		BusyFreshF:           "A böngésző új munkamenetet készít elő. Próbáld újra körülbelül %d másodperc múlva.",

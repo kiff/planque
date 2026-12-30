@@ -100,6 +100,8 @@ type Lines struct {
 	NotSentLapsedF   string // the time no one had answered by
 	NotSentGaveUp    string // the page stopped waiting
 	NotSentMoved     string // the page moved to a payment or off the grant's sites
+	SendNotKnown     string // a Send let the request go and its answer was lost: whether it reached the site isn't known
+	SendNotKnownNote string // what the person does about it: look at the site before they send it again
 
 	// Opening the sign-in view from the phone: the line it opens with, and
 	// why it didn't open. A busy line takes the seconds to wait.

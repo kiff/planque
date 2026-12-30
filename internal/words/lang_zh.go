@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "到 %s 前無人回應，因此已捨棄。",
 		NotSentGaveUp:        "頁面已停止等候，因此無法傳送。",
 		NotSentMoved:         "頁面已轉到付款或其他網站，因此這次傳送已捨棄。",
+		SendNotKnown:         "不知道是否已发送",
+		SendNotKnownNote:     "它可能已经到达网站。再次发送前，请先在那里查看。",
 		ViewOpened:           "請在畫面中自行登入網站。taf 看不到你輸入的任何內容。登入後請點「完成」。",
 		BusyTafF:             "目前有一個 taf 正在使用此連線的瀏覽器。請在約 %d 秒後再試一次。",
 		BusyFreshF:           "瀏覽器正在準備新的工作階段。請在約 %d 秒後再試一次。",

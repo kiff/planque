@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Līdz %s neviens neatbildēja, tāpēc tas tika atmests.",
 		NotSentGaveUp:        "Lapa pārstāja to gaidīt, tāpēc to nevarēja nosūtīt.",
 		NotSentMoved:         "Lapa pārgāja uz maksājumu vai uz citu vietni, tāpēc šī sūtīšana tika atmesta.",
+		SendNotKnown:         "Nav zināms, vai tas tika nosūtīts",
+		SendNotKnownNote:     "Tas varēja nonākt vietnē. Pārbaudiet tur, pirms sūtāt vēlreiz.",
 		ViewOpened:           "Pierakstīties vietnē skatā pats. Taf neredz neko no tā, ko tu raksti. Kad esi pierakstījies, pieskaries Gatavs.",
 		BusyTafF:             "Šī savienojuma pārlūku pašlaik izmanto kāds taf. Mēģini vēlreiz pēc aptuveni %d sekundēm.",
 		BusyFreshF:           "Pārlūks gatavo jaunu sesiju. Mēģini vēlreiz pēc aptuveni %d sekundēm.",

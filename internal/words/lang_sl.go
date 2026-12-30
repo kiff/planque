@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Do %s ni nihče odgovoril, zato je bilo opuščeno.",
 		NotSentGaveUp:        "Stran je nehala čakati nanj, zato ga ni bilo mogoče poslati.",
 		NotSentMoved:         "Stran je prešla na plačilo ali na drugo spletno mesto, zato je bilo to pošiljanje opuščeno.",
+		SendNotKnown:         "Ni znano, ali je bilo poslano",
+		SendNotKnownNote:     "Morda je prispelo na spletno mesto. Preverite tam, preden ga znova pošljete.",
 		ViewOpened:           "V pogledu se sami prijavite na spletno mesto. Taf ne vidi ničesar, kar vnesete. Ko ste prijavljeni, tapnite Končano.",
 		BusyTafF:             "Brskalnik te povezave trenutno uporablja drug taf. Poskusite znova čez približno %d s.",
 		BusyFreshF:           "Brskalnik pripravlja novo sejo. Poskusite znova čez približno %d s.",

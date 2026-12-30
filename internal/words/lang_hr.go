@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Nitko nije odgovorio do %s, pa je odbačeno.",
 		NotSentGaveUp:        "Stranica ga je prestala čekati, pa ga nije bilo moguće poslati.",
 		NotSentMoved:         "Stranica je prešla na plaćanje ili na drugo web-mjesto, pa je ovo slanje odbačeno.",
+		SendNotKnown:         "Ne zna se je li poslano",
+		SendNotKnownNote:     "Možda je stiglo na stranicu. Provjerite tamo prije nego što ponovno pošaljete.",
 		ViewOpened:           "U prikazu se sami prijavite na web-mjesto. Taf ne vidi ništa što upišete. Kada ste prijavljeni, dodirnite Gotovo.",
 		BusyTafF:             "Preglednik ove veze trenutačno koristi drugi taf. Pokušajte ponovno za otprilike %d s.",
 		BusyFreshF:           "Preglednik priprema novu sesiju. Pokušajte ponovno za otprilike %d s.",
