@@ -662,9 +662,9 @@ func TestASendThatMayHaveGoneIsNeverSaidToHaveLapsed(t *testing.T) {
 	if _, says := said["sent"]; st == 200 || says || said["code"] != codeSendNotKnown || said["title"] != l.SendNotKnown || said["words"] != l.SendNotKnownNote {
 		t.Fatalf("Send it, its answer lost: %d %s", st, raw)
 	}
-	// And the run that waits for it is told nothing: no answer it takes is true of this send.
-	if got := sink.sent(); len(got) != 0 {
-		t.Fatalf("the waiting run was told %q", got[0].body)
+	// And the run that waits for it is told unknown, once, so it reads the hand-over at once: never done, skipped or expired.
+	if got := sink.sent(); len(got) != 1 || !strings.HasPrefix(got[0].body, `{"answer":"unknown",`) || !strings.Contains(got[0].body, `"run":"run_waits"`) {
+		t.Fatalf("the waiting run was told %+v", got)
 	}
 	if len(e.b.Arrived) != 1 {
 		t.Fatalf("what the site saw: %q", e.b.Arrived)

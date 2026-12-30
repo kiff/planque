@@ -64,6 +64,15 @@ type handNote struct {
 // noteAnswer is what a hand-over's outcome says in a note: done (a step done,
 // or a held send sent), skipped (the person said not now), expired (a held
 // send that lapsed or moved). Anything else isn't told.
+// handAnswer is what the note says of h: unknown for a send its person let go whose release can't say whether it went, which
+// no other answer is true of, so the waiting run reads planque at once; otherwise its outcome's (noteAnswer).
+func handAnswer(h chromeHand) string {
+	if h.Why == sendNotKnown {
+		return "unknown"
+	}
+	return noteAnswer(h.Outcome)
+}
+
 func noteAnswer(outcome string) string {
 	switch outcome {
 	case handDone, handSent:
@@ -101,7 +110,7 @@ var errHandNoteFinal = errors.New("hand note refused")
 // its half hour's end.
 func (s *Server) tellHand(ctx context.Context, h chromeHand) {
 	n := s.HandNotes
-	answer := noteAnswer(h.Outcome)
+	answer := handAnswer(h)
 	if !n.on() || answer == "" || !noteID(h.Tenant) || !noteID(h.AgentRun) || !noteID(h.Hand) {
 		return
 	}

@@ -106,7 +106,6 @@ invoices, or "I send it from Stripe".
 
 ## Don't offer
 
-- Products, prices, payment links, subscriptions, closing disputes, payouts.
 - Voiding, deleting or writing off an invoice, unless asked.
 
 ## Access and plans
