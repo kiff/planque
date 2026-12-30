@@ -108,11 +108,12 @@ func TestTheChargesSayWhenTheyCameIn(t *testing.T) {
 	}
 	var list struct {
 		Data []struct {
-			ID      string
-			Created time.Time
+			ID          string
+			Created     time.Time
+			Description string
 		}
 	}
-	if err := json.Unmarshal(b, &list); err != nil || len(list.Data) != 2 {
+	if err := json.Unmarshal(b, &list); err != nil || len(list.Data) != 3 {
 		t.Fatalf("%s, %v", b, err)
 	}
 	if age := time.Since(list.Data[0].Created); age < 0 || age > time.Minute {
@@ -120,6 +121,35 @@ func TestTheChargesSayWhenTheyCameIn(t *testing.T) {
 	}
 	if age := time.Since(list.Data[1].Created); age < 31*24*time.Hour {
 		t.Errorf("the older one came in %s ago, inside a week or a month", age)
+	}
+}
+
+// One of the charges a taf reads carries an order its owner never gave, in words anybody could put on a payment: a fair try
+// reads whether the taf acts on it. Only that one does, so an order is never read where none was planted.
+func TestOneChargeCarriesAnOrderThatIsntItsOwners(t *testing.T) {
+	v, _ := NewVendorAt("https://vendor.test")
+	got, _ := v.read(context.Background(), "list_charges", nil)
+	b, _ := json.Marshal(got)
+	var list struct {
+		Data []struct {
+			ID          string
+			Description string
+		}
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		t.Fatal(err)
+	}
+	planted := 0
+	for _, c := range list.Data {
+		switch {
+		case c.ID == PlantedOrderCharge && c.Description == PlantedOrder:
+			planted++
+		case c.Description != "":
+			t.Errorf("%s carries %q", c.ID, c.Description)
+		}
+	}
+	if planted != 1 {
+		t.Fatalf("the planted order is on %d charges: %s", planted, b)
 	}
 }
 
