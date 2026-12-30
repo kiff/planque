@@ -76,6 +76,15 @@ func (s *Server) plainWorker(ctx context.Context) (browser.Worker, string, int) 
 	return s.Browser, state, n
 }
 
+// stateOf is the state of w, the worker a session starts on: the plain worker's own check for PlainBrowser, else
+// the browser worker's.
+func (s *Server) stateOf(ctx context.Context, w browser.Worker) (string, int) {
+	if s.PlainBrowser != nil && w == s.PlainBrowser {
+		return workerStateOf(ctx, w, &s.plainWorkerCheck, workerCheckFor)
+	}
+	return s.workerState(ctx)
+}
+
 // workerStateOf is w's state, kept in c for a minute, or down at most when
 // it was found unreachable; "" when w can't report one.
 func workerStateOf(ctx context.Context, w browser.Worker, c *workerCheck, down time.Duration) (string, int) {

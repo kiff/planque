@@ -183,8 +183,20 @@ func TestASessionsPaceIsHandedToTheNextSession(t *testing.T) {
 	// A worker too old to take a pace is never sent one.
 	w.contract = browser.PictureContract
 	s.worker = workerCheck{}
-	if p := s.startPace(ctx, b, paceReach{Sites: []string{"shop.example"}}); p != nil {
+	if p := s.startPace(ctx, s.Browser, b, paceReach{Sites: []string{"shop.example"}}); p != nil {
 		t.Fatalf("a pace for an older worker: %v", p)
+	}
+	// The worker for plain reads alone answers for itself: one that takes a pace is sent one, whatever the browser
+	// worker's age; and one too old isn't, whatever the browser worker takes.
+	plain := &pacedWorker{contract: browser.PaceContract}
+	s.PlainBrowser = plain
+	if p := s.startPace(ctx, plain, b, paceReach{Sites: []string{"shop.example"}}); p["shop.example"] != last {
+		t.Fatalf("the plain worker, which takes a pace, was sent %v", p)
+	}
+	w.contract, plain.contract = browser.PaceContract, browser.PictureContract
+	s.worker, s.plainWorkerCheck = workerCheck{}, workerCheck{}
+	if p := s.startPace(ctx, plain, b, paceReach{Sites: []string{"shop.example"}}); p != nil {
+		t.Fatalf("a pace for an older plain worker: %v", p)
 	}
 }
 
@@ -477,7 +489,7 @@ func TestASignInViewsSiteIsCheckedAtItsClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.startPace(ctx, lease, paceReach{Sites: []string{"shop.example"}})
+	s.startPace(ctx, s.Browser, lease, paceReach{Sites: []string{"shop.example"}})
 	rec := signInRecord{TokenSHA256: "t", Session: "sess", Site: "shop.example", SiteAt: time.Now().Add(-time.Second), Expires: now.Add(time.Minute), Lease: lease}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID)}, rec, store.Cond{}); err != nil {
 		t.Fatal(err)
@@ -504,7 +516,7 @@ func TestASignInViewsSiteIsCheckedAtItsDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.startPace(ctx, lease, paceReach{Sites: []string{"shop.example"}})
+	s.startPace(ctx, s.Browser, lease, paceReach{Sites: []string{"shop.example"}})
 	const token = "view-token"
 	rec := signInRecord{TokenSHA256: tokenHash(token), Session: "sess", Site: "shop.example", SiteAt: time.Now().Add(-time.Second), Expires: now.Add(time.Minute), Lease: lease}
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skBrowserSignIn(g.ID)}, rec, store.Cond{}); err != nil {
@@ -576,7 +588,7 @@ func TestASessionIsHandedOnlyItsOwnHostsPace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := s.startPace(ctx, c, paceReach{}); p != nil {
+	if p := s.startPace(ctx, s.Browser, c, paceReach{}); p != nil {
 		t.Fatalf("a session with no sites was handed %v", p)
 	}
 }

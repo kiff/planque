@@ -23,7 +23,7 @@ func siteSession(t *testing.T, s *Server, tenant string, sites, pageHosts []stri
 	if err != nil {
 		t.Fatalf("%s on %v: %v", tenant, sites, err)
 	}
-	s.startPace(context.Background(), l, paceReach{Sites: sites, PageHosts: pageHosts})
+	s.startPace(context.Background(), s.Browser, l, paceReach{Sites: sites, PageHosts: pageHosts})
 	return l
 }
 

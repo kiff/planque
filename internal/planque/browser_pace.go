@@ -360,14 +360,16 @@ func livePace(p browser.Pace, now time.Time) browser.Pace {
 // may reach (reach) and no others, read from their slots, and marks l
 // started: nil without the warm browser, with a worker too old to take
 // one, or with none of its hosts paced.
-func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach) browser.Pace {
+func (s *Server) startPace(ctx context.Context, w browser.Worker, l *browserLease, reach paceReach) browser.Pace {
 	if l == nil || l.Sites == nil {
 		return nil
 	}
 	l.Sites.Started = true
 	l.Sites.Reach = reach
 	l.Sites.Pace = livePace(s.readPace(ctx, reach), time.Now())
-	if _, n := s.workerState(ctx); n < browser.PaceContract || len(l.Sites.Pace) == 0 {
+	// The worker the session starts on says whether it takes a pace: the one for plain reads alone (PlainBrowser) can
+	// be older or newer than the browser worker.
+	if _, n := s.stateOf(ctx, w); n < browser.PaceContract || len(l.Sites.Pace) == 0 {
 		return nil
 	}
 	return l.Sites.Pace
@@ -376,7 +378,7 @@ func (s *Server) startPace(ctx context.Context, l *browserLease, reach paceReach
 // startHosted starts a hosted session under l, with its hosts' pace when
 // the warm browser is on.
 func (s *Server) startHosted(ctx context.Context, w browser.Worker, l *browserLease, start browser.Start) (browser.Session, error) {
-	start.Pace = s.startPace(ctx, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
+	start.Pace = s.startPace(ctx, w, l, paceReach{Sites: start.Sites, PageHosts: start.PageHosts})
 	sess, err := s.startWhenReady(ctx, w, start)
 	if err != nil && l != nil && (browser.NotReady(err) || errors.Is(err, browser.ErrWorkerBusy)) {
 		// No task took it: back in the line, waiting for a task, with its
