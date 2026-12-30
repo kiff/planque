@@ -1,0 +1,57 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/store"
+)
+
+// slowRecords is a store whose read of records by key takes a while, as a long list's does.
+type slowRecords struct {
+	store.KV
+	took time.Duration
+}
+
+func (k slowRecords) GetAll(ctx context.Context, pk string, sks []string) ([]store.Item, error) {
+	time.Sleep(k.took)
+	return k.KV.GetAll(ctx, pk, sks)
+}
+
+// The owner's list says where its time went, part by part: the index's query, the read of the records it names, decoding
+// them, the definitions put back, and the rows; a slow read of the records shows in that part, and in no other.
+func TestTheOwnersListSaysEachPartOfItsTime(t *testing.T) {
+	e := newEnv(t)
+	e.connect()
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants?n="+randomSuffix(), nil, e.phone, ""); st != 200 {
+		t.Fatalf("the first list, which indexes: %d %v", st, out)
+	}
+	var l logLines
+	e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
+	e.s.KV = slowRecords{e.s.KV, 60 * time.Millisecond}
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants?n="+randomSuffix(), nil, e.phone, ""); st != 200 {
+		t.Fatalf("list: %d %v", st, out)
+	}
+	var parts map[string]float64
+	for _, b := range strings.Split(l.String(), "\n") {
+		var m struct {
+			Msg   string             `json:"msg"`
+			Parts map[string]float64 `json:"parts"`
+		}
+		if json.Unmarshal([]byte(b), &m) == nil && m.Msg == "the owner's list" {
+			parts = m.Parts
+		}
+	}
+	for _, p := range []string{"index_ms", "records_ms", "decode_ms", "put_back_ms", "views_ms"} {
+		if _, ok := parts[p]; !ok {
+			t.Fatalf("the list's line says no %s: %v", p, parts)
+		}
+	}
+	if parts["records_ms"] < 60 || parts["index_ms"] >= 60 || parts["decode_ms"] >= 60 {
+		t.Fatalf("a slow read of the records isn't in its own part: %v", parts)
+	}
+}
