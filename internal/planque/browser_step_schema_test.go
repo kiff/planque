@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/kiff/planque/internal/browser"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // browseActSchema is browse_act's schema as planque registers it.
@@ -107,132 +108,59 @@ func TestABrowseActStepIsOneKindAndNamesItsRef(t *testing.T) {
 	}
 }
 
-// schemaWords are the keywords matchesKind reads, and description, which
-// decides nothing. One it doesn't know would pass every step unread.
-var schemaWords = []string{"additionalProperties", "description", "enum", "items", "maxItems", "minItems", "oneOf", "properties", "required", "type", "uniqueItems"}
-
-// unread is each keyword under schema that matchesKind doesn't read.
-func unread(schema map[string]any) []string {
-	var out []string
-	for word, v := range schema {
-		if !slices.Contains(schemaWords, word) {
-			out = append(out, word)
-		}
-		switch word {
-		case "oneOf":
-			for _, alt := range v.([]any) {
-				out = append(out, unread(alt.(map[string]any))...)
-			}
-		case "properties":
-			for _, p := range v.(map[string]any) {
-				out = append(out, unread(p.(map[string]any))...)
-			}
-		case "items":
-			out = append(out, unread(v.(map[string]any))...)
+// stepSchemas are browse_act's step kinds, each compiled on its own, and the step's schema whole (items), as a JSON
+// Schema validator reads them: every keyword is read as JSON Schema has it, never by a reader of our own, which can
+// pass a shape it doesn't read.
+func stepSchemas(t *testing.T) (kinds []*jsonschema.Schema, whole *jsonschema.Schema) {
+	t.Helper()
+	var raw string
+	for _, bt := range browserTools {
+		if bt.Name == browseAct {
+			raw = bt.Schema
 		}
 	}
-	return out
+	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("browse_act's schema isn't JSON: %v", err)
+	}
+	items := doc.(map[string]any)["properties"].(map[string]any)["steps"].(map[string]any)["items"].(map[string]any)
+	c := jsonschema.NewCompiler()
+	compile := func(url string, schema any) *jsonschema.Schema {
+		if err := c.AddResource(url, schema); err != nil {
+			t.Fatal(err)
+		}
+		sch, err := c.Compile(url)
+		if err != nil {
+			t.Fatalf("%s doesn't compile as JSON Schema: %v", url, err)
+		}
+		return sch
+	}
+	for i, k := range items["oneOf"].([]any) {
+		kinds = append(kinds, compile(fmt.Sprintf("kind%d.json", i), k))
+	}
+	return kinds, compile("step.json", items)
 }
 
-func TestEachWordOfTheStepsSchemaIsRead(t *testing.T) {
-	for _, k := range stepKinds(t) {
-		if words := unread(k); len(words) > 0 {
-			t.Errorf("matchesKind doesn't read %q", words)
+// kindsOf is how many of kinds take the step raw, and whether the step's schema whole takes it.
+func kindsOf(t *testing.T, kinds []*jsonschema.Schema, whole *jsonschema.Schema, raw string) (int, bool) {
+	t.Helper()
+	step, err := jsonschema.UnmarshalJSON(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, k := range kinds {
+		if k.Validate(step) == nil {
+			n++
 		}
 	}
-}
-
-// matchesKind is a step checked against one kind as JSON Schema reads it: a
-// key that the kind doesn't list is refused only where additionalProperties
-// is false, and an object that names no properties takes any.
-func matchesKind(step map[string]any, kind map[string]any) bool {
-	if alts, ok := kind["oneOf"].([]any); ok {
-		n := 0
-		for _, a := range alts {
-			if matchesKind(step, a.(map[string]any)) {
-				n++
-			}
-		}
-		return n == 1
-	}
-	props, ok := kind["properties"].(map[string]any)
-	if !ok {
-		return kind["additionalProperties"] != false
-	}
-	for _, r := range strs(kind["required"]) {
-		if _, ok := step[r]; !ok {
-			return false
-		}
-	}
-	for key, v := range step {
-		p, ok := props[key].(map[string]any)
-		if !ok {
-			if kind["additionalProperties"] == false {
-				return false
-			}
-			continue
-		}
-		switch p["type"] {
-		case "string":
-			if _, ok := v.(string); !ok {
-				return false
-			}
-		case "boolean":
-			if _, ok := v.(bool); !ok {
-				return false
-			}
-		case "object":
-			m, ok := v.(map[string]any)
-			if !ok || !matchesKind(m, p) {
-				return false
-			}
-		case "array":
-			items, ok := v.([]any)
-			if !ok || len(items) < int(p["minItems"].(float64)) || len(items) > int(p["maxItems"].(float64)) {
-				return false
-			}
-			each := p["items"].(map[string]any)
-			for i, it := range items {
-				if p["uniqueItems"] == true && slices.Contains(items[:i], it) {
-					return false
-				}
-				if each["type"] == "string" {
-					word, ok := it.(string)
-					if enum, listed := each["enum"].([]any); !ok || listed && !slices.Contains(enum, any(word)) {
-						return false
-					}
-					continue
-				}
-				m, ok := it.(map[string]any)
-				if !ok || !matchesKind(m, each) {
-					return false
-				}
-			}
-		}
-		if enum, ok := p["enum"].([]any); ok && !slices.Contains(enum, v) {
-			return false
-		}
-	}
-	return true
+	return n, whole.Validate(step) == nil
 }
 
 // Steps as a taf writes them: each valid one is exactly one kind, and each
 // one the schema refuses matches none.
 func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
-	kinds := stepKinds(t)
-	count := func(raw string) int {
-		var step map[string]any
-		if err := json.Unmarshal([]byte(raw), &step); err != nil {
-			t.Fatal(err)
-		}
-		n := 0
-		for _, k := range kinds {
-			if matchesKind(step, k) {
-				n++
-			}
-		}
-		return n
-	}
+	kinds, whole := stepSchemas(t)
 	for _, ok := range []string{
 		`{"fill":"f1","value":"Test","label":"Customer name"}`,
 		`{"fill":"f1","value":"Par","keys":true,"label":"City"}`,
@@ -257,8 +185,8 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		`{"click":"c1","label":"Next page","submits":false}`,
 		`{"press":"f1","key":"ArrowDown","label":"City","submits":false}`,
 	} {
-		if n := count(ok); n != 1 {
-			t.Errorf("%s matches %d kinds", ok, n)
+		if n, taken := kindsOf(t, kinds, whole, ok); n != 1 || !taken {
+			t.Errorf("%s matches %d kinds, taken %v", ok, n, taken)
 		}
 	}
 	for _, refused := range []string{
@@ -317,8 +245,8 @@ func TestBrowseActStepsAreReadAsExactlyOneKind(t *testing.T) {
 		// a form that isn't an object
 		`{"click":"c1","label":"Go","submits":true,"form":"post https://shop.example/"}`,
 	} {
-		if n := count(refused); n != 0 {
-			t.Errorf("%s matches %d kinds", refused, n)
+		if n, taken := kindsOf(t, kinds, whole, refused); n != 0 || taken {
+			t.Errorf("%s matches %d kinds, taken %v", refused, n, taken)
 		}
 	}
 }
@@ -344,7 +272,7 @@ func TestEachFormAReadMarksCanBeNamedByAStep(t *testing.T) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	kinds := stepKinds(t)
+	kinds, whole := stepSchemas(t)
 	shapes := map[string]bool{}
 	for _, f := range v.Forms {
 		for _, m := range f.Marks {
@@ -364,18 +292,8 @@ func TestEachFormAReadMarksCanBeNamedByAStep(t *testing.T) {
 			}
 			shapes[strings.Join(slices.Sorted(maps.Keys(keys)), " ")] = true
 			for _, step := range []string{`{"click":"c1","label":"Go","submits":true,"form":%s}`, `{"press":"f1","key":"Enter","label":"Go","submits":true,"form":%s}`} {
-				var said map[string]any
-				if err := json.Unmarshal([]byte(fmt.Sprintf(step, form)), &said); err != nil {
-					t.Fatal(err)
-				}
-				n := 0
-				for _, k := range kinds {
-					if matchesKind(said, k) {
-						n++
-					}
-				}
-				if n != 1 {
-					t.Errorf("%s: a step naming %s matches %d kinds", f.Name, form, n)
+				if n, taken := kindsOf(t, kinds, whole, fmt.Sprintf(step, form)); n != 1 || !taken {
+					t.Errorf("%s: a step naming %s matches %d kinds, taken %v", f.Name, form, n, taken)
 				}
 			}
 		}
