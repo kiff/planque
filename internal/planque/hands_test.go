@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -298,5 +299,17 @@ func TestAHostedHandOversEndReachesItsCallsRecord(t *testing.T) {
 	}
 	if got := askHands(t, e.s, g, handAsked{Op: op, Hand: hand}); got[0] != (handEnd{Op: op, State: handDone}) {
 		t.Fatalf("done: %+v", got)
+	}
+}
+
+// A record that can't be read now says so, for the whole question, and never as unknown: KIFF asks again, where unknown would
+// have it leave the row as nothing kept.
+func TestARecordThatCantBeReadIsNoUnknown(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	e.s.KV = failingReads{e.s.KV}
+	b, _ := json.Marshal(map[string]any{"hands": []handAsked{{Op: "op_any", Hand: "hh_any"}}})
+	if out, err := e.s.handsAnswer(context.Background(), g, b); !errors.Is(err, errHandsUnread) {
+		t.Fatalf("a store that can't be read: %v %v", out, err)
 	}
 }

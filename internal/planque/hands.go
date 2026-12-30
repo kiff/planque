@@ -38,6 +38,9 @@ const handUnknown = "unknown"
 
 var errHandsAsked = errors.New(`kiff/hands takes {"hands": [{"op", "hand"}]}, 1 to 20 of them, each with its op`)
 
+// errHandsUnread: a record couldn't be read now, so nothing is said of any, rather than unknown: ask again.
+var errHandsUnread = errors.New("planque couldn't read the calls' records now; nothing is said of them: ask again")
+
 // handAsked is one hand-over KIFF asks of: the operation it signed for the browse_hand call, and the hand's id that call
 // answered, to find one whose end isn't written yet.
 type handAsked struct {
@@ -65,26 +68,33 @@ func (s *Server) handsAnswer(ctx context.Context, g *Grant, params json.RawMessa
 		if a.Op == "" {
 			return nil, errHandsAsked
 		}
-		out = append(out, s.handEnded(ctx, g, a))
+		end, err := s.handEnded(ctx, g, a)
+		if err != nil {
+			return nil, errHandsUnread
+		}
+		out = append(out, end)
 	}
 	return map[string]any{"hands": out}, nil
 }
 
 // handEnded reads how a hand-over ended from its call's record. Where no end is written yet, it looks at the hand-over itself,
 // without using up the taf's read of it: one answered, or past its window, has its end written onto the record now, once, and
-// said; one still open waits. A record or a hand-over that can't be read, or isn't this connection's and this call's, is unknown.
-func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) handEnd {
+// said; one still open waits. A call of no record, or a hand-over that isn't this connection's and this call's, is unknown; a
+// record or a hand-over that can't be read now is an error, never unknown.
+func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) (handEnd, error) {
 	end := handEnd{Op: a.Op, State: handUnknown}
 	var op operation
-	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skOp(g.ID, a.Op), &op); err != nil {
-		return end
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skOp(g.ID, a.Op), &op); errors.Is(err, errNotFound) {
+		return end, nil
+	} else if err != nil {
+		return end, err
 	}
 	if op.Hand != nil {
 		end.State, end.Why = op.Hand.Outcome, op.Hand.Why
-		return end
+		return end, nil
 	}
 	if a.Hand == "" {
-		return end
+		return end, nil
 	}
 	pk := pkHostedHand(g.ID, a.Hand)
 	if chromeGrant(g) {
@@ -98,10 +108,13 @@ func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) handEnd {
 		h = chromeHand{Tenant: g.Tenant, Grant: g.ID, Op: a.Op, Outcome: handExpired}
 		s.noteHandOutcome(ctx, h)
 		end.State = handExpired
-		return end
+		return end, nil
+	}
+	if err != nil && !errors.Is(err, errNotFound) {
+		return end, err
 	}
 	if err != nil || h.Grant != g.ID || h.Op != a.Op || h.Tenant != g.Tenant {
-		return end
+		return end, nil
 	}
 	switch {
 	case h.Outcome != "":
@@ -113,11 +126,11 @@ func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) handEnd {
 		}
 	default:
 		end.State = handWaiting
-		return end
+		return end, nil
 	}
 	s.noteHandOutcome(ctx, h)
 	end.State, end.Why = h.Outcome, h.Why
-	return end
+	return end, nil
 }
 
 // handLapsed is whether a hand-over nobody answered is over: past its half hour, or, in the hosted browser, with its view no
