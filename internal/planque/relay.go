@@ -301,7 +301,7 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 	whole := g.whole()
 	for _, t := range g.inKIFF() {
 		if whole && moneyAccountOf(g) == "" && s.servedTool(g, t) {
-			listed = append(listed, t) // never served, or held by the money floor, so never listed (served.go, money_floor.go)
+			listed = append(listed, g.asRunning(t)) // never served, or held by the money floor, so never listed (served.go, money_floor.go)
 		}
 	}
 	outputs := s.relayOutputs(ctx, g, listed)
@@ -336,7 +336,11 @@ func (s *Server) relayTools(ctx context.Context, g *Grant) []mcp.Tool {
 		req, _ := schema["required"].([]any)
 		schema["required"] = append(req, IdempotencyArg)
 		b, _ := json.Marshal(schema)
-		out = append(out, mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: b, OutputSchema: outputs[t.Name]})
+		tool := mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: b, OutputSchema: outputs[t.Name]}
+		if _, own := g.ownTool(t); own {
+			tool.Meta = metaOwnTool
+		}
+		out = append(out, tool)
 	}
 	return out
 }
@@ -392,7 +396,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 		}
 		return refused(CodeWaitsForApproval, name+" waits for the owner's approval: it isn't usable yet")
 	}
-	tool := g.Tools[i]
+	tool := g.asRunning(g.Tools[i])
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
