@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
+	"github.com/kiff/planque/internal/store"
 )
 
 // siblingOf saves a copy of g as another taf's connection on the same
@@ -428,5 +430,118 @@ func TestTheFreshListsHashIsTheSharedFiles(t *testing.T) {
 	g := e.connect()
 	if st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/approve", map[string]any{"digest": g.Digest, "with_sha256": file.Cases[0].SHA256}, e.phone, ""); st != 400 {
 		t.Fatalf("with_sha256 on an approve that isn't fresh: %d %v", st, out)
+	}
+}
+
+// With the switch on, a fresh yes that would bring back another connection and names no list it was shown is refused,
+// worded, nothing changed; one over a list that moved is refused as before, and one over the list as it is goes on. A
+// connection alone on its list needs no hash: its yes can't move anything its card didn't name.
+//
+// Fails when a yes with no hash still moves a list nobody saw, or when one for a connection alone is refused.
+func TestAFreshYesThatBringsBackOthersNamesTheListItWasShown(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	siblingOf(t, e, first, "grt_mine", "Win-back offers")
+	signOut401(t, e, f, first)
+	e.s.FreshListSigned = true
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	moves := e.s.freshMovesFor(ctx, g)
+	if len(moves) != 2 {
+		t.Fatalf("the list: %+v; want the connection and its sibling", moves)
+	}
+	f.noName = false
+	if st, out := connectFreshWith(t, e, g, ""); st != 409 || out["code"] != CodeFreshListUnsigned || out["sign_in_url"] != nil {
+		t.Fatalf("a fresh yes naming no list: %d %v", st, out)
+	}
+	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
+		t.Fatalf("after a yes naming no list: %s, reconnect %v, fresh from %q", after.Status, after.Reconnect, after.FreshFrom)
+	}
+	if st, out := connectFreshWith(t, e, g, freshMovesSHA256(moves[:1])); st != 409 || out["code"] != CodeFreshListChanged {
+		t.Fatalf("a yes over a list that moved: %d %v", st, out)
+	}
+	if st, out := connectFreshWith(t, e, g, freshMovesSHA256(moves)); st != 200 {
+		t.Fatalf("a yes over the list as it is: %d %v", st, out)
+	}
+
+	// A connection alone on its list.
+	e2, f2 := newConnectorFixture(t)
+	f2.distinct, f2.noName = true, true
+	alone := connectConnector(t, e2, f2)
+	signOut401(t, e2, f2, alone)
+	e2.s.FreshListSigned = true
+	g2, _ := e2.s.loadGrant(ctx, tenant, alone.ID)
+	f2.noName = false
+	if st, out := connectFreshWith(t, e2, g2, ""); st != 200 {
+		t.Fatalf("a connection alone, its yes with no hash: %d %v", st, out)
+	}
+}
+
+// grantsUnread is a store whose read of an account's connections fails, while down is set.
+type grantsUnread struct {
+	store.KV
+	down bool
+}
+
+func (g *grantsUnread) Query(ctx context.Context, pk, prefix string) ([]store.Item, error) {
+	if g.down && prefix == "GRANT#" {
+		return nil, errors.New("the account's connections couldn't be read")
+	}
+	return g.KV.Query(ctx, pk, prefix)
+}
+
+// With the switch on, a yes with no hash is refused when the list can't be read, since nothing then says it's this
+// connection alone; read again, it goes on.
+//
+// Fails when a list that can't be read lets a yes with no hash through.
+func TestAFreshYesWithNoHashIsRefusedWhenItsListCantBeRead(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	siblingOf(t, e, first, "grt_mine", "Win-back offers")
+	signOut401(t, e, f, first)
+	e.s.FreshListSigned = true
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	f.noName = false
+	unread := &grantsUnread{KV: e.s.KV, down: true}
+	e.s.KV = unread
+	if st, out := connectFreshWith(t, e, g, ""); st != 503 || out["code"] != CodeFreshListUnsigned {
+		t.Fatalf("a yes with no hash on a list not read: %d %v", st, out)
+	}
+	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" {
+		t.Fatalf("after it: reconnect %v, fresh from %q", after.Reconnect, after.FreshFrom)
+	}
+}
+
+// A connection signed out after the fresh yes was on no list its person saw: confirmed, the sign-in brings back only those
+// its yes was given for.
+//
+// Fails when the move is worked out anew at the confirm, and takes one signed out since the yes.
+func TestAFreshYesBringsBackOnlyTheListItWasGivenFor(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	mine := siblingOf(t, e, first, "grt_mine", "Win-back offers")
+	signOut401(t, e, f, first)
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	moves := e.s.freshMovesFor(ctx, g)
+	f.noName = false
+	if st, out := connectFreshWith(t, e, g, freshMovesSHA256(moves)); st != 200 {
+		t.Fatalf("connect fresh: %d %v", st, out)
+	}
+	late := siblingOf(t, e, g, "grt_late", "Signed out after the yes")
+	code := e.signIn(f.callback + "&status=ACTIVE")
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants/"+first.ID+"/confirm", map[string]string{"confirm": code}, e.phone, "")
+	if st != 200 {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	if got := idsOf(out["grants"]); !slices.Equal(got, []string{first.ID, mine.ID}) {
+		t.Fatalf("the connections brought back: %v; want the yes's list alone", got)
+	}
+	if o, _ := e.s.loadGrant(ctx, tenant, late.ID); o.Status != StatusNeedsReconnect {
+		t.Fatalf("one signed out after the yes came back: %s", o.Status)
 	}
 }

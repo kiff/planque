@@ -141,6 +141,11 @@ type Local struct {
 	Options
 	// MaxSessions bounds the sessions open at once; 0 is 3.
 	MaxSessions int
+	// PlainOnly runs no browser at all: only a plain session starts, and any
+	// other is refused (ErrNoBrowser) before anything is launched. A worker
+	// that serves plain reads alone has nothing in it a page could break out
+	// of, so it serves any account's, one after another (Server.PlainOnly).
+	PlainOnly bool
 
 	mu   sync.Mutex
 	open map[string]*session
@@ -158,6 +163,10 @@ type Local struct {
 
 // ErrBusy: the worker runs its most sessions already.
 var ErrBusy = browser.ErrWorkerBusy
+
+// ErrNoBrowser is a start other than a plain one, refused by a worker that
+// runs no browser (Local.PlainOnly).
+var ErrNoBrowser = errors.New("this worker runs no browser: it serves plain reads alone")
 
 func (l *Local) limit() int {
 	if l.MaxSessions > 0 {
@@ -198,6 +207,9 @@ func (l *Local) Start(ctx context.Context, start browser.Start) (browser.Session
 	}
 	if start.Plain {
 		return l.startPlain(start)
+	}
+	if l.PlainOnly {
+		return nil, ErrNoBrowser
 	}
 	if start.Catalog {
 		return nil, errors.New("a catalog read is a plain read")

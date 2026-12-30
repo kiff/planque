@@ -318,6 +318,17 @@ before anything is sent. Both tools also read a product's GTIN (8, 12, 13
 or 14 digits with a valid check digit, all stated ones agreeing), maker's
 reference and brand.
 
+A worker can serve plain reads alone (`PLANQUE_WORKER_PLAIN_ONLY=1` on its
+side, never with `PLANQUE_WORKER_ONE_SESSION`): it launches no browser, and
+refuses every other start itself. With nothing in it that a page could break
+out of, it serves any account's plain read, one after another, with the
+same checks as above and no cookie, connection or answer kept from one to
+the next. planque sends plain reads there when `PLANQUE_PLAIN_URL` names it,
+reached with the browser worker's key and pin, and such a read then waits in
+no browser's line and counts as no browser task, so a product's look right
+after an open doesn't wait for a task of its own. Unset, a plain read starts
+on the browser worker, as before.
+
 With `catalog: true`, `browse_product_data` reads the product from the
 shop's own public catalog instead (contract 11; an older worker answers
 `browser_down` before anything is sent, and no other tool takes

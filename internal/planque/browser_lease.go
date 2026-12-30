@@ -168,6 +168,17 @@ func withPlainRead(ctx context.Context) context.Context {
 	return context.WithValue(ctx, plainReadKey{}, true)
 }
 
+type ownWorkerKey struct{}
+
+// withOwnWorker marks a plain read's lease as one served by the worker for
+// plain reads alone (Server.PlainBrowser): it waits in no browser's line and
+// counts as no browser in the pool, since it takes none of their tasks.
+func withOwnWorker(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownWorkerKey{}, true)
+}
+
+func onOwnWorker(ctx context.Context) bool { return ctx.Value(ownWorkerKey{}) != nil }
+
 // slotKeys are the leases a session of the account may take, any free one.
 func (s *Server) slotKeys(ctx context.Context) []string {
 	if ctx.Value(plainReadKey{}) != nil {
@@ -185,7 +196,7 @@ func (s *Server) slotKeys(ctx context.Context) []string {
 // at KIFF before anything starts: a hold KIFF refuses or doesn't answer
 // frees the slot at once and answers a *creditsRefusal.
 func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []string, until time.Time) (*browserLease, time.Duration, error) {
-	if s.BrowserHolds {
+	if s.BrowserHolds && !onOwnWorker(ctx) {
 		if grant := lineGrantOf(ctx); grant != "" {
 			// A taf's call takes its turn in the line (browser_line.go).
 			l, left, err := s.takeInLine(ctx, tenant, grant, sites, until)
@@ -197,7 +208,7 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 	}
 	l, left, err := s.takeBrowserSlot(ctx, tenant, sites, until)
 	if err != nil || !s.BrowserHolds {
-		if err == nil {
+		if err == nil && !onOwnWorker(ctx) {
 			s.poolRun(ctx, l, until)
 		}
 		return l, left, err
@@ -207,8 +218,10 @@ func (s *Server) takeBrowserLease(ctx context.Context, tenant string, sites []st
 		return nil, 0, err
 	}
 	// Only a session with its credits held is in the pool: one KIFF refused
-	// never raises the task count.
-	s.poolRun(ctx, l, until)
+	// never raises the task count. A read on its own worker is in none.
+	if !onOwnWorker(ctx) {
+		s.poolRun(ctx, l, until)
+	}
 	return l, 0, nil
 }
 

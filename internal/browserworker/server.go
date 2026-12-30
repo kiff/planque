@@ -53,6 +53,11 @@ type Server struct {
 	// no browser, so nothing can break out of it: it's served alone, like any
 	// other, and the worker then takes the next start.
 	OneSession bool
+	// PlainOnly serves plain sessions (browser.Start.Plain) alone: any other
+	// start is refused before it's claimed, and the worker's Local runs no
+	// browser either (Local.PlainOnly). It never has OneSession: with no
+	// browser in it, nothing of one read can reach the next.
+	PlainOnly bool
 	// Ended is called once, in its own goroutine, when OneSession's session
 	// has ended.
 	Ended func()
@@ -290,6 +295,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		// doesn't know (an older worker than planque), never a value.
 		s.log().Warn("session not started: bad body", logerr.Err(err), slog.Int("contract", browser.Contract))
 		writeErr(w, http.StatusBadRequest, "bad body: "+err.Error())
+		return
+	}
+	if s.PlainOnly && !in.Plain {
+		s.log().Warn("session not started: this worker serves plain reads alone")
+		writeErr(w, http.StatusBadRequest, ErrNoBrowser.Error())
 		return
 	}
 	if !s.claim() {

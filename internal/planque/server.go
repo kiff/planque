@@ -108,6 +108,10 @@ type Server struct {
 	// Browser drives a browser grant's browser (kiff/planque#86); nil, no
 	// browser call runs. Evidence keeps its screenshots; nil, none are.
 	Browser browser.Worker
+	// PlainBrowser is a worker for plain reads alone (browse_product_data):
+	// it runs no browser, so a product's look never waits for a browser task
+	// of its own. Nil, a plain read starts on Browser, as before.
+	PlainBrowser browser.Worker
 	// BrowserOffer is which accounts Browser is offered to
 	// (PLANQUE_BROWSER_OFFER, BrowserOfferFrom): every account (All), or only
 	// Tenants. Neither, it's offered to none, even with a worker configured.
@@ -166,6 +170,10 @@ type Server struct {
 	// the next (browser_pace.go), so the worker may run a second task, kept
 	// warm.
 	BrowserWarm bool
+	// FreshListSigned (PLANQUE_FRESH_LIST_SIGNED=on) refuses a fresh yes that would bring back any connection but its own
+	// and carries no hash of the list it was shown (with_sha256): once every app that gives a fresh yes sends it, a yes
+	// never moves a list nobody saw. Off, such a yes is taken, so an app from before the list isn't cut off.
+	FreshListSigned bool
 	// BrowserDownloads are the accounts whose hosted browser keeps the
 	// files a page gives, in the grant's store (browser_files.go;
 	// PLANQUE_BROWSER_DOWNLOADS=tenants:a,b). None when unset.
@@ -317,6 +325,8 @@ type Server struct {
 	// worker is the browser worker's contract as last checked
 	// (browser_worker.go), at most once a minute.
 	worker workerCheck
+	// plainWorkerCheck is PlainBrowser's state, kept as worker is.
+	plainWorkerCheck workerCheck
 	// ProofTestTenants are the accounts a robot test user runs
 	// (PLANQUE_PROOF_TEST_TENANTS, test_tenants.go): they take no live
 	// Stripe key, and none of their tafs pays (browse_pay).
