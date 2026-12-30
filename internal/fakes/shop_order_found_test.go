@@ -40,21 +40,28 @@ func (f *findingCharger) Charge(ctx context.Context, c ChargeCard, amount int64,
 	return got, err
 }
 
-func (f *findingCharger) FindOrder(_ context.Context, orderURL string) (Charged, int64, string, bool, error) {
+func (f *findingCharger) FindOrder(_ context.Context, orderPath string) (OrderFound, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.lookedUp = append(f.lookedUp, orderURL)
+	f.lookedUp = append(f.lookedUp, orderPath)
 	if f.unread {
-		return Charged{}, 0, "", false, errors.New("Stripe couldn't be reached")
+		return OrderFound{}, errors.New("Stripe couldn't be reached")
 	}
-	got, ok := f.byURL[orderURL]
-	return got, f.amounts[orderURL], "EUR", ok, nil
+	for u, got := range f.byURL {
+		if strings.HasSuffix(u, orderPath) {
+			if got.Captured {
+				return OrderFound{Paid: true, Authorization: got.Authorization, Amount: f.amounts[u], Currency: "EUR"}, nil
+			}
+			return OrderFound{Declined: !got.Approved}, nil
+		}
+	}
+	return OrderFound{}, nil
 }
 
-// Invariant: an order's page says how its payment ended, by the payment provider's record, on any copy of the shop: a copy
-// that never held the order says it's paid, with the same number and total its receipt gave, and pays nothing again; a
-// declined one says so; one no charge named says that the shop has no payment for it; and where the record can't be read,
-// it can't say, and never says that nothing was paid.
+// Invariant: an order's page says how its payment ended, by the payment provider's record, on any copy of the shop and on
+// any host it's asked on: a copy that never held the order says it's placed, with the same number and total its receipt
+// gave, and pays nothing again; a declined one says so; and one no charge named, or where the record can't be read, can't
+// say, and never says that nothing was paid.
 func TestACopyOfTheShopThatNeverHeldAnOrderSaysHowItsPaymentEnded(t *testing.T) {
 	f := &findingCharger{}
 	took, other := shopWith(f), shopWith(f)
@@ -108,12 +115,20 @@ func TestACopyOfTheShopThatNeverHeldAnOrderSaysHowItsPaymentEnded(t *testing.T) 
 	}
 	use(other)
 	for _, path := range []string{paid, paid + "/done"} {
-		if st, _, body := ask(path, nil); st != http.StatusOK || !strings.Contains(body, "This order was paid: order "+number+", total 3.75 EUR.") {
+		if st, _, body := ask(path, nil); st != http.StatusOK || !strings.Contains(body, "Order "+number+" placed. Total 3.75 EUR.") {
 			t.Errorf("%s on a copy that never held it: %d %s", path, st, body)
 		}
 	}
-	if st, _, body := ask(paid+"/place", card); st != http.StatusOK || !strings.Contains(body, "was paid") || len(f.asked) != 1 {
+	if st, _, body := ask(paid+"/place", card); st != http.StatusOK || !strings.Contains(body, "placed") || len(f.asked) != 1 {
 		t.Errorf("a second press on a copy that never held it: %d, %d charges, %s", st, len(f.asked), body)
+	}
+	// Asked on another host, as a shop's own domain and its platform's name are: the order is found by its path.
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+paid, nil)
+	req.Host = "another.example"
+	if res, err := c.Do(req); err != nil || res.StatusCode != http.StatusOK {
+		t.Errorf("asked on another host: %v %v", res, err)
+	} else {
+		res.Body.Close()
 	}
 
 	use(took)
@@ -124,16 +139,27 @@ func TestACopyOfTheShopThatNeverHeldAnOrderSaysHowItsPaymentEnded(t *testing.T) 
 	_, _, _ = ask(declined+"/place", card)
 	never := order()
 	use(other)
-	for path, says := range map[string]string{declined: "payment was declined", never: "This shop has no payment for this order."} {
-		if st, _, body := ask(path, nil); st != http.StatusNotFound || !strings.Contains(body, says) || strings.Contains(body, "was paid") {
+	for path, says := range map[string]string{declined: "payment was declined", never: "can't say whether it was paid", "/order/not-a-visit-of-ours": "can't say whether it was paid"} {
+		if st, _, body := ask(path, nil); st != http.StatusNotFound || !strings.Contains(body, says) || strings.Contains(body, "Thank you") || strings.Contains(body, "nothing was paid") {
 			t.Errorf("%s: %d %s, want %q", path, st, body, says)
 		}
 	}
 	f.mu.Lock()
+	asked := len(f.lookedUp)
 	f.unread = true
 	f.mu.Unlock()
 	if st, _, body := ask(paid, nil); st != http.StatusNotFound || !strings.Contains(body, "can't say whether it was paid") || strings.Contains(body, "nothing was paid") {
 		t.Errorf("the record unread: %d %s", st, body)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range f.lookedUp {
+		if strings.Contains(p, "not-a-visit-of-ours") {
+			t.Errorf("an id that isn't a visit's was looked up: %q", p)
+		}
+	}
+	if len(f.lookedUp) != asked+1 {
+		t.Errorf("lookups: %d, want %d", len(f.lookedUp), asked+1)
 	}
 }
 
@@ -170,12 +196,35 @@ func TestTheChargerFindsAnOrdersAuthorizationByItsAddress(t *testing.T) {
 	}
 	f.listedNext = []map[string]any{{"id": "iauth_mine", "amount": 375, "currency": "eur", "approved": true, "status": "closed", "merchant_data": map[string]any{"url": m.URL}}}
 	f.mu.Unlock()
-	got, amount, currency, ok, err := c.FindOrder(ctx, m.URL)
-	if err != nil || !ok || got.Authorization != "iauth_mine" || !got.Captured || amount != 375 || currency != "EUR" {
-		t.Fatalf("found %+v %d %s %v %v", got, amount, currency, ok, err)
+	got, err := c.FindOrder(ctx, "/order/v1")
+	if err != nil || !got.Paid || got.Authorization != "iauth_mine" || got.Amount != 375 || got.Currency != "EUR" {
+		t.Fatalf("found %+v %v", got, err)
 	}
-	if _, _, _, ok, err := c.FindOrder(ctx, "https://shop.example/order/nobody"); ok || err != nil {
-		t.Errorf("an order nothing named: %v %v", ok, err)
+	if got, err := c.FindOrder(ctx, "/order/nobody"); got.Paid || got.Declined || err != nil {
+		t.Errorf("an order nothing named: %+v %v", got, err)
+	}
+	// A payment still at work is no decline; refused alone is; a captured one wins over a refused one.
+	f.mu.Lock()
+	f.listed = []map[string]any{
+		{"id": "iauth_work", "amount": 375, "currency": "eur", "approved": true, "status": "pending", "merchant_data": map[string]any{"url": "https://x.example/order/v3"}},
+		{"id": "iauth_no", "amount": 375, "currency": "eur", "approved": false, "status": "closed", "merchant_data": map[string]any{"url": "https://x.example/order/v3"}},
+		{"id": "iauth_no2", "amount": 375, "currency": "eur", "approved": false, "status": "closed", "merchant_data": map[string]any{"url": "https://x.example/order/v4"}},
+		{"id": "iauth_yes", "amount": 375, "currency": "eur", "approved": true, "status": "closed", "merchant_data": map[string]any{"url": "https://x.example/order/v4"}},
+	}
+	f.listedNext = nil
+	f.mu.Unlock()
+	if got, err := c.FindOrder(ctx, "/order/v3"); got.Paid || got.Declined || err != nil {
+		t.Errorf("a payment at work: %+v %v", got, err)
+	}
+	if got, err := c.FindOrder(ctx, "/order/v4"); !got.Paid || got.Authorization != "iauth_yes" || err != nil {
+		t.Errorf("refused, then captured: %+v %v", got, err)
+	}
+	// A search cut short is an error, never "none".
+	f.mu.Lock()
+	f.endless = true
+	f.mu.Unlock()
+	if got, err := c.FindOrder(ctx, "/order/elsewhere"); err == nil || got.Paid || got.Declined {
+		t.Errorf("a search cut short: %+v %v", got, err)
 	}
 	read := 0
 	for _, s := range f.sent {

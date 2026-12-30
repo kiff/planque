@@ -165,26 +165,29 @@ func (s *Shop) orderPages(mux *http.ServeMux, page func(title, body string) stri
 <button>Continue to payment</button></form>`))
 	}
 	// An order this copy of the shop doesn't hold: one past its two hours, or one another copy took, which may have been
-	// paid there. With a charger that reads the payment provider's record (OrderFinder), it says what that record holds of
-	// the order: paid, declined, or no payment at all. Without one, or where the record can't be read, it says what it
-	// knows, that this visit charged nothing, and never that nothing was paid.
+	// paid there. With a charger that reads the payment provider's record (OrderFinder), an order the record says was paid
+	// is said so, as its receipt says it, and one whose every charge was refused is said declined. Anything else (no
+	// record of it, a payment still at work, a record it couldn't read whole, a busy lookup, an id that isn't one of its
+	// visits') says what it knows, that this page can't say whether it was paid and charged nothing, never that nothing
+	// was paid.
 	gone := func(w http.ResponseWriter, r *http.Request) {
-		if f, ok := s.Charger.(OrderFinder); ok {
+		visit := r.PathValue("visit")
+		if f, ok := s.Charger.(OrderFinder); ok && visitID(visit) && s.lookups.TryLock() {
 			ctx, cancel := context.WithTimeout(r.Context(), orderFind)
-			got, amount, currency, found, err := f.FindOrder(ctx, orderURL(r, r.PathValue("visit")))
+			got, err := f.FindOrder(ctx, "/order/"+visit)
 			cancel()
+			s.lookups.Unlock()
 			switch {
-			case err == nil && found && got.Captured:
-				fmt.Fprint(w, page("Your order", `<p>This order was paid: order `+html.EscapeString(orderNumber(got.Authorization))+`, total `+
-					fmt.Sprintf("%d.%02d", amount/100, amount%100)+` `+html.EscapeString(currency)+`.</p>`))
+			case err == nil && got.Paid:
+				total := ""
+				if got.Amount > 0 {
+					total = fmt.Sprintf(" Total %d.%02d %s.", got.Amount/100, got.Amount%100, html.EscapeString(got.Currency))
+				}
+				fmt.Fprint(w, page("Thank you", `<p>Thank you. Order `+html.EscapeString(orderNumber(got.Authorization))+` placed.`+total+`</p>`))
 				return
-			case err == nil && found:
+			case err == nil && got.Declined:
 				w.WriteHeader(http.StatusNotFound)
 				fmt.Fprint(w, page("Your order", `<p>This order's payment was declined, so it isn't placed.</p><a href=/order>Start again</a>`))
-				return
-			case err == nil:
-				w.WriteHeader(http.StatusNotFound)
-				fmt.Fprint(w, page("Your order", `<p>This shop has no payment for this order.</p><a href=/order>Start again</a>`))
 				return
 			}
 		}
@@ -310,6 +313,12 @@ const orderFind = 5 * time.Second
 // orderURL is an order's own address, as its charge names it to the payment provider and a page finds it back: the same
 // on every copy of the shop, whichever took it.
 func orderURL(r *http.Request, visit string) string { return "https://" + r.Host + "/order/" + visit }
+
+// visitID says id has the shape of a visit's id as keepOrder makes it (rand.Text, in small letters), so a lookup at the
+// payment provider runs only for one of the shop's own, never for any word in an address.
+func visitID(id string) bool {
+	return len(id) == 26 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz234567") == ""
+}
 
 // orderNumber is an order's number, from its charge's authorization, so every copy of the shop gives the same one: "A-" and
 // the authorization id's last eight letters.

@@ -34,6 +34,8 @@ type stripeHelpers struct {
 	oldCard, noCase, noPermit, twoPayments, earlierAuth bool
 	// listed and listedNext are the two pages of the last day's authorizations, on the shop's test account.
 	listed, listedNext []map[string]any
+	// endless says there's always another page.
+	endless bool
 }
 
 // card is the fake's test Issuing card as Stripe lists it.
@@ -89,6 +91,9 @@ func (f *stripeHelpers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		page, more := f.listed, len(f.listedNext) > 0
 		if r.URL.Query().Get("starting_after") != "" {
 			page, more = f.listedNext, false
+		}
+		if f.endless {
+			page, more = []map[string]any{{"id": "iauth_x", "merchant_data": map[string]any{"url": "https://x.example/order/other"}}}, true
 		}
 		f.mu.Unlock()
 		if acct != "acct_test1" {

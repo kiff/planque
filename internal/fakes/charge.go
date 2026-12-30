@@ -22,9 +22,19 @@ type Charger interface {
 }
 
 // OrderFinder is a charger that can say, from the payment provider's own record, how the charge for an order ended: the
-// one whose merchant data named the order's address (Merchant.URL). ok is false where no charge named it.
+// one whose merchant data named the order's address (Merchant.URL), matched by its path, whatever host it was asked on.
 type OrderFinder interface {
-	FindOrder(ctx context.Context, orderURL string) (found Charged, amount int64, currency string, ok bool, err error)
+	FindOrder(ctx context.Context, orderPath string) (OrderFound, error)
+}
+
+// OrderFound is what the provider's record says of an order: Paid, with its authorization and the amount it shows (0 where
+// it shows none), or Declined, every charge that named it refused. Neither is "not known": none found, a payment still at
+// work, or a search cut short.
+type OrderFound struct {
+	Paid, Declined bool
+	Authorization  string
+	Amount         int64
+	Currency       string
 }
 
 // ChargeCard is what the shop keeps of a card to find it: its last four
@@ -191,19 +201,25 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 // orderLookBack is how far back FindOrder reads, and orderPages the most pages of authorizations it reads in each account.
 const (
 	orderLookBack = 24 * time.Hour
-	orderPages    = 5
+	orderPages    = 3
 )
 
-// FindOrder reads, in each account, the authorizations of the last day, newest first, and gives the one whose merchant data
-// names orderURL: captured where it was approved and its money taken (status closed), declined otherwise. A live one is
-// never taken for a test order's.
-func (c *StripeCharger) FindOrder(ctx context.Context, orderURL string) (Charged, int64, string, bool, error) {
+// errOrderNotRead is a search that couldn't read all it had to: a page past orderPages. Its order is "not known".
+var errOrderNotRead = errors.New("the provider's record of the last day is longer than it reads")
+
+// FindOrder reads, in every account, the authorizations of the last day, and weighs every one whose merchant data names an
+// address ending in orderPath: one approved and closed is paid, and wins over any other; one approved and not closed is a
+// payment still at work, so the order isn't known yet; refused ones alone say it was declined. A live one is never taken
+// for a test order's. A search cut short is an error, never "none".
+func (c *StripeCharger) FindOrder(ctx context.Context, orderPath string) (OrderFound, error) {
 	now := time.Now()
 	if c.Now != nil {
 		now = c.Now()
 	}
+	var out OrderFound
+	declined, atWork := false, false
 	for _, acct := range c.Accounts {
-		after := ""
+		after, whole := "", false
 		for range orderPages {
 			q := url.Values{}
 			q.Set("created[gte]", strconv.FormatInt(now.Add(-orderLookBack).Unix(), 10))
@@ -226,20 +242,37 @@ func (c *StripeCharger) FindOrder(ctx context.Context, orderURL string) (Charged
 				HasMore bool `json:"has_more"`
 			}
 			if err := c.do(ctx, http.MethodGet, "/v1/issuing/authorizations?"+q.Encode(), acct, nil, &page); err != nil {
-				return Charged{}, 0, "", false, err
+				return OrderFound{}, err
 			}
 			for _, a := range page.Data {
-				if a.MerchantData.URL == orderURL && !a.Livemode {
-					return Charged{Authorization: a.ID, Approved: a.Approved, Captured: a.Approved && a.Status == "closed"}, a.Amount, strings.ToUpper(a.Currency), true, nil
+				if a.Livemode || !strings.HasSuffix(a.MerchantData.URL, orderPath) {
+					continue
+				}
+				switch {
+				case a.Approved && a.Status == "closed":
+					if !out.Paid {
+						out = OrderFound{Paid: true, Authorization: a.ID, Amount: a.Amount, Currency: strings.ToUpper(a.Currency)}
+					}
+				case a.Approved:
+					atWork = true
+				default:
+					declined = true
 				}
 			}
 			if !page.HasMore || len(page.Data) == 0 {
+				whole = true
 				break
 			}
 			after = page.Data[len(page.Data)-1].ID
 		}
+		if !whole && !out.Paid {
+			return OrderFound{}, errOrderNotRead
+		}
 	}
-	return Charged{}, 0, "", false, nil
+	if !out.Paid && declined && !atWork {
+		out.Declined = true
+	}
+	return out, nil
 }
 
 // issuingCard is what the charger reads of an Issuing card: never its
