@@ -610,8 +610,8 @@ func (s *Server) answerSend(w http.ResponseWriter, r *http.Request, g *Grant, re
 	}
 	_, to, _ := sendOrigin(rec.Send.Origin)
 	if page == nil && why == sendNotKnown {
-		// Let go, and its answer lost: it may have reached the site, so it's never said not to have been sent.
-		writeJSON(w, http.StatusConflict, map[string]any{"sent": false, "code": codeSendNotKnown, "title": l.SendNotKnown, "words": l.SendNotKnownNote})
+		// Let go, and its answer lost: it may have reached the site, so it's never said not to have been sent, nor sent.
+		writeJSON(w, http.StatusConflict, map[string]any{"code": codeSendNotKnown, "title": l.SendNotKnown, "words": l.SendNotKnownNote})
 		return
 	}
 	if page == nil {

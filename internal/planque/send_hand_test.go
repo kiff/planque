@@ -659,7 +659,7 @@ func TestASendThatMayHaveGoneIsNeverSaidToHaveLapsed(t *testing.T) {
 	_ = json.Unmarshal(raw, &said)
 	l := words.For("en")
 	// Its person is told nobody knows whether it went, and to look before sending it again: never that nothing was sent.
-	if st == 200 || said["code"] != codeSendNotKnown || said["title"] != l.SendNotKnown || said["words"] != l.SendNotKnownNote {
+	if _, says := said["sent"]; st == 200 || says || said["code"] != codeSendNotKnown || said["title"] != l.SendNotKnown || said["words"] != l.SendNotKnownNote {
 		t.Fatalf("Send it, its answer lost: %d %s", st, raw)
 	}
 	// And the run that waits for it is told nothing: no answer it takes is true of this send.
