@@ -483,3 +483,27 @@ func TestAFormMarkNamesItsFieldsExactly(t *testing.T) {
 		}
 	}
 }
+
+// A step that names a form with fewer keys than the read's is told the read's form whole, every key it has: a refusal that showed
+// its method and action alone read the same as the step's own form, and a taf sent it again unmended.
+func TestAFormRefusedIsSaidWholeAsTheReadGivesIt(t *testing.T) {
+	mark := FormMark{Method: "post", Action: "https://shop.example/cart", Enctype: FormURLEncoded, Fields: map[string]int{"item": 1, "quantity": 1}}
+	page := Page{Controls: []Control{{Ref: "c1", Label: "Add to cart", Submits: true, Form: &mark}}}
+	var st Step
+	if err := json.Unmarshal([]byte(`{"click":"c1","label":"Add to cart","submits":true,"form":{"action":"https://shop.example/cart","method":"post"}}`), &st); err != nil {
+		t.Fatal(err)
+	}
+	code, why := Matches(page, st)
+	whole, _ := json.Marshal(mark)
+	if code != CodeFormMismatch || !strings.Contains(why, "c1 sends "+string(whole)+", not ") {
+		t.Fatalf("%s: %s", code, why)
+	}
+	// Said as the read gives it, the step matches.
+	var again Step
+	if err := json.Unmarshal([]byte(`{"click":"c1","label":"Add to cart","submits":true,"form":`+string(whole)+`}`), &again); err != nil {
+		t.Fatal(err)
+	}
+	if code, why := Matches(page, again); code != "" {
+		t.Fatalf("the read's own form: %s %s", code, why)
+	}
+}

@@ -1704,11 +1704,9 @@ func formOff(step Step, ref string, mark *FormMark, sends bool) (code, why strin
 		if len(said) > 300 {
 			said = said[:300] + "…"
 		}
-		sends := fmt.Sprintf("{\"method\":%q,\"action\":%q}", mark.Method, mark.Action)
-		if mark.HostOnly() {
-			b, _ := json.Marshal(mark)
-			sends = string(b)
-		}
+		// The read's mark whole, every key it has, as the owner's Chrome says it: one cut to its method and action reads the
+		// same as a step that left out its enctype and fields, and a taf can't see what to mend.
+		sends, _ := json.Marshal(mark)
 		return CodeFormMismatch, fmt.Sprintf("%s sends %s, not %s", ref, sends, said)
 	}
 	return "", ""
