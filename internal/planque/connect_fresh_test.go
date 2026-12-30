@@ -423,3 +423,48 @@ func TestTheFreshListsHashIsTheSharedFiles(t *testing.T) {
 		t.Fatalf("with_sha256 on an approve that isn't fresh: %d %v", st, out)
 	}
 }
+
+// With the switch on, a fresh yes that would bring back another connection and names no list it was shown is refused,
+// worded, nothing changed; one over a list that moved is refused as before, and one over the list as it is goes on. A
+// connection alone on its list needs no hash: its yes can't move anything its card didn't name.
+//
+// Fails when a yes with no hash still moves a list nobody saw, or when one for a connection alone is refused.
+func TestAFreshYesThatBringsBackOthersNamesTheListItWasShown(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	ctx := context.Background()
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	siblingOf(t, e, first, "grt_mine", "Win-back offers")
+	signOut401(t, e, f, first)
+	e.s.FreshListSigned = true
+	g, _ := e.s.loadGrant(ctx, tenant, first.ID)
+	moves := e.s.freshMovesFor(ctx, g)
+	if len(moves) != 2 {
+		t.Fatalf("the list: %+v; want the connection and its sibling", moves)
+	}
+	f.noName = false
+	if st, out := connectFreshWith(t, e, g, ""); st != 409 || out["code"] != CodeFreshListUnsigned || out["sign_in_url"] != nil {
+		t.Fatalf("a fresh yes naming no list: %d %v", st, out)
+	}
+	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
+		t.Fatalf("after a yes naming no list: %s, reconnect %v, fresh from %q", after.Status, after.Reconnect, after.FreshFrom)
+	}
+	if st, out := connectFreshWith(t, e, g, freshMovesSHA256(moves[:1])); st != 409 || out["code"] != CodeFreshListChanged {
+		t.Fatalf("a yes over a list that moved: %d %v", st, out)
+	}
+	if st, out := connectFreshWith(t, e, g, freshMovesSHA256(moves)); st != 200 {
+		t.Fatalf("a yes over the list as it is: %d %v", st, out)
+	}
+
+	// A connection alone on its list.
+	e2, f2 := newConnectorFixture(t)
+	f2.distinct, f2.noName = true, true
+	alone := connectConnector(t, e2, f2)
+	signOut401(t, e2, f2, alone)
+	e2.s.FreshListSigned = true
+	g2, _ := e2.s.loadGrant(ctx, tenant, alone.ID)
+	f2.noName = false
+	if st, out := connectFreshWith(t, e2, g2, ""); st != 200 {
+		t.Fatalf("a connection alone, its yes with no hash: %d %v", st, out)
+	}
+}

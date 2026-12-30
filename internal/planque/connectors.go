@@ -2104,6 +2104,10 @@ type freshMove struct {
 // CodeFreshListChanged: the connections a fresh yes brings back aren't the list it signed.
 const CodeFreshListChanged = "fresh_list_changed"
 
+// CodeFreshListUnsigned: a fresh yes that would bring back other connections names no list it was shown
+// (Server.FreshListSigned).
+const CodeFreshListUnsigned = "fresh_list_unsigned"
+
 // freshMovesSHA256 is the hash a fresh yes signs of the connections it brings back: sha256, in lowercase hex, of each one's
 // id, a tab, its taf's name and a line break, in the list's order, as UTF-8. A taf's name is a label, which holds no control
 // character, so no tab or line break of one can stand for another entry. Every phone writes it so, from the list it drew

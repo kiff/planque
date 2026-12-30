@@ -170,6 +170,10 @@ type Server struct {
 	// the next (browser_pace.go), so the worker may run a second task, kept
 	// warm.
 	BrowserWarm bool
+	// FreshListSigned (PLANQUE_FRESH_LIST_SIGNED=on) refuses a fresh yes that would bring back any connection but its own
+	// and carries no hash of the list it was shown (with_sha256): once every app that gives a fresh yes sends it, a yes
+	// never moves a list nobody saw. Off, such a yes is taken, so an app from before the list isn't cut off.
+	FreshListSigned bool
 	// BrowserDownloads are the accounts whose hosted browser keeps the
 	// files a page gives, in the grant's store (browser_files.go;
 	// PLANQUE_BROWSER_DOWNLOADS=tenants:a,b). None when unset.

@@ -2881,7 +2881,14 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		}
 		// The list the phone drew and signed is the one this yes moves, or nothing is: worked out again now, by the rule
 		// that moves them (movesFresh), and refused where it moved since it was read.
-		if req.WithSHA256 != "" && freshMovesSHA256(s.freshMovesFor(r.Context(), g)) != req.WithSHA256 {
+		moves := s.freshMovesFor(r.Context(), g)
+		// A yes that names no list moves only what its card can't have hidden: this connection alone. Any other it would
+		// bring back was on a list its person had to be shown, and the yes says which by its hash.
+		if req.WithSHA256 == "" && s.FreshListSigned && len(moves) > 1 {
+			writeWorded(w, http.StatusConflict, CodeFreshListUnsigned, "this yes doesn't say which connections it brings back, and others would come back with this one: nothing was granted; update the app and say yes again", said.NotThis)
+			return
+		}
+		if req.WithSHA256 != "" && freshMovesSHA256(moves) != req.WithSHA256 {
 			writeWorded(w, http.StatusConflict, CodeFreshListChanged, "the connections this yes brings back changed since they were read: nothing was granted", said.NotThis)
 			return
 		}

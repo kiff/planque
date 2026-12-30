@@ -48,6 +48,7 @@ PLANQUE_EVAL_CONNECTOR_URL	own	a shop of ours, for tests
 PLANQUE_EVENT_URL	each	what happens in an app goes to its own tafs cloud
 PLANQUE_EVIDENCE	same
 PLANQUE_FILE_HOST	each	the host its own connection service keeps files on
+PLANQUE_FRESH_LIST_SIGNED	same
 PLANQUE_GOOGLE_PICKER_KEY	own	Google's picker is set up for one address
 PLANQUE_GOOGLE_PROJECT_NUMBER	own	Google's picker is set up for one address
 PLANQUE_GPC_URL	own	read with the same key as the pictures' yes

@@ -637,7 +637,8 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		// One hosted session at a time across accounts, a site's spacing
 		// handed from each to the next: what lets the browser worker run a
 		// second task, kept warm (deploy/browserworker/aws.sh, BROWSER_TASKS).
-		BrowserWarm: strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_WARM")) == "on",
+		BrowserWarm:     strings.TrimSpace(os.Getenv("PLANQUE_BROWSER_WARM")) == "on",
+		FreshListSigned: strings.TrimSpace(os.Getenv("PLANQUE_FRESH_LIST_SIGNED")) == "on",
 		// The accounts whose hosted browser keeps downloads, listed.
 		BrowserDownloads: refundTenants(os.Getenv("PLANQUE_BROWSER_DOWNLOADS")),
 		// The accounts whose calls are refused on a pin difference: tenants:a,b, or all.
