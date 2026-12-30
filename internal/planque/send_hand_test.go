@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/stepkey"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // The held send, handed to the person (send_hand.go, and the tests its design
@@ -633,12 +636,35 @@ func TestASendWhoseCallCantSaySoFirstSendsNothing(t *testing.T) {
 // window and margin, and its call's record keeps the send let go with no end.
 func TestASendThatMayHaveGoneIsNeverSaidToHaveLapsed(t *testing.T) {
 	e, g := sendEnv(t)
+	sink := &noteSink{}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+	e.s.HandNotes = &HandNotes{Signer: stepkey.Local{Key: mustKey(t)}, URL: srv.URL + "/v1/planque/hands"}
 	e.b.ReleaseLost = true
 	hand := e.handed(g)
+	// The hand-over a run waits on, as a call of that run's makes it.
+	var h chromeHand
+	it, err := getDoc(context.Background(), e.s.KV, pkHostedHand(g.ID, hand), "-", &h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.AgentRun = "run_waits"
+	if err := putDoc(context.Background(), e.s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL}, h, store.Cond{Ver: &it.Ver}); err != nil {
+		t.Fatal(err)
+	}
 	u, v := e.sendView(g, hand)
 	digest, _ := v["digest"].(string)
-	if st, _, raw := e.view("POST", u+"/send", map[string]any{"digest": digest}); st == 200 {
+	st, _, raw := e.view("POST", u+"/send", map[string]any{"digest": digest})
+	var said map[string]any
+	_ = json.Unmarshal(raw, &said)
+	l := words.For("en")
+	// Its person is told nobody knows whether it went, and to look before sending it again: never that nothing was sent.
+	if _, says := said["sent"]; st == 200 || says || said["code"] != codeSendNotKnown || said["title"] != l.SendNotKnown || said["words"] != l.SendNotKnownNote {
 		t.Fatalf("Send it, its answer lost: %d %s", st, raw)
+	}
+	// And the run that waits for it is told nothing: no answer it takes is true of this send.
+	if got := sink.sent(); len(got) != 0 {
+		t.Fatalf("the waiting run was told %q", got[0].body)
 	}
 	if len(e.b.Arrived) != 1 {
 		t.Fatalf("what the site saw: %q", e.b.Arrived)

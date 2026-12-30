@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Askush nuk u përgjigj deri në %s, ndaj u hodh poshtë.",
 		NotSentGaveUp:        "Faqja pushoi së prituri për të, ndaj nuk mund të dërgohej.",
 		NotSentMoved:         "Faqja kaloi te një pagesë ose te një sajt tjetër, ndaj kjo dërgesë u hodh poshtë.",
+		SendNotKnown:         "Nuk dihet nëse u dërgua",
+		SendNotKnownNote:     "Mund të ketë arritur në faqe. Kontrolloni atje para se ta dërgoni përsëri.",
 		ViewOpened:           "Hyni vetë në sajt brenda pamjes. Taf nuk sheh asgjë nga ç'shkruani. Prekni U krye kur të keni hyrë.",
 		BusyTafF:             "Një taf po përdor tani shfletuesin e kësaj lidhjeje. Provoni përsëri pas rreth %d sekondash.",
 		BusyFreshF:           "Shfletuesi po përgatit një seancë të re. Provoni përsëri pas rreth %d sekondash.",

@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Nimeni nu a răspuns până la %s, așa că s-a renunțat la el.",
 		NotSentGaveUp:        "Pagina a încetat să-l aștepte, așa că nu a putut fi trimis.",
 		NotSentMoved:         "Pagina a trecut la o plată sau pe alt site, așa că s-a renunțat la această trimitere.",
+		SendNotKnown:         "Nu se știe dacă a fost trimis",
+		SendNotKnownNote:     "Este posibil să fi ajuns pe site. Verificați acolo înainte să îl trimiteți din nou.",
 		ViewOpened:           "Conectați-vă singur la site în vizualizare. Taf nu vede nimic din ce scrieți. Atingeți Gata când v-ați conectat.",
 		BusyTafF:             "Un alt taf folosește acum browserul acestei conexiuni. Încercați din nou peste aproximativ %d secunde.",
 		BusyFreshF:           "Browserul pregătește o sesiune nouă. Încercați din nou peste aproximativ %d secunde.",

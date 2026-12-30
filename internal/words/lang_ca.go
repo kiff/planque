@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Ningú no ha respost abans de les %s, així que s'ha descartat.",
 		NotSentGaveUp:        "La pàgina ha deixat d'esperar-ho, així que no s'ha pogut enviar.",
 		NotSentMoved:         "La pàgina ha passat a un pagament o a un altre lloc, així que aquest enviament s'ha descartat.",
+		SendNotKnown:         "No se sap si s'ha enviat",
+		SendNotKnownNote:     "Pot haver arribat al lloc. Comprova-ho allà abans de tornar-ho a enviar.",
 		ViewOpened:           "Inicia la sessió al lloc tu mateix, a la vista. El taf no veu res del que escrius. Toca Fet quan hagis iniciat la sessió.",
 		BusyTafF:             "Ara mateix un taf fa servir el navegador d'aquesta connexió. Torna-ho a provar d'aquí a uns %d segons.",
 		BusyFreshF:           "El navegador està preparant una sessió nova. Torna-ho a provar d'aquí a uns %d segons.",

@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Tidak ada yang menjawab sampai %s, jadi dibatalkan.",
 		NotSentGaveUp:        "Halaman berhenti menunggunya, jadi tidak bisa dikirim.",
 		NotSentMoved:         "Halaman beralih ke pembayaran atau ke situs lain, jadi pengiriman ini dibatalkan.",
+		SendNotKnown:         "Tidak diketahui apakah ini terkirim",
+		SendNotKnownNote:     "Mungkin sudah sampai ke situs. Periksa di sana sebelum mengirimnya lagi.",
 		ViewOpened:           "Masuk ke situs sendiri di tampilan. Taf tidak melihat apa pun yang Anda ketik. Ketuk Selesai setelah Anda masuk.",
 		BusyTafF:             "Saat ini sebuah taf sedang memakai peramban koneksi ini. Coba lagi dalam sekitar %d detik.",
 		BusyFreshF:           "Peramban sedang menyiapkan sesi baru. Coba lagi dalam sekitar %d detik.",

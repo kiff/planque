@@ -516,7 +516,8 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 		return nil, sendGaveUp
 	}
 	// Written on the call's own record before the request goes, which outlives the view: whatever ends this before its end
-	// is written, the send is never said to have lapsed. A record that can't take it sends nothing, and the hold stays.
+	// is written, the send is never said to have lapsed. A record that can't take it sends nothing: the hold ends there, and
+	// the person is told so truly.
 	if err := s.noteSendLetGo(ctx, g, rec); err != nil {
 		s.log().WarnContext(ctx, "a held send wasn't let go: its call's record couldn't say so first", slog.String("grant", g.ID), logerr.Err(err))
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
@@ -549,7 +550,7 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 		// Any other answer, its answer lost among them, can't say whether it went.
 		s.log().WarnContext(ctx, "a held send's release answered an error: whether it went can't be told", slog.String("grant", g.ID), logerr.Err(err))
 		s.endClaimed(ctx, g, rec, handExpired, sendNotKnown)
-		return nil, sendGaveUp
+		return nil, sendNotKnown
 	}
 	if err := s.settleHandAt(context.WithoutCancel(ctx), pkHostedHand(g.ID, rec.Hand), handSent, "", &page); err != nil {
 		// Sent is the one end nothing else can write again: its call's record keeps the send let go, so it reads unknown.
@@ -608,6 +609,11 @@ func (s *Server) answerSend(w http.ResponseWriter, r *http.Request, g *Grant, re
 		return
 	}
 	_, to, _ := sendOrigin(rec.Send.Origin)
+	if page == nil && why == sendNotKnown {
+		// Let go, and its answer lost: it may have reached the site, so it's never said not to have been sent, nor sent.
+		writeJSON(w, http.StatusConflict, map[string]any{"code": codeSendNotKnown, "title": l.SendNotKnown, "words": l.SendNotKnownNote})
+		return
+	}
 	if page == nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"sent": false, "code": notSentCode(why), "title": l.NotSent, "words": notSentWords(l, rec, why)})
 		return
@@ -621,6 +627,10 @@ const (
 	codeSendWaits  = "send_waits"
 	sendWaitsRetry = 2
 )
+
+// codeSendNotKnown is Send it's answer where the request was let go and nobody can say whether it reached the site: the app
+// says so, and never that nothing was sent.
+const codeSendNotKnown = "send_not_known"
 
 // notSentCode is how a Send it that sent nothing is named to the app.
 func notSentCode(why string) string {

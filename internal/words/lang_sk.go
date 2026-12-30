@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Do %s nikto neodpovedal, takže to bolo zahodené.",
 		NotSentGaveUp:        "Stránka na to prestala čakať, takže sa to nedalo odoslať.",
 		NotSentMoved:         "Stránka prešla k platbe alebo na iný web, takže toto odoslanie bolo zahodené.",
+		SendNotKnown:         "Nie je známe, či to bolo odoslané",
+		SendNotKnownNote:     "Mohlo to doraziť na stránku. Skôr než to pošlete znova, pozrite sa tam.",
 		ViewOpened:           "Prihláste sa na web sami v zobrazení. Taf nevidí nič z toho, čo píšete. Keď budete prihlásení, ťuknite na Hotovo.",
 		BusyTafF:             "Prehliadač tohto pripojenia práve používa iný taf. Skúste to znova približne o %d s.",
 		BusyFreshF:           "Prehliadač pripravuje novú reláciu. Skúste to znova približne o %d s.",

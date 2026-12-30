@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "%s vaxtınadək heç kim cavab vermədi, ona görə də ləğv edildi.",
 		NotSentGaveUp:        "Səhifə onu gözləməyi dayandırdı, ona görə də göndərilə bilmədi.",
 		NotSentMoved:         "Səhifə ödənişə və ya başqa sayta keçdi, ona görə də bu göndərmə ləğv edildi.",
+		SendNotKnown:         "Göndərilib-göndərilmədiyi bilinmir",
+		SendNotKnownNote:     "Sayta çatmış ola bilər. Yenidən göndərməzdən əvvəl orada yoxlayın.",
 		ViewOpened:           "Görünüşdə sayta özünüz daxil olun. Yazdığınız heç nəyi taf görmür. Daxil olduqdan sonra Hazırdır düyməsinə toxunun.",
 		BusyTafF:             "Hazırda bir taf bu qoşulmanın brauzerindən istifadə edir. Təxminən %d saniyədən sonra yenidən cəhd edin.",
 		BusyFreshF:           "Brauzer yeni sessiya hazırlayır. Təxminən %d saniyədən sonra yenidən cəhd edin.",

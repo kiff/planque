@@ -80,6 +80,8 @@ func init() {
 		NotSentLapsedF:       "Keegi ei vastanud kella %s-ks, seega sellest loobuti.",
 		NotSentGaveUp:        "Leht lõpetas selle ootamise, seega seda ei saanud saata.",
 		NotSentMoved:         "Leht liikus makse juurde või teisele saidile, seega sellest saatmisest loobuti.",
+		SendNotKnown:         "Pole teada, kas see saadeti",
+		SendNotKnownNote:     "See võis jõuda saidile. Vaadake seal enne, kui selle uuesti saadate.",
 		ViewOpened:           "Logi vaates ise saidile sisse. Taf ei näe midagi, mida sa kirjutad. Kui oled sisse loginud, puuduta Valmis.",
 		BusyTafF:             "Selle ühenduse brauserit kasutab praegu üks taf. Proovi umbes %d sekundi pärast uuesti.",
 		BusyFreshF:           "Brauser valmistab ette uut seanssi. Proovi umbes %d sekundi pärast uuesti.",
