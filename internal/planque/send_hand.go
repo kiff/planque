@@ -47,6 +47,9 @@ const (
 	sendLapsed = "lapsed"
 	sendGaveUp = "gave_up"
 	sendMoved  = "moved"
+	// sendNotKnown: the release answered an error of its own, so whether it went can't be told. Its call's record keeps the
+	// send let go and no end, so it's never said to have lapsed.
+	sendNotKnown = "not_known"
 )
 
 // handSend is what a held send's hand-over keeps of the request: what it is
@@ -433,6 +436,8 @@ func (s *Server) endClaimed(ctx context.Context, g *Grant, rec *signInRecord, ou
 		g.event(s.now(), "the person didn't send the held request to "+origin+"; nothing was sent")
 	case why == sendLapsed:
 		g.event(s.now(), "the held send to "+origin+" lapsed; nothing was sent")
+	case why == sendNotKnown:
+		g.event(s.now(), "the held send to "+origin+" was let go and its browser couldn't say whether it went; its site's own record says")
 	case why == sendMoved:
 		g.event(s.now(), "the held send to "+origin+" was dropped: its page moved to a payment or off the connection's sites; nothing was sent")
 	default:
@@ -510,6 +515,13 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
 		return nil, sendGaveUp
 	}
+	// Written on the call's own record before the request goes, which outlives the view: whatever ends this before its end
+	// is written, the send is never said to have lapsed. A record that can't take it sends nothing, and the hold stays.
+	if err := s.noteSendLetGo(ctx, g, rec); err != nil {
+		s.log().WarnContext(ctx, "a held send wasn't let go: its call's record couldn't say so first", slog.String("grant", g.ID), logerr.Err(err))
+		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
+		return nil, sendGaveUp
+	}
 	page, err := holder.Release(ctx, rec.Hold, digest)
 	if rested {
 		// The send was the one thing its yes was for: the site goes back,
@@ -525,14 +537,21 @@ func (s *Server) sendHeld(ctx context.Context, g *Grant, rec *signInRecord, dige
 	case errors.Is(err, browser.ErrHeldMismatch):
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
 		return nil, "mismatch"
-	case err != nil:
-		// Gone, or not known to have gone: the worker answers a release that
-		// didn't send as gone, and one it sent with the page.
+	case errors.Is(err, browser.ErrHeldGone):
+		// The worker answers a release that didn't send as gone.
 		s.log().WarnContext(ctx, "a held send's release sent nothing", slog.String("grant", g.ID), logerr.Err(err))
 		s.endClaimed(ctx, g, rec, handExpired, sendGaveUp)
 		return nil, sendGaveUp
+	case err != nil:
+		// Any other answer, its answer lost among them, can't say whether it went.
+		s.log().WarnContext(ctx, "a held send's release answered an error: whether it went can't be told", slog.String("grant", g.ID), logerr.Err(err))
+		s.endClaimed(ctx, g, rec, handExpired, sendNotKnown)
+		return nil, sendGaveUp
 	}
-	_ = s.settleHandAt(context.WithoutCancel(ctx), pkHostedHand(g.ID, rec.Hand), handSent, "", &page)
+	if err := s.settleHandAt(context.WithoutCancel(ctx), pkHostedHand(g.ID, rec.Hand), handSent, "", &page); err != nil {
+		// Sent is the one end nothing else can write again: its call's record keeps the send let go, so it reads unknown.
+		s.log().ErrorContext(ctx, "a held send went and its end wasn't written", slog.String("grant", g.ID), slog.String("hand", rec.Hand), logerr.Err(err))
+	}
 	s.dropSignIn(context.WithoutCancel(ctx), g)
 	g.event(s.now(), "the person sent the held request to "+rec.Send.Origin+" ("+digestShort(rec.Send.Digest)+")")
 	_ = s.saveGrant(context.WithoutCancel(ctx), g)
@@ -790,3 +809,21 @@ dt{color:#9bd}
   };
 })();
 </script></body></html>`))
+
+// noteSendLetGo writes on the call that held rec's send that its person's Send lets it go, before it goes.
+func (s *Server) noteSendLetGo(ctx context.Context, g *Grant, rec *signInRecord) error {
+	var h chromeHand
+	if _, err := getDoc(ctx, s.KV, pkHostedHand(g.ID, rec.Hand), "-", &h); err != nil {
+		return err
+	}
+	if h.Op == "" || h.Grant != g.ID || h.Tenant != g.Tenant {
+		return errors.New("the hand-over names no call of this connection's")
+	}
+	var op operation
+	it, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skOp(g.ID, h.Op), &op)
+	if err != nil {
+		return err
+	}
+	op.SendLetGo = true
+	return putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver})
+}

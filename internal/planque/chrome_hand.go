@@ -28,7 +28,8 @@ import (
 // taf's own read, and a write that fails is logged, never retried into the
 // person's answer.
 func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
-	if h.Tenant == "" || h.Grant == "" || h.Op == "" {
+	if h.Tenant == "" || h.Grant == "" || h.Op == "" || h.Why == sendNotKnown {
+		// A send that may have gone has no end to write: its call's record keeps it let go, and it reads unknown.
 		return
 	}
 	// Only what reads as it should is recorded: the two page_says values, a decimal total and a three-letter currency,

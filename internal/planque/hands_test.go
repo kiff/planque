@@ -331,3 +331,34 @@ func TestARecordThatCantBeReadIsNoUnknown(t *testing.T) {
 		t.Fatalf("a store that can't be read: %v %v", out, err)
 	}
 }
+
+// A held send its person let go, whose end wasn't written after (the process ended between, or the write failed), may have
+// reached the site: it's unknown, with its hand-over still kept past its window and margin, and once that's gone, and no
+// end is written for it.
+func TestASendLetGoWithNoEndWrittenIsUnknown(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	opened := time.Now()
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skOp(g.ID, "op_sent")}, operation{Tool: browseAct, State: OpDone, StartedAt: opened, HandsOver: true, SendLetGo: true}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	h := chromeHand{Tenant: g.Tenant, Grant: g.ID, Op: "op_sent", Hand: "hh_sent", Opened: opened, Send: &handSend{Method: "POST", Origin: "https://shop.example"}}
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: pkHostedHand(g.ID, "hh_sent"), SK: "-"}, h, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Now = func() time.Time { return opened.Add(browser.HoldWindow + sendSettles) }
+	if got := askHands(t, e.s, g, handAsked{Op: "op_sent", Hand: "hh_sent"}); got[0] != (handEnd{Op: "op_sent", State: handUnknown}) {
+		t.Fatalf("its hand-over kept: %+v", got)
+	}
+	if _, _, err := e.s.KV.Delete(ctx, pkHostedHand(g.ID, "hh_sent"), "-"); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Now = func() time.Time { return opened.Add(handOpenFor) }
+	if got := askHands(t, e.s, g, handAsked{Op: "op_sent", Hand: "hh_sent"}); got[0] != (handEnd{Op: "op_sent", State: handUnknown}) {
+		t.Fatalf("its hand-over gone: %+v", got)
+	}
+	if line := opLine(t, e.s, g, "op_sent"); line != nil {
+		t.Fatalf("an end was written for a send that may have gone: %+v", line)
+	}
+}

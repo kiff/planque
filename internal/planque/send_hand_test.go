@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/kiff/planque/internal/browser"
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/store"
 )
 
 // The held send, handed to the person (send_hand.go, and the tests its design
@@ -137,6 +139,10 @@ func TestAHeldSendIsSentExactlyAsHeldOnce(t *testing.T) {
 	}
 	if len(e.b.Arrived) != 1 {
 		t.Fatalf("sent twice: %q", e.b.Arrived)
+	}
+	// Its call's record said the send was let go, and then that it was sent.
+	if _, rec := e.sentCall(g); !rec.SendLetGo || rec.Hand == nil || rec.Hand.Outcome != handSent {
+		t.Fatalf("its call's record: %+v", rec)
 	}
 	got := e.result(g, hand)
 	if got["state"] != handSent || got["site"] != "shop.example" {
@@ -576,5 +582,79 @@ func TestAHandedStepsSessionIsKeptForTheView(t *testing.T) {
 	until, ok := e.b.Kept[e.b.LastSession()]
 	if !ok || until.Sub(time.Now()) < signInViewTTL-time.Minute {
 		t.Fatalf("kept until %v", until)
+	}
+}
+
+// sentCall is the id and record of the one call that handed a send over on g.
+func (e *browserEnv) sentCall(g *Grant) (string, operation) {
+	e.t.Helper()
+	items, err := e.s.KV.Query(context.Background(), tenantPK(g.Tenant), "OP#"+g.ID+"#")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, it := range items {
+		var op operation
+		if json.Unmarshal(it.Doc, &op) == nil && op.HandsOver {
+			return strings.TrimPrefix(it.SK, "OP#"+g.ID+"#"), op
+		}
+	}
+	e.t.Fatal("no call handed a send over")
+	return "", operation{}
+}
+
+// failingOpWrites is a store that can't write any call's record.
+type failingOpWrites struct{ store.KV }
+
+func (k failingOpWrites) Put(ctx context.Context, it store.Item, c store.Cond) error {
+	if strings.HasPrefix(it.SK, "OP#") {
+		return errors.New("the store refused the write")
+	}
+	return k.KV.Put(ctx, it, c)
+}
+
+// A Send whose call's record can't first say that it lets the send go sends nothing: what can't be written before can't be
+// said after, so the hand-over ends with nothing sent.
+func TestASendWhoseCallCantSaySoFirstSendsNothing(t *testing.T) {
+	e, g := sendEnv(t)
+	hand := e.handed(g)
+	u, v := e.sendView(g, hand)
+	digest, _ := v["digest"].(string)
+	e.s.KV = failingOpWrites{e.s.KV}
+	if st, _, raw := e.view("POST", u+"/send", map[string]any{"digest": digest}); st == 200 && strings.Contains(string(raw), `"sent":true`) {
+		t.Fatalf("Send it: %d %s", st, raw)
+	}
+	if len(e.b.Arrived) != 0 {
+		t.Fatalf("what the site saw: %q", e.b.Arrived)
+	}
+}
+
+// A release whose answer is lost after the request went can't say whether it went: KIFF hears unknown, now and after its
+// window and margin, and its call's record keeps the send let go with no end.
+func TestASendThatMayHaveGoneIsNeverSaidToHaveLapsed(t *testing.T) {
+	e, g := sendEnv(t)
+	e.b.ReleaseLost = true
+	hand := e.handed(g)
+	u, v := e.sendView(g, hand)
+	digest, _ := v["digest"].(string)
+	if st, _, raw := e.view("POST", u+"/send", map[string]any{"digest": digest}); st == 200 {
+		t.Fatalf("Send it, its answer lost: %d %s", st, raw)
+	}
+	if len(e.b.Arrived) != 1 {
+		t.Fatalf("what the site saw: %q", e.b.Arrived)
+	}
+	op, rec := e.sentCall(g)
+	if !rec.SendLetGo || rec.Hand != nil {
+		t.Fatalf("its call's record: %+v", rec)
+	}
+	if got := askHands(t, e.s, g, handAsked{Op: op, Hand: hand}); got[0] != (handEnd{Op: op, State: handUnknown}) {
+		t.Fatalf("now: %+v", got)
+	}
+	e.s.Now = func() time.Time { return time.Now().Add(browser.HoldWindow + sendSettles) }
+	if got := askHands(t, e.s, g, handAsked{Op: op, Hand: hand}); got[0] != (handEnd{Op: op, State: handUnknown}) {
+		t.Fatalf("past its window and margin: %+v", got)
+	}
+	e.s.Now = func() time.Time { return time.Now().Add(handOpenFor) }
+	if got := askHands(t, e.s, g, handAsked{Op: op, Hand: hand}); got[0] != (handEnd{Op: op, State: handUnknown}) {
+		t.Fatalf("past the half hour: %+v", got)
 	}
 }

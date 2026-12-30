@@ -703,6 +703,9 @@ type operation struct {
 	// such a call is said to be over when its hand-over can't be found any more: one from before the end was written here
 	// may have been answered, and nobody can say.
 	HandsOver bool `json:"hands_over,omitempty"`
+	// SendLetGo: its person's Send let a held request go, written before it went. Until its end is written beside it (Hand),
+	// nobody can say whether it reached the site, so it's never said to have lapsed.
+	SendLetGo bool `json:"send_let_go,omitempty"`
 }
 
 // handOutcome is a hand-over's line in its call's record. No field value,

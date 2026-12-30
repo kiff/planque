@@ -87,6 +87,10 @@ func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) (handEnd,
 		end.State, end.Why = op.Hand.Outcome, op.Hand.Why
 		return end, nil
 	}
+	if op.SendLetGo {
+		// A Send let it go and no end came after: it may have reached the site, and nobody can say.
+		return end, nil
+	}
 	if a.Hand == "" {
 		return end, nil
 	}
