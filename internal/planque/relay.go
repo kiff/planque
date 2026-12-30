@@ -645,7 +645,7 @@ func (s *Server) finish(ctx context.Context, claim store.Item, op operation, sta
 	end := endingOf(ctx)
 	end.ended, end.state = true, state
 	res = shortened(end.out.leaves(res), maxAnswerText)
-	op.State = state
+	op.State, op.HandsOver = state, op.HandsOver || end.handed
 	op.Result, _ = json.Marshal(keptWithoutFile(res))
 	if len(op.Result) > maxKeptResult {
 		// The outcome is always kept, so a replay never sends again; a vendor's

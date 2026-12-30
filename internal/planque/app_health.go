@@ -45,6 +45,7 @@ type ending struct {
 	check       string  // which check refused its arguments, never said in the answer
 	argument    string  // the one it's about, by its name alone
 	out         wayOut  // whose words the answer holds, once the tool is known
+	handed      bool    // a step went to its person, whose end is written onto this call's record (noteHandOutcome)
 }
 
 type endingKey struct{}

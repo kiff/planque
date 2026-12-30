@@ -68,6 +68,10 @@ func TestKIFFHearsHowAHandOverEnded(t *testing.T) {
 	hand, _ := sc["hand"].(string)
 	waitFor(t, func() bool { return slices.Contains(c.ops(), "hand") })
 	op := handOp(t, c.s, g)
+	var rec operation
+	if _, err := getDoc(context.Background(), c.s.KV, tenantPK(g.Tenant), skOp(g.ID, op), &rec); err != nil || !rec.HandsOver {
+		t.Fatalf("the call's record doesn't say it handed a step over: %+v %v", rec, err)
+	}
 
 	if got := askHands(t, c.s, g, handAsked{Op: op, Hand: hand}); len(got) != 1 || got[0] != (handEnd{Op: op, State: handWaiting}) {
 		t.Fatalf("open: %+v", got)
@@ -257,8 +261,15 @@ func TestAHandOverThatCantBeFoundIsOverOnceItsCallIsOld(t *testing.T) {
 	g := e.connect()
 	ctx := context.Background()
 	started := time.Now()
-	for op, tool := range map[string]string{"op_hand": browseHand, "op_list": "list_charges"} {
-		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skOp(g.ID, op)}, operation{Tool: tool, State: OpDone, StartedAt: started}, store.Cond{}); err != nil {
+	// op_hand handed a step over and says so; op_before handed one over before a call's record carried its end, so it may
+	// have been answered, and nobody can say; op_list handed nothing over.
+	for op, rec := range map[string]operation{
+		"op_hand":   {Tool: browseHand, HandsOver: true},
+		"op_before": {Tool: browseHand},
+		"op_list":   {Tool: "list_charges"},
+	} {
+		rec.State, rec.StartedAt = OpDone, started
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skOp(g.ID, op)}, rec, store.Cond{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,9 +278,12 @@ func TestAHandOverThatCantBeFoundIsOverOnceItsCallIsOld(t *testing.T) {
 		t.Fatalf("young: %+v", got)
 	}
 	e.s.Now = func() time.Time { return started.Add(handOpenFor) }
-	got := askHands(t, e.s, g, handAsked{Op: "op_hand", Hand: "hh_gone"}, handAsked{Op: "op_list", Hand: "hh_gone"})
-	if got[0] != (handEnd{Op: "op_hand", State: handExpired}) || got[1].State != handUnknown {
+	got := askHands(t, e.s, g, handAsked{Op: "op_hand", Hand: "hh_gone"}, handAsked{Op: "op_list", Hand: "hh_gone"}, handAsked{Op: "op_before", Hand: "hh_gone"})
+	if got[0] != (handEnd{Op: "op_hand", State: handExpired}) || got[1].State != handUnknown || got[2].State != handUnknown {
 		t.Fatalf("old: %+v", got)
+	}
+	if opLine(t, e.s, g, "op_before") != nil {
+		t.Fatal("a hand-over that may have been answered was given an end")
 	}
 	if line := opLine(t, e.s, g, "op_hand"); line == nil || line.Outcome != handExpired {
 		t.Fatalf("its line: %+v", line)
@@ -286,6 +300,10 @@ func TestAHostedHandOversEndReachesItsCallsRecord(t *testing.T) {
 	_, sc := e.call(g, browseHand, map[string]any{"url": fakes.ShopLogin, "words": "Sign in here, then tap Done"})
 	hand, _ := sc["hand"].(string)
 	op := handOp(t, e.s, g)
+	var rec operation
+	if _, err := getDoc(context.Background(), e.s.KV, tenantPK(g.Tenant), skOp(g.ID, op), &rec); err != nil || !rec.HandsOver {
+		t.Fatalf("the call's record doesn't say it handed a step over: %+v %v", rec, err)
+	}
 	if got := askHands(t, e.s, g, handAsked{Op: op, Hand: hand}); got[0] != (handEnd{Op: op, State: handWaiting}) {
 		t.Fatalf("open: %+v", got)
 	}

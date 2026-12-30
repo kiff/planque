@@ -241,7 +241,11 @@ func (s *Server) keepHand(ctx context.Context, chrome, hand string, h chromeHand
 // hosted browser's (pkHostedHand).
 func (s *Server) keepHandAt(ctx context.Context, pk string, h chromeHand) error {
 	it := store.Item{PK: pk, SK: "-", TTL: h.Opened.Add(handKeptFor).Unix()}
-	return putDoc(ctx, s.KV, it, h, store.Cond{NotExists: true})
+	if err := putDoc(ctx, s.KV, it, h, store.Cond{NotExists: true}); err != nil {
+		return err
+	}
+	endingOf(ctx).handed = true
+	return nil
 }
 
 // answerHand keeps the person's answer to hand, sent by chrome: the first one

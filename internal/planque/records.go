@@ -699,6 +699,10 @@ type operation struct {
 	// checkout's total when the hand-over was made and at Done, and what the
 	// page said of the order (the page's claim, never a purchase).
 	Hand *handOutcome `json:"hand,omitempty"`
+	// HandsOver: the call handed a step to its person, and its end is written here once it comes (noteHandOutcome). Only
+	// such a call is said to be over when its hand-over can't be found any more: one from before the end was written here
+	// may have been answered, and nobody can say.
+	HandsOver bool `json:"hands_over,omitempty"`
 }
 
 // handOutcome is a hand-over's line in its call's record. No field value,

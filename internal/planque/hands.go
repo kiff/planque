@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/browser"
@@ -19,11 +18,6 @@ const methodHands = "kiff/hands"
 // sendSettles is how long past its window a held send's Send, tapped in time, may still be on its way: no lapse is judged
 // before it.
 const sendSettles = 5 * time.Minute
-
-// handsOver is whether a call of tool may have handed a step to its person: browse_hand, or browse_act with a held send.
-func handsOver(tool string) bool {
-	return strings.HasSuffix(tool, browseHand) || strings.HasSuffix(tool, browseAct)
-}
 
 // answered is whether an end is the person's own answer, never one judged to have lapsed.
 func answered(outcome string) bool {
@@ -102,7 +96,7 @@ func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) (handEnd,
 	}
 	var h chromeHand
 	_, err := getDoc(ctx, s.KV, pk, "-", &h)
-	if errors.Is(err, errNotFound) && handsOver(op.Tool) && s.now().Sub(op.StartedAt) >= handOpenFor {
+	if errors.Is(err, errNotFound) && op.HandsOver && s.now().Sub(op.StartedAt) >= handOpenFor {
 		// Gone, or kept under a Chrome the connection no longer has, and its call older than any hand-over stays open: over,
 		// and nothing of it was answered, or its answer would be on the record.
 		h = chromeHand{Tenant: g.Tenant, Grant: g.ID, Op: a.Op, Outcome: handExpired}
