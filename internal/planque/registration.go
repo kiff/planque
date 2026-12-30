@@ -175,8 +175,10 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 			if !ok || a.Status != http.StatusConflict {
 				break
 			}
+			// What KIFF holds now isn't all the vendor gets, since planque still adds the yes or no KIFF refused: never
+			// "what a call sends is all", or KIFF would take a call as plain that isn't.
 			back := u
-			back.FixedArgs = fixed
+			back.FixedArgs, back.VendorArgs = fixed, false
 			select {
 			case registrationWrites <- struct{}{}:
 			case <-ctx.Done():
