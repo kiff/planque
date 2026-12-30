@@ -485,6 +485,10 @@ type Grant struct {
 	// shared. Confirmed, the new sign-in connects this grant and every other
 	// signed-out one on that old account.
 	FreshFrom string `json:"fresh_from,omitempty"`
+	// FreshList: the connections the fresh yes was given for (freshMovesFor at its approve, this one first). Confirmed,
+	// only those of them that still move come back: one signed out after the yes was on no list its person saw. Empty
+	// on a yes from before it was kept, which moves as it did.
+	FreshList []string `json:"fresh_list,omitempty"`
 	// ReconnectName is the vendor account a managed app's signed-out
 	// connection was on, as the provider named it: its new sign-in reconnects
 	// the same grant only on that same account.

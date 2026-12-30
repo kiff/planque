@@ -1987,7 +1987,7 @@ func reconnectRefusal(r *http.Request, g *Grant, why error, signedAs string) err
 // signs in again on that account, never on another. Confirmed
 // (freshConnector), it connects this grant and every signed-out one on the
 // old account.
-func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant) {
+func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, sr signedRequest, g *Grant, moves []freshMove) {
 	was := g.signedOutOf()
 	switch {
 	case g.Request.Connector == nil:
@@ -2010,8 +2010,12 @@ func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, s
 	}
 	from := was.Account
 	g.Reconnect, g.ReconnectName, g.FreshFrom, g.Reason = true, "", from, ""
+	g.FreshList = nil
+	for _, m := range moves {
+		g.FreshList = append(g.FreshList, m.ID)
+	}
 	if !s.startConnectorSignIn(w, r, sr.approval, g, p, "a fresh sign-in was approved "+sr.approval.Who()+" to connect again") {
-		g.Reconnect, g.FreshFrom = false, ""
+		g.Reconnect, g.FreshFrom, g.FreshList = false, "", nil
 	}
 }
 
@@ -2026,13 +2030,14 @@ func (s *Server) connectFreshConnector(w http.ResponseWriter, r *http.Request, s
 // its own sign-in.
 func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	ctx := r.Context()
-	from := g.FreshFrom
+	from, given := g.FreshFrom, g.FreshList
 	g.Request.Connector.Account = g.Connector.Account
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {
 		return nil, err
 	}
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.Reason, g.HeldUntil = StatusConnected, false, "", "", "", time.Time{}
+	g.FreshList = nil
 	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
 	g.signedInAgain()
 	g.event(s.now(), "connected again on a fresh sign-in with the same tools and Card")
@@ -2050,7 +2055,10 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	if g.Approval != nil {
 		person = g.Approval.Subject
 	}
-	onOld := func(o *Grant) bool { return movesFresh(g, o, from, person) }
+	// And only those its yes was given for: one signed out since was on no list its person saw.
+	onOld := func(o *Grant) bool {
+		return movesFresh(g, o, from, person) && (len(given) == 0 || slices.Contains(given, o.ID))
+	}
 	for _, it := range items {
 		var seen Grant
 		if json.Unmarshal(it.Doc, &seen) != nil || !onOld(&seen) {
@@ -2123,14 +2131,21 @@ func freshMovesSHA256(moves []freshMove) string {
 // freshMovesFor are the connections g's fresh yes would bring back, g first: its person's own, by movesFresh. A read that
 // fails gives g alone, which is what moves for certain.
 func (s *Server) freshMovesFor(ctx context.Context, g *Grant) []freshMove {
+	out, _ := s.freshMovesRead(ctx, g)
+	return out
+}
+
+// freshMovesRead is freshMovesFor with the error of a list that couldn't be read: then only g itself, as a view shows
+// it, and a yes that rests on the list is refused.
+func (s *Server) freshMovesRead(ctx context.Context, g *Grant) ([]freshMove, error) {
 	out := []freshMove{{ID: g.ID, Taf: label(g.Request.AgentName)}}
 	was := g.signedOutOf()
 	if was == nil {
-		return out
+		return out, nil
 	}
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
-		return out
+		return out, err
 	}
 	for _, it := range items {
 		var o Grant
@@ -2139,7 +2154,7 @@ func (s *Server) freshMovesFor(ctx context.Context, g *Grant) []freshMove {
 		}
 		out = append(out, freshMove{ID: o.ID, Taf: label(o.Request.AgentName)})
 	}
-	return out
+	return out, nil
 }
 
 func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
