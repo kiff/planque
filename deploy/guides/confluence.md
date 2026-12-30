@@ -49,17 +49,10 @@ one. A page others edit is shown to the owner before it is changed.
 page is published as soon as it's made, so the taf shows the owner its text
 first.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting (`CONFLUENCE_DELETE_PAGE`, `CONFLUENCE_DELETE_BLOGPOST`,
-  `CONFLUENCE_DELETE_SPACE`, and the `DELETE_..._PROPERTY` tools). A deleted
-  page or blog post can then be purged from the trash for good.
-- Spaces: `CONFLUENCE_CREATE_SPACE`, `CONFLUENCE_CREATE_PRIVATE_SPACE` and
-  the space property tools change how a space is set up.
-- Admin and people: `CONFLUENCE_GET_AUDIT_LOGS`,
-  `CONFLUENCE_GET_CONTENT_RESTRICTIONS` and `CONFLUENCE_SEARCH_USERS`.
-- Content property tools (create, update, delete on pages, blog posts and
-  whiteboards): hidden settings other apps rely on, not a job's content.
+- The content property tools (on pages, blog posts and whiteboards) change
+  hidden settings that other apps rely on, not a page's content.
 
 ## Access and plans
 

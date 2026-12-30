@@ -64,18 +64,6 @@ conversation id, to reply in the right thread; each event's id.
 **Guests get an invitation** when an event with attendees is created or
 changed. The Card says so.
 
-## Don't offer
-
-- Deleting for good (`OUTLOOK_PERMANENT_DELETE_MESSAGE`) and deleting
-  messages or folders, unless the job is about cleaning up and the owner
-  sees each one.
-- Mail rules (`OUTLOOK_CREATE_EMAIL_RULE`) and forwarding: they change what
-  happens to every future email.
-- Calendar sharing (`OUTLOOK_CREATE_ME_CALENDAR_PERMISSION` and the other
-  permission tools): it decides who sees the owner's calendar.
-- Teams chats, groups and planner tasks: they act beyond the owner's own
-  mailbox and need their own job.
-
 ## Access and plans
 
 - **Any Microsoft account works,** personal or business. Shared mailboxes

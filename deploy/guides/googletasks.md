@@ -36,16 +36,13 @@ adds, so it marks that task done later rather than finding it by title.
 **Due dates are dates only.** The time part of a due date is ignored; a task
 can't be due at 15:00. A job that needs a time uses Google Calendar.
 
-## Don't offer
+## What its tools don't say
 
-- `GOOGLETASKS_CLEAR_TASKS`: it hides every completed task in a list at once.
-- `GOOGLETASKS_DELETE_TASK_LIST`: it deletes a list with every task in it.
-- `GOOGLETASKS_DELETE_TASK`: it removes a task the owner may still need;
-  mark it done instead.
-- `GOOGLETASKS_UPDATE_TASK_FULL` and `GOOGLETASKS_UPDATE_TASK_LIST`: they
-  replace everything, and a field left out is erased. Use the patch tools.
-- `GOOGLETASKS_BATCH_EXECUTE`, unless the job writes many tasks at once and
-  the owner sees the list first.
+- `GOOGLETASKS_CLEAR_TASKS` hides every completed task in a list at once.
+- `GOOGLETASKS_DELETE_TASK_LIST` deletes a list with every task in it.
+- `GOOGLETASKS_UPDATE_TASK_FULL` and `GOOGLETASKS_UPDATE_TASK_LIST` replace
+  everything: a field left out is erased. The patch tools change only what's
+  sent.
 
 ## Access and plans
 

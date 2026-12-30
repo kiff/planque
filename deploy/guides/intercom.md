@@ -54,17 +54,11 @@ answers for me" needs only the read tools. A reply reaches the customer, so
 offer replying or closing with a message only when the owner asked for it,
 and each reply waits for the owner's yes.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting or redacting (`INTERCOM_DELETE_CONVERSATION`,
-  `INTERCOM_REDACT_CONVERSATION_CONTENT`, `INTERCOM_DELETE_CONTACT`,
-  `INTERCOM_DELETE_TICKET`, `INTERCOM_DELETE_A_TAG_DELETE_TAG`): permanent.
-- Blocking a person (`INTERCOM_BLOCK_CONTACT`): it stops them reaching the
-  business at all.
-- Outbound messages (`INTERCOM_SEND_OUTBOUND_MESSAGE`): they start new
-  conversations with customers who didn't write in.
-- Team and setup changes: teammates' away status, ticket types and their
-  fields, and email subscriptions.
+- `INTERCOM_SEND_OUTBOUND_MESSAGE` starts a conversation the customer didn't
+  open; a marketing one goes only to someone who agreed to hear from the
+  business.
 
 ## Access and plans
 
@@ -95,5 +89,3 @@ refusals, and an expired sign-in, are in the part below.
 | Refused (422), rejected as invalid | A value is well formed but doesn't fit, such as an unknown teammate | "Intercom didn't accept that change. The taf has stopped and will show you what it tried." |
 | Refused (429), too many calls | Over the per-minute limit, or replies too fast in one conversation | "Intercom asked us to slow down. The taf will try again in a moment." |
 | Refused (500 or above) | Trouble on Intercom's side | "Intercom isn't answering right now. The taf will try once more later." |
-
-A taf that can't find a conversation never starts a new one in its place.

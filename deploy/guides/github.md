@@ -40,14 +40,12 @@ There are hundreds; a job needs a handful. These are the ones seen working.
 **Writes are public in a public repository,** and notify people. Every
 comment or issue the taf writes is shown to the owner first.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting a repository, branch or release; changing a repository's
-  settings, collaborators or visibility; managing secrets, keys or
-  webhooks. None is a job a taf should hold.
-- Merging pull requests, or pushing to the default branch: they change what
-  others build on.
-- Anything in an organisation's admin area.
+- `GITHUB_CREATE_A_SCOPED_ACCESS_TOKEN` and the runner token tools
+  (`GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_A_REPOSITORY`,
+  `GITHUB_CREATE_A_REGISTRATION_TOKEN_FOR_AN_ORGANIZATION`) hand back a
+  working token in their answer, which then stands in the taf's own context.
 
 ## Access and plans
 

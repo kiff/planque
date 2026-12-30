@@ -104,10 +104,6 @@ invoices, or "I send it from Stripe".
 
 **What to keep:** each invoice's id and reminders sent.
 
-## Don't offer
-
-- Voiding, deleting or writing off an invoice, unless asked.
-
 ## Access and plans
 
 - **Test mode first,** with a new key.

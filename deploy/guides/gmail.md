@@ -55,14 +55,6 @@ for the owner's yes on the whole message: `GMAIL_SEND_EMAIL`, or
 `GMAIL_REPLY_TO_THREAD` with `recipient_email`; never `GMAIL_SEND_DRAFT`
 (only an id).
 
-## Don't offer
-
-- Deleting tools (`GMAIL_DELETE_MESSAGE`, `GMAIL_BATCH_DELETE_MESSAGES`,
-  `GMAIL_DELETE_THREAD`): they bypass the bin and can't be undone.
-- Settings tools (filters, forwarding, vacation replies, send-as aliases,
-  IMAP or POP): they change how the whole mailbox behaves. Forwarding in
-  particular can send every future email elsewhere.
-
 ## Access and plans
 
 - **The managed sign-in reaches the whole mailbox:** Google's page asks to

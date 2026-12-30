@@ -51,25 +51,10 @@ writing tool only when the owner asked for one. Assignees and watchers are
 notified of new tasks, so every task or comment the taf writes for others
 is shown to the owner first.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting tools (every `CLICKUP_DELETE_...` tool, and
-  `CLICKUP_REMOVE_TASK_FROM_LIST`).
-- People and permissions: inviting, editing or removing users and guests
-  (`CLICKUP_INVITE_USER_TO_WORKSPACE`, `CLICKUP_INVITE_GUEST_TO_WORKSPACE`,
-  `CLICKUP_UPDATE_USER_ON_WORKSPACE`, `CLICKUP_REMOVE_USER_FROM_WORKSPACE`,
-  and the `CLICKUP_ADD_GUEST_*` and `CLICKUP_REMOVE_GUEST_*` tools), user groups
-  (`CLICKUP_CREATE_TEAM`, `CLICKUP_UPDATE_TEAM`), custom roles, and
-  `CLICKUP_UPDATE_WORKSPACE_ACL`.
-- Workspace setup: creating or changing spaces, folders, views, tags and
-  webhooks (`CLICKUP_CREATE_SPACE`, `CLICKUP_UPDATE_SPACE`,
-  `CLICKUP_CREATE_WEBHOOK`, the `CREATE_..._VIEW` tools and
-  `CLICKUP_UPDATE_VIEW`).
-- Billing and seats (`CLICKUP_GET_WORKSPACE_PLAN`,
-  `CLICKUP_GET_WORKSPACE_SEATS`): not a taf's business.
-- `CLICKUP_GET_ACCESS_TOKEN`: it's part of signing in, not a job tool.
-- Chat tools (creating channels, posting messages): they speak to others
-  in the owner's name.
+- `CLICKUP_GET_ACCESS_TOKEN` is a step of signing in, not of a job, and hands
+  back a working access token in its answer.
 
 ## Access and plans
 

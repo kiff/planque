@@ -35,11 +35,9 @@ receipt photo I send into an album" can.
 **What to keep:** the album's id, from the first run. The taf can't find an
 album the owner made by hand.
 
-## Don't offer
+## What its tools don't say
 
-- Any job that reads the owner's existing photos: it can't work, and the
-  guide's refusal would only come after the owner signed in.
-- Sharing albums: the tools don't offer it, and the owner shares in the app.
+- No tool shares an album: the person shares it in the app.
 
 ## Access and plans
 

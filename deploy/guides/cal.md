@@ -52,28 +52,12 @@ like a write. Booking, moving, cancelling or declining touches someone else's da
 offer those tools only when the owner asked, and say each one waits for
 their yes. A cancelled recurring booking can take every later one with it.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting: `CAL_DELETE_EVENT_TYPE_BY_ID`, `CAL_DELETE_SCHEDULE_BY_ID`,
-  `CAL_DELETE_TEAM_BY_ID`, `CAL_DELETE_WEBHOOK_BY_ID` and the other
-  `CAL_DELETE_*` tools.
-- People and teams: `CAL_ADD_MEMBER_TO_TEAM_USING_ORG_AND_TEAM_ID`,
-  `CAL_CREATE_TEAM_MEMBERSHIP_WITH_ROLE`, `CAL_CREATE_TEAM_INVITE_LINK`,
-  `CAL_POST_USER_TO_ORGANIZATION`, `CAL_DELETE_USER_FROM_ORGANIZATION`,
-  `CAL_MODIFY_ORGANIZATION_MEMBERSHIP_BY_ID`, and the booking reassign tools
-  (`CAL_REASSIGN_BOOKING_TO_ANOTHER_USER`, `CAL_REASSIGN_BOOKING_WITH_UID`).
-- Connections and credentials: `CAL_FETCH_PROVIDER_ACCESS_TOKEN`,
-  `CAL_POST_CALENDAR_CREDENTIALS`, `CAL_CONNECT_TO_CALENDAR`,
-  `CAL_DISCONNECT_CALENDAR_USING_CREDENTIAL_ID`,
-  `CAL_POST_CONFERENCING_APP_CONNECT`, the tools that link a payment
-  account, and every OAuth-client tool.
-- Webhooks: `CAL_POST_WEBHOOK_EVENT`, `CAL_CREATE_WEBHOOK_FOR_EVENT_TYPE`,
-  `CAL_CREATE_ORGANIZATION_WEBHOOK_BY_ORG_ID` and their update tools. They
-  send booking details to another address.
-- Settings: `CAL_UPDATE_USER_PROFILE_DETAILS`, `CAL_EDIT_EVENT_TYPE_BY_ID`,
-  `CAL_UPDATE_SCHEDULE_BY_ID`, `CAL_SET_DEFAULT_CONFERENCING_APP`, and the
-  organisation attribute tools. They change what every visitor to the
-  owner's booking page sees.
+- `CAL_FETCH_PROVIDER_ACCESS_TOKEN` and the OAuth-client tools
+  (`CAL_GET_OAUTH_CLIENTS_USER`, `CAL_RETRIEVE_OAUTH_CLIENT_USER_BY_ID`) hand
+  back a working access token or client details in their answer, which then
+  stands in the taf's own context.
 
 ## Access and plans
 

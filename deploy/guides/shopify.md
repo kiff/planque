@@ -52,26 +52,13 @@ made: use the id it kept.
 **Check before a refund.** Run `SHOPIFY_CALCULATE_REFUND` first and show the
 owner the amount. A refund moves real money: it waits for their yes.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting or cancelling (`SHOPIFY_DELETE_*`, `SHOPIFY_CANCEL_ORDER`,
-  `SHOPIFY_CLOSE_ORDER`, `SHOPIFY_CANCEL_FULFILLMENT`): they can't be undone.
-- Charging or money-like tools (`SHOPIFY_CREATE_ORDER_TRANSACTION`,
-  `SHOPIFY_CREATE_GIFT_CARD`, discount codes and price rules) unless the job
-  is exactly that.
-- Turning a draft into a real order (`SHOPIFY_COMPLETE_DRAFT_ORDER`) and
-  emailing customers: the draft is for the owner to review and send.
-- App billing and access (app subscriptions and charges,
-  `SHOPIFY_REVOKE_APP_ACCESS_SCOPES`, `SHOPIFY_CREATE_DELEGATE_ACCESS_TOKEN`).
-- Bulk and open-ended writes (`SHOPIFY_RUN_BULK_MUTATION_OPERATION`,
-  `SHOPIFY_BULK_*`, `SHOPIFY_UPDATE_PRODUCT_VARIANTS_BULK`,
-  `SHOPIFY_GRAPH_QL_*` write tools): one call changes many things at once.
-- The storefront and its plumbing (themes, script tags, webhooks, storefront
-  tokens, fulfilment services): they change what every visitor sees or where
-  the data goes.
-- Stock changes (`SHOPIFY_SET_INVENTORY_LEVEL`,
-  `SHOPIFY_ADJUST_INVENTORY_LEVEL`) unless the owner asked: a wrong number
-  oversells or hides a product.
+- `SHOPIFY_COMPLETE_DRAFT_ORDER` turns a draft into a real order.
+- `SHOPIFY_CREATE_DELEGATE_ACCESS_TOKEN`,
+  `SHOPIFY_CREATE_STOREFRONT_ACCESS_TOKEN` and
+  `SHOPIFY_GET_STOREFRONT_ACCESS_TOKENS` hand back working access tokens in
+  their answer, which then stand in the taf's own context.
 
 ## Access and plans
 

@@ -2,10 +2,12 @@ package planque
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/kiff/planque/internal/connector"
@@ -39,6 +41,48 @@ func closedApps(q string, apps []string) (out []closedApp) {
 		if namesApp(q, "", m.Name) || slices.ContainsFunc(apps, func(a string) bool { return moneyAccountNamed(a) == m.Name }) {
 			out = append(out, closedApp{App: m.Name, Why: moneyAccountRefusal(m.Name)})
 		}
+	}
+	return out
+}
+
+// unmatchedApp is an app a search names that can be connected, and none of whose tools has the search's words: it's there
+// all the same, so whoever searched isn't left to read an empty list as no such app.
+type unmatchedApp struct {
+	App   string `json:"app"`
+	Entry string `json:"entry"`
+	Why   string `json:"why"`
+}
+
+// unmatchedWhy is what an unmatched app says, the same for every app.
+const unmatchedWhy = "it can be connected, and none of its tools has these words: search it again in other words, or read its guide"
+
+// unmatchedWithin bounds the provider's answers on the apps a search named and found nothing of, all of them together.
+const unmatchedWithin = 3 * time.Second
+
+// unmatchedApps are the apps of apps that provider has, that can be connected through it as they stand (appState), and
+// that have none of tools: each one once, in the order asked, by the provider's own slug. Never one it doesn't have or
+// can't say it has within unmatchedWithin, one that needs an operator's setup first, the closed ones (left to closed), or
+// its Stripe, which planque's own entry stands for. Said only of a search that saw every tool (searchTools): one page,
+// none skipped, none past the bound.
+func (s *Server) unmatchedApps(ctx context.Context, tenant, providerID string, provider connector.Provider, apps []string,
+	tools []foundTool) (out []unmatchedApp) {
+	ctx, cancel := context.WithTimeout(ctx, unmatchedWithin)
+	defer cancel()
+	seen := map[string]bool{}
+	for _, t := range tools {
+		seen[provedKey(t.App)] = true
+	}
+	for _, a := range apps {
+		k := provedKey(a)
+		if seen[k] || k == stripeToolkit || moneyAccountNamed(a) != "" || !s.managedAllowed(tenant, a) {
+			continue
+		}
+		seen[k] = true
+		app, err := provider.App(ctx, a)
+		if err != nil || app.Slug == "" || provedKey(app.Slug) != k || appState(app) != "available" {
+			continue
+		}
+		out = append(out, unmatchedApp{App: app.Slug, Entry: "connector:" + providerID + ":" + app.Slug, Why: unmatchedWhy})
 	}
 	return out
 }
@@ -227,8 +271,17 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	}
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
+	answer := map[string]any{"provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped}
+	// An app asked for that matched nothing, and can be connected, is said to be there, where the search saw every tool:
+	// one page, no tool it couldn't read, none past what it answers. Elsewhere nothing is said of it, never "none".
+	if r.URL.Query().Get("cursor") == "" && found.Next == "" && found.Skipped == 0 && found.More == 0 {
+		if unmatched := s.unmatchedApps(r.Context(), tenant, providerID, provider, apps, tools); len(unmatched) > 0 {
+			answer["unmatched"] = unmatched
+		}
+	}
 	tools, more := capFound(tools)
-	writeJSON(w, http.StatusOK, withClosed(map[string]any{"tools": tools, "provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped, "more": more + found.More}, closed))
+	answer["tools"], answer["more"] = tools, more+found.More
+	writeJSON(w, http.StatusOK, withClosed(answer, closed))
 }
 
 // namesApp reports whether q says the entry's app by its name: its vendor's

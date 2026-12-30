@@ -38,15 +38,10 @@ response twice.
 keep each question's ref, and look answers up by it: an owner who rewords a
 question doesn't break the taf.
 
-## Don't offer
+## What its tools don't say
 
-- `TYPEFORM_DELETE_RESPONSES`: it deletes what people sent, for good.
-- `TYPEFORM_DELETE_FORM`, workspace and theme deletes.
-- `TYPEFORM_UPDATE_FORM` on a live form, unless the job is about editing it:
-  a full update replaces the whole form, and a question left out is deleted
-  with its answers.
-- Webhooks (`TYPEFORM_CREATE_OR_UPDATE_WEBHOOK`): the taf reads on its
-  schedule.
+- `TYPEFORM_UPDATE_FORM` replaces the whole form: a question left out is
+  deleted with its answers.
 
 ## Access and plans
 

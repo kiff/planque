@@ -56,24 +56,6 @@ the read tools. Tasks, call logs and notes are small writes. Changing a
 deal's stage or amount changes the team's forecast, so offer it only when
 asked, and each change waits for the owner's yes.
 
-## Don't offer
-
-- Deleting (`SALESFORCE_DELETE_CONTACT`, `SALESFORCE_DELETE_LEAD`,
-  `SALESFORCE_DELETE_ACCOUNT`, `SALESFORCE_DELETE_OPPORTUNITY` and others).
-- Bulk changes: `SALESFORCE_MASS_TRANSFER_OWNERSHIP`,
-  `SALESFORCE_UPDATE_S_OBJECT_COLLECTION`, and the bulk job tools. One call
-  changes many records at once.
-- Setup and admin: custom fields and objects (`SALESFORCE_CREATE_CUSTOM_FIELD`,
-  `SALESFORCE_CREATE_CUSTOM_OBJECT`), validation rules, list views, folders
-  and sharing, flows and tooling records. They change Salesforce for the
-  whole company.
-- Free-form queries (`SALESFORCE_RUN_SOQL_QUERY`, `SALESFORCE_QUERY_ALL`)
-  when a search tool above covers the job: the search tools say plainly
-  what they look for.
-- Generic record tools (`SALESFORCE_CREATE_A_RECORD`,
-  `SALESFORCE_UPDATE_RECORD`) when a named tool exists for that kind of
-  record.
-
 ## Access and plans
 
 - **Edition first:** see How it connects. On an edition without API access,

@@ -37,15 +37,12 @@ changes every row; the taf always names the row by its id.
 **What to keep:** the project ref and table name; each row's id the taf
 adds.
 
-## Don't offer
+## What its tools don't say
 
-- The general SQL tool (`SUPABASE_BETA_RUN_SQL_QUERY`), migrations
-  (`SUPABASE_APPLY_A_MIGRATION`, `SUPABASE_UPSERT_MIGRATION`) and
-  `SUPABASE_DELETE_TABLE_ROWS`: they can change or drop the owner's data.
-- Project administration: creating or deleting projects, keys, secrets,
-  network rules, replicas, custom domains, Postgres upgrades, add-ons (which
-  cost money).
-- Edge functions and auth settings.
+- `SUPABASE_GET_PROJECT_API_KEYS`, `SUPABASE_GET_PROJECT_API_KEY`,
+  `SUPABASE_ALPHA_CREATE_API_KEY` and `SUPABASE_EXCHANGE_OAUTH_TOKEN` hand
+  back a project's working keys or a token in their answer, which then stand
+  in the taf's own context.
 
 ## Access and plans
 

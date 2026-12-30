@@ -57,20 +57,13 @@ a download, and an upload or a move. A sharing link lets other people open
 the file, so offer it only when the owner asked for sharing, and each link
 waits for the owner's yes.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting (`ONE_DRIVE_DELETE_ITEM`, `ONE_DRIVE_DELETE_ITEM_PERMANENTLY`):
-  the first sends to the recycle bin, the second can't be undone.
-- Sharing and permission tools (`ONE_DRIVE_INVITE_USER_TO_ITEM`,
-  `ONE_DRIVE_CREATE_ITEM_PERMISSION`, `ONE_DRIVE_GRANT_SHARE_PERMISSION`,
-  `ONE_DRIVE_UPDATE_DRIVE_ITEMS_PERMISSIONS` and the others that add or
-  remove access): they change who can open the owner's files.
-- The site and list tools: they reach a company's shared sites, not the
-  person's own drive.
-- Spreadsheet cell tools (the `ONE_DRIVE_*_WORKBOOK_*` ones): a job that
-  works inside a spreadsheet needs its own guide and checks.
-- Check-out, check-in and change subscriptions: the taf reads on its
-  schedule, and a forgotten check-out locks a file for others.
+- `ONE_DRIVE_DELETE_ITEM` sends to the recycle bin;
+  `ONE_DRIVE_DELETE_ITEM_PERMANENTLY` can't be undone.
+- The site and list tools reach a company's shared sites, not the person's own
+  drive.
+- A file checked out and never checked in stays locked for others.
 
 ## Access and plans
 

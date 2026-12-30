@@ -56,19 +56,6 @@ limits and its errors: [Gmail](gmail.md), [Google Sheets](googlesheets.md),
 [Google Meet](googlemeet.md), [Google Maps](google_maps.md) and
 [Google Photos](googlephotos.md). They all apply here.
 
-## Don't offer
-
-Everything each app's guide says not to offer, and in particular:
-- deleting tools, of any app;
-- sharing and permissions (Drive, Calendar);
-- Gmail settings and forwarding;
-- Google Ads changes of any kind (campaigns, budgets, bids, ads, accounts):
-  they spend the owner's money;
-- sending people's emails or other customer data to Ads or Analytics
-  audiences;
-- Analytics account and property admin, and shared drive admin (create,
-  hide, change, delete).
-
 ## Access and plans
 
 - **What Google's page asks for follows the taf's tools,** each at the

@@ -57,22 +57,6 @@ catalog, so it counts as a write.
 tools. Offer writes when the owner asked for changes; comments and
 assignments notify other people in Jira.
 
-## Don't offer
-
-- Deleting tools (`JIRA_DELETE_ISSUE`, `JIRA_DELETE_COMMENT`,
-  `JIRA_DELETE_ATTACHMENT`, `JIRA_DELETE_WORKLOG` and the rest): they can't
-  be undone from the taf.
-- Configuration and admin tools: creating projects, issue types, link
-  types, statuses, workflows, custom fields or screens
-  (`JIRA_CREATE_PROJECT`, `JIRA_CREATE_CUSTOM_FIELD`, `JIRA_CREATE_SCREEN*`).
-  They change how Jira works for everyone.
-- Group and role membership (`JIRA_CREATE_GROUP`, `JIRA_ADD_USER_TO_GROUP`,
-  `JIRA_REMOVE_USER_FROM_GROUP`, `JIRA_ADD_USERS_TO_PROJECT_ROLE`,
-  `JIRA_REMOVE_USER_FROM_PROJECT_ROLE`): it changes who can see what.
-- `JIRA_SEND_NOTIFICATION_FOR_ISSUE`: it emails people directly.
-- Bulk tools (`JIRA_BULK_CREATE_ISSUE`, `JIRA_BULK_MOVE_ISSUES`): one
-  mistake repeats across many issues.
-
 ## Access and plans
 
 - **Permissions come from Jira.** What the person can't do in Jira, the taf

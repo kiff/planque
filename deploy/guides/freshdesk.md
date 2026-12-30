@@ -36,16 +36,6 @@ shown first or bounded by the Card.
 **What to keep:** each ticket's id; a ticket the taf already answered, so it
 never answers twice.
 
-## Don't offer
-
-- Deleting tickets, contacts, conversations or articles
-  (`FRESHDESK_DELETE_TICKET`, `FRESHDESK_DELETE_MULTIPLE_TICKETS`,
-  `FRESHDESK_HARD_DELETE_CONTACT` and the others).
-- Bulk updates (`FRESHDESK_BULK_UPDATE_TICKETS`) unless the owner saw the list.
-- Merging tickets (`FRESHDESK_MERGE_TICKETS`): it can't be undone.
-- Administration: agents, groups, roles, automation rules, SLA policies,
-  ticket fields, mailboxes, forums.
-
 ## Access and plans
 
 - **The free plan has no API access;** paid plans do.

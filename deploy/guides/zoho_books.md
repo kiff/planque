@@ -57,25 +57,6 @@ tool.** It can make an invoice from a sales order or a recurring schedule,
 and list payments, but a job that must raise new invoices or record
 payments by hand can't be done with these tools.
 
-## Don't offer
-
-- Deleting anything (invoices, payments, contacts, attachments, comments):
-  it changes the books' history.
-- Voiding or writing off an invoice (`ZOHO_BOOKS_VOID_INVOICE`,
-  `ZOHO_BOOKS_WRITE_OFF_INVOICE`), refunds, vendor payments, applying
-  credits, and recurring invoices (create, stop, resume): only the owner or
-  their accountant decides those.
-- Organization and user admin (`ZOHO_BOOKS_UPDATE_ORGANIZATION`,
-  `ZOHO_BOOKS_CREATE_USER`), currencies, taxes, the chart of accounts and
-  journals: they change how the whole organization keeps its books.
-- Banking tools (bank accounts, transactions, rules): they touch
-  reconciliation.
-- Bulk reminders (`ZOHO_BOOKS_SEND_BULK_INVOICE_REMINDER`) and contact
-  emails: a mistake reaches many customers at once.
-- Marking an invoice as sent without sending it
-  (`ZOHO_BOOKS_MARK_INVOICE_AS_SENT`), unless the owner asks for exactly
-  that.
-
 ## Access and plans
 
 - **Calls per day depend on the plan:** 1,000 on Free, 2,000 on Standard,

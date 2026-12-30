@@ -61,17 +61,12 @@ recording a payment, with its date and amount, on an invoice made in
 another system): offer it only on request,
 with the owner's yes for each payment.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting (`MONEYBIRD_DELETE_CONTACT`, `MONEYBIRD_DELETE_DOCUMENT`,
-  `MONEYBIRD_DELETE_CONTACT_NOTE`, `MONEYBIRD_DELETE_CONTACT_PERSON`): books
-  records shouldn't disappear. `MONEYBIRD_ARCHIVE_CONTACT` keeps the
-  contact, only on request.
-- `MONEYBIRD_REQUEST_CONTACT_PAYMENTS_MANDATE_URL`: it makes a link asking a
+- `MONEYBIRD_REQUEST_CONTACT_PAYMENTS_MANDATE_URL` makes a link that asks a
   customer to set up direct debit, with a small first payment. It needs
-  Moneybird's own payments switched on, and reaches the customer's money.
-- Tax reports (`MONEYBIRD_GET_TAX_REPORT`) as a basis for filing: offer
-  them for reading only, and the owner checks before filing anything.
+  Moneybird's own payments switched on.
+- `MONEYBIRD_GET_TAX_REPORT` is a report to read: a filing is the owner's own.
 
 ## Access and plans
 

@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/kiff/planque/internal/kiff"
@@ -87,42 +88,45 @@ const registrationRecordTimeout = 2 * time.Second
 // The stamp (skRegistration) is set once every tool is updated, gone, or
 // refused for good (403, 409, 422: logged once). A transient failure keeps
 // the older version and waits registrationRetry before trying again. It never
-// stops the call or read it runs in, and holds it at most registrationTimeout.
-func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
+// stops the call or read it runs in, and holds it at most registrationTimeout. left says the grant still waits to be told:
+// a retry not due yet, no slot free, or a failure; the pass of older registrations comes back to it (passRegistrations).
+func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) {
 	if g.Status != StatusConnected || g.registering() || len(g.Tools) == 0 || s.KIFF == nil {
-		return
+		return false
 	}
 	var rec registrationRecord
 	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skRegistration(g.ID), &rec); err == nil {
 		if rec.Version == kiffRegistration {
-			return
+			return false
 		}
 		if retry, err := time.Parse(time.RFC3339, rec.Retry); err == nil && s.now().Before(retry) {
-			return
+			return true
 		}
 	}
 	// One of the few slots, or nothing now: the next call or read tries again.
-	if !s.registrationSlot(ctx) {
-		return
+	free, ok := s.registrationSlot(ctx)
+	if !ok {
+		return true
 	}
+	defer free()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), registrationTimeout)
 	defer cancel()
 	// What KIFF is told of a tool rests on its definition, which a list of connections doesn't read.
 	if err := s.putBack(ctx, tenantPK(g.Tenant), g); err != nil || !g.whole() {
 		s.log().WarnContext(ctx, "registration not updated: a tool's definition couldn't be read", slog.String("grant", g.ID), logerr.Err(err))
-		return
+		return true
 	}
 	key, err := s.connectorKey(ctx, g.Tenant)
 	if err != nil {
 		s.log().WarnContext(ctx, "registration not updated: no connector key", slog.String("grant", g.ID))
-		return
+		return true
 	}
 	// Saved on the grant before KIFF is told, so a call that KIFF sends them back on is taken (takeKIFFFixed). A save that
 	// another write beat tells KIFF nothing, and the next call or read tries again.
 	if len(g.keepSettings()) > 0 {
 		if err := s.saveGrant(ctx, g); err != nil {
 			s.log().InfoContext(ctx, "registration not updated: the settings its tools fix weren't kept", slog.String("grant", g.ID), logerr.Err(err))
-			return
+			return true
 		}
 	}
 	app, name, done := s.appSlug(g), s.signedAppName(g), true
@@ -226,62 +230,45 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) {
 		// Updated in KIFF, not stamped here: the next call updates again, to the same values.
 		s.log().InfoContext(ctx, "registration updated, not stamped", slog.String("grant", g.ID), logerr.Err(err))
 	}
+	return !done
 }
-
-// refreshAllAtOnce bounds how many grants one read refreshes at the same time.
-const refreshAllAtOnce = 8
 
 // registrationSlots is how many registrations are told to KIFF at once, by every copy of planque for every account
 // together: KIFF's gateway answers every call it decides on a handful of database connections, and an update of a tool holds
 // one while it runs, so planque's updates never take more than two of them, and a person's own call never waits behind
 // them. A read of an account's connections, or its apps' reads of each, start many copies at once, and each would tell KIFF
 // its own. A refresh takes a slot in the table, a lease for as long as a refresh may take (registrationTimeout and its
-// record's time), and with none free tells KIFF nothing now: the next call or read tries again. It takes longer, and nothing
-// waits on it.
+// record's time), freed as soon as it ends, and with none free tells KIFF nothing now: the next call, read or pass tries
+// again. It takes longer, and nothing waits on it.
 const registrationSlots = 2
 
 // pkRegistrationSlots is where the slots are kept: one partition for every account, since the bound is KIFF's.
 const pkRegistrationSlots = "KIFFREGSLOTS"
 
-// registrationSlot takes one of the registration slots, and says whether it did. A table that can't be read takes none.
-func (s *Server) registrationSlot(ctx context.Context) bool {
+// registrationSlot takes one of the registration slots, and says whether it did, with free, which gives it back once its
+// refresh ends: only while it's still the one taken, by a version of its own, so a slot whose lease ran out and that
+// another refresh took is never freed under it. A table that can't be read takes none.
+func (s *Server) registrationSlot(ctx context.Context) (free func(), ok bool) {
 	now := s.now()
 	until := now.Add(registrationTimeout + registrationRecordTimeout).UnixMilli()
+	mine := rand.Int64N(math.MaxInt64-1) + 1
 	for i := range registrationSlots {
-		it := store.Item{PK: pkRegistrationSlots, SK: "SLOT#" + strconv.Itoa(i), Doc: []byte("{}"), Lease: until, TTL: now.Add(time.Hour).Unix()}
+		it := store.Item{PK: pkRegistrationSlots, SK: "SLOT#" + strconv.Itoa(i), Doc: []byte("{}"), Lease: until, TTL: now.Add(time.Hour).Unix(), Ver: mine}
 		err := s.KV.Put(ctx, it, store.Cond{LeaseFreeAt: now.UnixMilli()})
 		if err == nil {
-			return true
+			return func() {
+				back := it
+				back.Lease, back.Ver = 0, mine+1
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), registrationRecordTimeout)
+				defer cancel()
+				_ = s.KV.Put(ctx, back, store.Cond{Ver: &mine})
+			}, true
 		}
 		if !errors.Is(err, store.ErrCondition) {
-			return false
+			return nil, false
 		}
 	}
-	return false
-}
-
-// refreshAll runs refreshRegistration for each of gs together, at most
-// refreshAllAtOnce at a time, and starts none once registrationTimeout has
-// passed: the read it runs in waits that long, and one refresh more, however
-// many grants are older. Those it didn't reach are refreshed at the next read
-// or call; a grant already stamped costs one read of its stamp.
-func (s *Server) refreshAll(ctx context.Context, gs []*Grant) {
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, refreshAllAtOnce)
-	until := time.Now().Add(registrationTimeout)
-	for _, g := range gs {
-		slots <- struct{}{}
-		if time.Now().After(until) {
-			<-slots
-			break
-		}
-		wg.Add(1)
-		go func(g *Grant) {
-			defer func() { <-slots; wg.Done() }()
-			s.refreshRegistration(ctx, g)
-		}(g)
-	}
-	wg.Wait()
+	return nil, false
 }
 
 // keepSettings gives each of g's managed app's narrowed tools that was granted before its settings were kept the ones its grant

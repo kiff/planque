@@ -51,18 +51,10 @@ or date sent in the wrong form is refused.
 tools. Offer writes when the owner asked for changes. Comments can mention
 and notify people.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting and archiving tools (items, boards, groups, columns, docs,
-  workspaces, folders, updates): they remove work other people rely on.
-- People and permission tools (inviting, activating or deactivating users,
-  changing roles, teams, workspace members, board permissions, the email
-  domain): they change who can do what in the account.
-- Board structure tools (creating or changing columns and boards,
-  duplicating boards): they change the board for everyone using it.
-- `MONDAY_GET_MUTATION_COMPLEXITY`: it runs any change it's given, so it
-  counts as a write. `MONDAY_CUSTOM_ACTIVITY` is also marked as a write.
-- Webhook tools: the taf reads on its schedule, it doesn't listen.
+- `MONDAY_GET_MUTATION_COMPLEXITY` runs any change it's given, so it counts as
+  a write. `MONDAY_CUSTOM_ACTIVITY` is marked as a write too.
 
 ## Access and plans
 

@@ -50,20 +50,12 @@ search is slow to see new tasks.
 **Start with reads.** "Tell me what's due this week" is reads only. Offer
 creating or updating tasks only when the owner asked for it.
 
-## Don't offer
+## What its tools don't say
 
-- **Deleting tools** (tasks, projects, sections, tags, attachments,
-  comments): a taf archives or marks done instead.
-- **People and access tools** (adding or removing users from a workspace,
-  team or project; approving access requests; memberships): they change who
-  can see the owner's work.
-- **Admin and setup tools** (custom fields, project templates, webhooks,
-  rules, roles, rates, budgets, time-tracking settings): they change how the
-  workspace works for everyone in it.
-- **Parallel requests** (`ASANA_SUBMIT_PARALLEL_REQUESTS`): it bundles many
-  calls into one and hides what each does. Name the single tools instead.
-- **Event triggers** (task created, moved or updated): they aren't tools a
-  taf calls.
+- `ASANA_SUBMIT_PARALLEL_REQUESTS` bundles many calls into one, and what each
+  does is said only inside it.
+- **Event triggers** (a task created, moved or updated) aren't tools a taf
+  calls: they're the app's events.
 
 ## Access and plans
 

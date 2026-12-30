@@ -59,20 +59,14 @@ each send waits for their yes. Run the send checklist before asking.
 to give a new contact. A job adds people as subscribed only when they
 agreed to it; otherwise it keeps them out of the audience.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting an audience (`MAILCHIMP_DELETE_LIST`): it loses the audience's
-  whole history, its unsubscribes, complaints and bounces, and the contacts'
-  addresses unless they were exported.
-- Deleting a contact for good
-  (`MAILCHIMP_DELETE_LIST_MEMBER`): it erases their details and they can
-  never be added again. To take someone off, archive them
-  (`MAILCHIMP_ARCHIVE_LIST_MEMBER`), and only when asked.
-- Resending or deleting campaigns (`MAILCHIMP_RESEND_CAMPAIGN`,
-  `MAILCHIMP_DELETE_CAMPAIGN`): a second send reaches people again, and a
-  deletion loses the campaign.
-- Changing an audience's settings (`MAILCHIMP_UPDATE_LISTS`): it changes
-  what every future signup sees.
+- `MAILCHIMP_DELETE_LIST` loses the audience's whole history: its
+  unsubscribes, complaints and bounces, and the contacts' addresses unless
+  they were exported.
+- `MAILCHIMP_DELETE_LIST_MEMBER` erases a contact's details for good, and they
+  can never be added again; `MAILCHIMP_ARCHIVE_LIST_MEMBER` takes them off and
+  keeps them.
 
 ## Access and plans
 

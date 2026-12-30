@@ -60,19 +60,11 @@ bounced or marked a campaign as spam doesn't make them active again. Adding
 them again with the resubscribe option does, and MailerLite says to use it
 only when the person asked to subscribe again. A taf never tries.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting or forgetting subscribers (`MAILERLITE_DELETE_SUBSCRIBER`,
-  `MAILERLITE_FORGET_SUBSCRIBER`): forgetting erases everything about the
-  person within 30 days, and is for erasure requests only.
-- Deleting groups, segments, fields or campaigns (`MAILERLITE_DELETE_GROUP`,
-  `MAILERLITE_DELETE_SEGMENT`, `MAILERLITE_DELETE_FIELD`,
-  `MAILERLITE_DELETE_CAMPAIGN`): a campaign that is sending is stopped first.
-- Bulk imports and batches (`MAILERLITE_IMPORT_SUBSCRIBERS_TO_GROUP`,
-  `MAILERLITE_EXECUTE_BATCH_REQUEST`): many changes in one step, hard to
-  check.
-- Automations, webhooks and double opt-in settings: they change what
-  happens to every future subscriber.
+- `MAILERLITE_FORGET_SUBSCRIBER` erases everything about a person within 30
+  days: it answers an erasure request.
+- Double opt-in is how the account shows that each subscriber agreed.
 
 ## Access and plans
 

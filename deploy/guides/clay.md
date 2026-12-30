@@ -48,16 +48,13 @@ are reads. Offer `CLAY_RUN_ROUTINE` only when the owner asked for
 enrichment, name the function and how many items it will run on, and check
 the balance with `CLAY_GET_CREDIT_BALANCE` first.
 
-## Don't offer
+## What its tools don't say
 
-- `CLAY_PRIVACY_DELETE_PEOPLE`: it queues people for deletion from the
-  workspace's Audiences. It's for privacy requests the owner handles
-  themselves, not for a taf.
-- Batch tools (`CLAY_GET_ROUTINE_BATCH_UPLOAD_URL`,
-  `CLAY_START_ROUTINE_BATCH`, `CLAY_GET_ROUTINE_BATCH_RESULTS`): they need a
-  file uploaded outside the tools and can spend many credits at once. A job
-  of more than 100 items runs `CLAY_RUN_ROUTINE` in pieces, with the
-  owner's yes.
+- `CLAY_PRIVACY_DELETE_PEOPLE` queues people for deletion from the workspace's
+  Audiences: it answers a privacy request.
+- The batch tools (`CLAY_GET_ROUTINE_BATCH_UPLOAD_URL`,
+  `CLAY_START_ROUTINE_BATCH`, `CLAY_GET_ROUTINE_BATCH_RESULTS`) need a file
+  uploaded outside the tools, and can spend many credits at once.
 
 ## Access and plans
 

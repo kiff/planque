@@ -30,14 +30,10 @@ Failure table checked against planque's answers on 2026-11-16.
 the owner writes to the bot; and the last update's number, so the next read
 asks for the ones after it and never answers twice.
 
-## Don't offer
+## What its tools don't say
 
-- `TELEGRAM_CREATE_CHAT_INVITE_LINK`: it lets new people into a group.
-- `TELEGRAM_DELETE_MESSAGE` for others' messages: in a group it needs admin
-  rights, and it removes what people said.
-- `TELEGRAM_SET_MY_COMMANDS`: it changes the bot's menu for everyone.
-- `TELEGRAM_FORWARD_MESSAGE` out of a group: it copies people's words
-  elsewhere.
+- In a group, `TELEGRAM_DELETE_MESSAGE` removes another person's message only
+  where the bot is an admin.
 
 ## Access and plans
 

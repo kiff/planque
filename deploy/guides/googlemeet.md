@@ -36,13 +36,9 @@ saying there was none.
 **A transcript is other people's words.** A job that summarises meetings
 names who gets the summary, and the Card says so.
 
-## Don't offer
+## What its tools don't say
 
-- `GOOGLEMEET_END_ACTIVE_CONFERENCE`: it ends a meeting for everyone in it.
-- Member and space changes (`GOOGLEMEET_CREATE_MEMBER`,
-  `GOOGLEMEET_UPDATE_MEMBER`, `GOOGLEMEET_BATCH_UPDATE_MEMBERS`,
-  `GOOGLEMEET_DELETE_MEMBER`, `GOOGLEMEET_UPDATE_SPACE`): they decide who can
-  join and how.
+- `GOOGLEMEET_END_ACTIVE_CONFERENCE` ends the meeting for everyone in it.
 
 ## Access and plans
 

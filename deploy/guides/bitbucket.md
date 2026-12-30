@@ -51,26 +51,11 @@ fails" needs only read tools. Comments, issues and pull requests are seen by
 the team and can notify them: offer a writing tool only when the owner asked
 for it, and show each one to the owner first.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting: `BITBUCKET_DELETE_REPOSITORY`, `BITBUCKET_DELETE_ISSUE`,
-  `BITBUCKET_DELETE_PULL_REQUEST_COMMENT`, `BITBUCKET_DELETE_COMMIT_COMMENT`
-  and the other delete tools.
-- Deciding on code: `BITBUCKET_MERGE_PULL_REQUEST`,
-  `BITBUCKET_DECLINE_PULL_REQUEST`, `BITBUCKET_APPROVE_PULL_REQUEST`,
-  `BITBUCKET_REQUEST_PULL_REQUEST_CHANGES`. They act as a reviewer and
-  change what others build on.
-- Admin and settings: `BITBUCKET_CREATE_REPOSITORY`, and every pipeline
-  variable tool (`BITBUCKET_CREATE_TEAMS_PIPELINES_CONFIG_VARIABLES`,
-  `BITBUCKET_UPDATE_USERS_PIPELINES_CONFIG_VARIABLES` and the like).
-  Variables can hold secrets; don't read them either
-  (`BITBUCKET_GET_REPOSITORIES_PIPELINES_CONFIG_VARIABLES`,
-  `BITBUCKET_GET_DEPLOYMENT_ENVIRONMENT_VARIABLES`).
-- Stopping builds: `BITBUCKET_STOP_PIPELINE`.
-- People and permissions: `BITBUCKET_LIST_WORKSPACE_MEMBERS`,
-  `BITBUCKET_GET_USER_EMAILS`, `BITBUCKET_GET_USER_PERMISSIONS_WORKSPACES`,
-  `BITBUCKET_GET_USER_PERMISSIONS_REPOSITORIES`, `BITBUCKET_GET_SSH_LATEST_KEYS`.
-- Bulk downloads: `BITBUCKET_DOWNLOAD_REPOSITORY_ARCHIVE`.
+- Pipeline and deployment variables can hold the team's secrets:
+  `BITBUCKET_GET_REPOSITORIES_PIPELINES_CONFIG_VARIABLES` and
+  `BITBUCKET_GET_DEPLOYMENT_ENVIRONMENT_VARIABLES` read them.
 
 ## Access and plans
 

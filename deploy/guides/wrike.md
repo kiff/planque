@@ -37,14 +37,6 @@ them from the API and keep them as given.
 
 **A comment can be changed only in the 5 minutes after it's posted.**
 
-## Don't offer
-
-- Deleting tasks, folders, spaces, attachments or comments.
-- Account administration: groups, invitations, custom fields, workflows,
-  timelog lock periods, webhooks.
-- Approvals and time logs, unless the job is about them and the owner sees
-  each one.
-
 ## Access and plans
 
 - **What a taf sees follows the owner's access** to each space. Wrike can

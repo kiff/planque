@@ -53,21 +53,12 @@ only the read tools. Booking or cancelling for a guest reaches someone
 outside, so offer those only when the owner asked for them, and each one
 waits for the owner's yes.
 
-## Don't offer
+## What its tools don't say
 
-- Rescheduling: Calendly's API has no way to move a meeting. A taf can send
-  the guest's reschedule link, or cancel on the owner's yes.
-- Deleting data (`CALENDLY_DELETE_INVITEE_DATA`,
-  `CALENDLY_DELETE_SCHEDULED_EVENT_DATA`): they remove guests' or
-  meetings' data across the whole organization.
-- Organization admin (`CALENDLY_ORGANIZATION_INVITATION`,
-  `CALENDLY_REMOVE_USER_FROM_ORGANIZATION`,
-  `CALENDLY_DELETE_ORGANIZATION_MEMBERSHIP`): they change who is on the
-  team.
-- Changing meeting types and hours (`CALENDLY_CREATE_EVENT_TYPE`,
-  `CALENDLY_UPDATE_EVENT_TYPE`, `CALENDLY_UPDATE_EVENT_TYPE_AVAILABILITY`):
-  they change what every future guest can book.
-- Webhook tools: the taf reads on its schedule, it doesn't listen.
+- Calendly's API has no way to move a meeting: the guest's own reschedule link
+  does it.
+- `CALENDLY_DELETE_INVITEE_DATA` and `CALENDLY_DELETE_SCHEDULED_EVENT_DATA`
+  erase a guest's or a meeting's data across the whole organization.
 
 ## Access and plans
 

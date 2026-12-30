@@ -286,3 +286,90 @@ func TestAJobsWordsNeverPutAReviewedEntryBeforeTheAppsThatDoIt(t *testing.T) {
 		t.Errorf("google calendar: first %s", got[0])
 	}
 }
+
+// noToolsProvider is a catalog whose search finds nothing, in any app.
+type noToolsProvider struct{ fakeCatalogProvider }
+
+func (noToolsProvider) Search(_ context.Context, q string, apps []string, cursor string) (connector.Search, error) {
+	// A tool it couldn't read, or more that matched than it answers: it didn't see them all.
+	switch {
+	case strings.Contains(q, "unread"):
+		return connector.Search{Skipped: 1}, nil
+	case strings.Contains(q, "plenty"):
+		return connector.Search{More: 12}, nil
+	}
+	// Notion asked beside Gmail matches on the first of two pages; nothing matches anywhere else.
+	if cursor == "" && slices.Contains(apps, "gmail") {
+		return connector.Search{Tools: []connector.Tool{{Slug: "NOTION_SEARCH", Toolkit: "notion", Name: "Search"}},
+			Apps: map[string]connector.App{"notion": {Slug: "notion", Name: "Notion", Setup: connector.SetupReady}}, Next: "c2"}, nil
+	}
+	return connector.Search{}, nil
+}
+
+// App is an app this catalog has, and none other.
+func (noToolsProvider) App(_ context.Context, id string) (connector.App, error) {
+	for _, a := range []string{"notion", "pipedrive", "asana", "gmail", stripeToolkit} {
+		if id == a {
+			return connector.App{Slug: a, Name: a, Setup: connector.SetupReady}, nil
+		}
+	}
+	if id == "zoho_desk" {
+		return connector.App{Slug: id, Name: id, Setup: connector.SetupNeedsSetup}, nil
+	}
+	return connector.App{}, connector.ErrNotSetUp
+}
+
+// A search in one app whose words fit none of its tools says that app is there to connect, for any app, and an empty list
+// never reads as no such app. An app that can't be connected isn't said to be, and one found isn't said twice.
+//
+// Fails when a search in one app that matched nothing answers an empty list alone.
+func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.Connectors = map[string]connector.Provider{"fake": noToolsProvider{}}
+	e.s.ManagedApps, e.s.ManagedTestTenants = map[string]bool{provedKey("notion"): true, provedKey("pipedrive"): true,
+		provedKey("gmail"): true, provedKey("notoin"): true, provedKey("zoho_desk"): true}, map[string]bool{}
+	search := func(query string) map[string]any {
+		t.Helper()
+		st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?"+query, nil, nil, "k_setup")
+		if st != 200 {
+			t.Fatalf("%s: %d %v", query, st, out)
+		}
+		return out
+	}
+	// Two apps with nothing in common, each asked alone with words that fit none of its tools.
+	for _, app := range []string{"notion", "pipedrive"} {
+		out := search("q=share%20the%20weekly%20plan&apps=" + app)
+		u, _ := out["unmatched"].([]any)
+		if len(u) != 1 {
+			t.Fatalf("%s: %v", app, out)
+		}
+		m := u[0].(map[string]any)
+		if m["app"] != app || m["entry"] != "connector:fake:"+app || m["why"] != unmatchedWhy || len(out["tools"].([]any)) != 0 {
+			t.Fatalf("%s: %v", app, m)
+		}
+	}
+	// An app that can't be connected here, one the catalog doesn't have, the managed Stripe (whatever an account may try),
+	// a search of several pages (which may have found the app on another) and a search naming no app: nothing said.
+	e.s.ManagedExcept = map[string]bool{}
+	e.s.ManagedApps = nil
+	// Nor of one that needs an operator's setup first, nor where the search didn't see every tool: one it couldn't read, or
+	// more that matched than it answers.
+	for _, q := range []string{"q=share&apps=asana", "q=share&apps=notoin", "q=share&apps=stripe", "q=share&apps=gmail,notion",
+		"q=share&apps=gmail,notion&cursor=c2", "q=share", "q=share&apps=zoho_desk", "q=share%20unread&apps=notion",
+		"q=share%20plenty&apps=notion"} {
+		if q == "q=share&apps=asana" {
+			e.s.ManagedExcept = map[string]bool{provedKey("asana"): true}
+		} else {
+			e.s.ManagedExcept = map[string]bool{}
+		}
+		if out := search(q); out["unmatched"] != nil {
+			t.Fatalf("%s: %v", q, out)
+		}
+	}
+	// A proof test account is offered no own sign-in to Stripe: the managed Stripe is still never said in its place.
+	e.s.ProofTestTenants = map[string]bool{tenant: true}
+	if out := search("q=share&apps=stripe"); out["unmatched"] != nil {
+		t.Fatalf("a test account's search for Stripe: %v", out)
+	}
+}

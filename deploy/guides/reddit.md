@@ -51,21 +51,11 @@ shown to the owner, and sent only on their yes. Read the community's rules
 first: many limit links, require text, or ban self-promotion. Offer deleting
 only for posts the taf made, and each one waits for the owner's yes too.
 
-## Don't offer
+## What its tools don't say
 
-- Voting (`REDDIT_VOTE_ON_CONTENT`): it changes how other people see
-  content, and it isn't a job for a taf.
-- Private messages (`REDDIT_SEND_PRIVATE_MESSAGE`): writing to strangers
-  is what Reddit's terms call spam.
-- Moderation (`REDDIT_LIST_MODERATION_QUEUE`, `REDDIT_LIST_MODERATION_LOG`,
-  `REDDIT_CONFIGURE_FLAIR_TEMPLATE`, the modmail tools): they act for a
-  community, not for the person.
-- Joining or leaving communities (`REDDIT_MANAGE_SUBREDDIT_SUBSCRIPTION`)
-  and inbox housekeeping (`REDDIT_MARK_ALL_INBOX_MESSAGES_READ`,
-  `REDDIT_TOGGLE_INBOX_REPLIES`): they change the account, and marking all
-  read hides messages from the owner.
-- Posting the same text to many communities: it can read as spam under
-  Reddit's terms.
+- Reddit's terms call private messages to strangers spam
+  (`REDDIT_SEND_PRIVATE_MESSAGE`), and the same text posted to many
+  communities can read as spam too.
 
 ## Access and plans
 
@@ -101,6 +91,3 @@ Reddit's reference lists few error codes, so these rows give none.
 | Refused, too many calls | Over Reddit's call limit | "Reddit asked us to slow down. The taf will try again later." |
 | Refused, not found | The post or comment was deleted | "That post isn't there any more. The taf will skip it." |
 | Refused, blocked by Reddit | Reddit has restricted this account or app | "Reddit has blocked this account or connection. The taf has stopped. Check the account on Reddit." |
-
-A refused post is never sent again with the text changed unless the owner
-changed it, and a refused read never leads to a write.

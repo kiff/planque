@@ -51,19 +51,10 @@ tools alone. A note is the lightest write. Offer a stage move only when the
 owner asked for it, and say each move waits for their yes: moving a
 candidate is what a candidate and the hiring team see.
 
-## Don't offer
+## What its tools don't say
 
-- Deleting and anonymising tools (applications, referrals, candidates):
-  they can't be undone, and anonymising erases a person's data.
-- Offer tools (create, approve, reject): an offer is a decision for people.
-- Rejection through a stage move with an archive reason, unless the owner
-  asked for exactly that, candidate by candidate.
-- Hiring-process setup (custom fields, interviewer pools, job and opening
-  setup, hiring-team members): they change how the whole team works.
-- Email and sourcing-sequence tools: they write to candidates from the
-  team's addresses.
-- Notetaker transcripts and private fields, unless the job needs them and
-  the owner says so.
+- Anonymising a candidate erases their data for good.
+- Moving a candidate to a stage with an archive reason rejects them.
 
 ## Access and plans
 
