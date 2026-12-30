@@ -4621,6 +4621,7 @@ func (s *Server) grantsOf(ctx context.Context, tenant string, items []store.Item
 
 // grantsAt is grantsOf with the definitions at places put back alone (every place for none).
 func (s *Server) grantsAt(ctx context.Context, tenant string, items []store.Item, places map[string]bool) ([]*Grant, error) {
+	parts, began := partsOf(ctx), time.Now()
 	seen := map[string]bool{}
 	var out []*Grant
 	for _, it := range items {
@@ -4642,7 +4643,10 @@ func (s *Server) grantsAt(ctx context.Context, tenant string, items []store.Item
 		g.ver, g.dueAt, g.stage, g.closed = it.Ver, g.deadline(), stageOf(&g), closedSites(&g)
 		out = append(out, &g)
 	}
-	return out, s.putBackAt(ctx, tenantPK(tenant), places, out...)
+	began = since(&parts.decode, began)
+	err := s.putBackAt(ctx, tenantPK(tenant), places, out...)
+	since(&parts.putBack, began)
+	return out, err
 }
 
 // rowsShow are the places of a grant's definitions that the owner's list draws a row from: the request's, which each app
@@ -5173,7 +5177,8 @@ func (s *Server) accountConnections(w http.ResponseWriter, r *http.Request) {
 // account ends (its vendor tokens are gone at disconnect), and
 // ?include=disconnected lists it too, as the export does.
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedRequest) {
-	ctx, q, began := r.Context(), r.URL.Query(), time.Now()
+	ctx, parts := withListParts(r.Context())
+	q, began := r.URL.Query(), time.Now()
 	ended := q.Get("include") == "disconnected"
 	// The list puts back what its rows show; one grant asked for by itself is read whole, as everywhere else.
 	places := rowsShow
@@ -5209,11 +5214,13 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		s.fail(w, r, err)
 		return
 	}
+	viewed := time.Now()
 	gs, err := s.grantViews(r, sr.tenant, records)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	views := time.Since(viewed)
 	// How far rows name each other on a shared sign-in: the most one row names, and all of them together, which an answer
 	// grows by with the square of the rows when most share one.
 	most, named := 0, 0
@@ -5225,7 +5232,9 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 	// What a person waits on, in its parts: counts and times, and nobody's id.
 	s.log().InfoContext(ctx, "the owner's list", slog.Int("records", len(records)), slog.Bool("ended", ended), slog.Int("stored_bytes", stored), keptBytes(records),
 		slog.Int("shares_most", most), slog.Int("shares_named", named),
-		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()))
+		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()),
+		slog.Group("parts", slog.Int64("index_ms", parts.index.Milliseconds()), slog.Int64("records_ms", parts.records.Milliseconds()),
+			slog.Int64("decode_ms", parts.decode.Milliseconds()), slog.Int64("put_back_ms", parts.putBack.Milliseconds()), slog.Int64("views_ms", views.Milliseconds())))
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, r, gs, q.Get("grant"), q.Get("digest"))
 		return
