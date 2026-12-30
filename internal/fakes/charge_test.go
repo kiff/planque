@@ -32,6 +32,8 @@ type stripeHelpers struct {
 	// Each makes the card not a case's: issued too long ago, no case, no
 	// permit, canceled after more than one payment, authorized before.
 	oldCard, noCase, noPermit, twoPayments, earlierAuth bool
+	// listed and listedNext are the two pages of the last day's authorizations, on the shop's test account.
+	listed, listedNext []map[string]any
 }
 
 // card is the fake's test Issuing card as Stripe lists it.
@@ -82,6 +84,17 @@ func (f *stripeHelpers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/issuing/authorizations" && r.URL.Query().Get("created[gte]") != "":
+		f.mu.Lock()
+		page, more := f.listed, len(f.listedNext) > 0
+		if r.URL.Query().Get("starting_after") != "" {
+			page, more = f.listedNext, false
+		}
+		f.mu.Unlock()
+		if acct != "acct_test1" {
+			page, more = nil, false
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": append([]map[string]any{}, page...), "has_more": more})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/issuing/authorizations":
 		data := []map[string]any{}
 		if f.earlierAuth && r.URL.Query().Get("card") == "ic_test_1" {

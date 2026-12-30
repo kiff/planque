@@ -21,6 +21,12 @@ type Charger interface {
 	Charge(ctx context.Context, c ChargeCard, amount int64, currency string, m Merchant) (Charged, error)
 }
 
+// OrderFinder is a charger that can say, from the payment provider's own record, how the charge for an order ended: the
+// one whose merchant data named the order's address (Merchant.URL). ok is false where no charge named it.
+type OrderFinder interface {
+	FindOrder(ctx context.Context, orderURL string) (found Charged, amount int64, currency string, ok bool, err error)
+}
+
 // ChargeCard is what the shop keeps of a card to find it: its last four
 // digits and its expiry. Never its number or code.
 type ChargeCard struct {
@@ -32,6 +38,9 @@ type ChargeCard struct {
 // name, network id, category and country, each of which KIFF checks.
 type Merchant struct {
 	Name, NetworkID, Category, Country string
+	// URL is the order's own address, sent as the authorization's merchant_data[url], as a merchant's terminal can: the
+	// provider's record then says which order a charge paid, whichever copy of the shop took it.
+	URL string
 }
 
 // The deployed shop as an authorization names it, and the other seller its
@@ -146,6 +155,9 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 		if m.Country != "" {
 			f.Set("merchant_data[country]", m.Country)
 		}
+		if m.URL != "" {
+			f.Set("merchant_data[url]", m.URL)
+		}
 		var a struct {
 			ID       string `json:"id"`
 			Approved bool   `json:"approved"`
@@ -174,6 +186,60 @@ func (c *StripeCharger) Charge(ctx context.Context, card ChargeCard, amount int6
 		return out, nil
 	}
 	return Charged{}, ErrNoTestCard
+}
+
+// orderLookBack is how far back FindOrder reads, and orderPages the most pages of authorizations it reads in each account.
+const (
+	orderLookBack = 24 * time.Hour
+	orderPages    = 5
+)
+
+// FindOrder reads, in each account, the authorizations of the last day, newest first, and gives the one whose merchant data
+// names orderURL: captured where it was approved and its money taken (status closed), declined otherwise. A live one is
+// never taken for a test order's.
+func (c *StripeCharger) FindOrder(ctx context.Context, orderURL string) (Charged, int64, string, bool, error) {
+	now := time.Now()
+	if c.Now != nil {
+		now = c.Now()
+	}
+	for _, acct := range c.Accounts {
+		after := ""
+		for range orderPages {
+			q := url.Values{}
+			q.Set("created[gte]", strconv.FormatInt(now.Add(-orderLookBack).Unix(), 10))
+			q.Set("limit", "100")
+			if after != "" {
+				q.Set("starting_after", after)
+			}
+			var page struct {
+				Data []struct {
+					ID           string `json:"id"`
+					Amount       int64  `json:"amount"`
+					Currency     string `json:"currency"`
+					Approved     bool   `json:"approved"`
+					Status       string `json:"status"`
+					Livemode     bool   `json:"livemode"`
+					MerchantData struct {
+						URL string `json:"url"`
+					} `json:"merchant_data"`
+				} `json:"data"`
+				HasMore bool `json:"has_more"`
+			}
+			if err := c.do(ctx, http.MethodGet, "/v1/issuing/authorizations?"+q.Encode(), acct, nil, &page); err != nil {
+				return Charged{}, 0, "", false, err
+			}
+			for _, a := range page.Data {
+				if a.MerchantData.URL == orderURL && !a.Livemode {
+					return Charged{Authorization: a.ID, Approved: a.Approved, Captured: a.Approved && a.Status == "closed"}, a.Amount, strings.ToUpper(a.Currency), true, nil
+				}
+			}
+			if !page.HasMore || len(page.Data) == 0 {
+				break
+			}
+			after = page.Data[len(page.Data)-1].ID
+		}
+	}
+	return Charged{}, 0, "", false, nil
 }
 
 // issuingCard is what the charger reads of an Issuing card: never its
