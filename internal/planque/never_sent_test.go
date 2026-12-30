@@ -166,6 +166,12 @@ func TestAnInvoiceIsFinalisedOnlyWithItsCollectionOff(t *testing.T) {
 	if string(held["auto_advance"]) != `"false"` || string(held[stripeOperation]) != `"`+finalise+`"` || len(held) != 2 {
 		t.Fatalf("KIFF is told %s", held)
 	}
+	// What KIFF holds as a fixed argument, by its own name or another, isn't told again as a pin: a held call says it once.
+	for _, p := range toolPins(&Grant{Request: Request{Server: stripeServer}}, good) {
+		if p.Fixed && (p.Path == "parameters.auto_advance" || p.Path == stripeOperation) {
+			t.Fatalf("told twice, as a pin at %s", p.Path)
+		}
+	}
 	// KIFF sends what it holds with each call; planque takes it back at that value alone, and sends its own.
 	call := map[string]any{"invoice": "in_1", "auto_advance": "false", stripeOperation: finalise}
 	if err := good.takeKIFFFixed(call); err != nil {

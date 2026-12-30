@@ -170,6 +170,19 @@ func checkNarrowing(t ToolRequest) *toolRefusal {
 		refused.add(checkPin(t, p, t.Fixed[p]))
 		paths[p] = true
 	}
+	// Two fixed values where one is inside the other can't both be sent as fixed: the outer one's value would never be the
+	// body's. Refused as they're asked, naming both.
+	if len(refused.each()) == 0 {
+		fixedPaths := slices.Sorted(maps.Keys(t.Fixed))
+		for i, outer := range fixedPaths {
+			if j := slices.IndexFunc(fixedPaths[i+1:], func(p string) bool { return strings.HasPrefix(p, outer+".") }); j >= 0 {
+				inner := fixedPaths[i+1+j]
+				refused.add(&toolRefusal{Code: refPinShape, Tool: tool, Field: inner, Want: "fixed values that don't overlap",
+					Msg: fmt.Sprintf("%s: fixed arguments %q and %q overlap: fix the whole object at %q with %q's value inside it, or fix only the values inside it", tool, outer, inner, outer, inner)})
+				break
+			}
+		}
+	}
 	// Each value fixed is signed by KIFF, which shows it with a call held: held to KIFF's own bounds (how many, how long
 	// together, each number exact), a tool KIFF couldn't register is refused here, with why, and never granted with a figure
 	// nobody is shown.
@@ -581,6 +594,24 @@ func (t GrantedTool) kiffFixedJSONWithoutYesOrNo() (json.RawMessage, bool) {
 	}
 	b, _ := json.Marshal(f)
 	return b, true
+}
+
+// kiffHeldPaths are the paths in t.Fixed whose value KIFF holds already as the tool's fixed arguments (kiffFixed), by the
+// same name or, for the field that decides what the vendor does by itself after it (actHolds), by another: a fixed value
+// there isn't told again as a pin, so a held call never says it twice.
+func (t GrantedTool) kiffHeldPaths() map[string]bool {
+	held := map[string]bool{}
+	for name := range t.kiffFixed() {
+		if _, fixed := t.Fixed[name]; fixed {
+			held[name] = true
+		}
+	}
+	if d, _, _, ok := narrowedTo(t.ToolRequest); ok && !strings.Contains(d.OpArg, ".") {
+		if h, ok := actHoldOf(t.ToolRequest); ok && sameJSON(t.Fixed[h.path], h.value) {
+			held[h.path] = true
+		}
+	}
+	return held
 }
 
 // kiffFixedJSON is kiffFixed as KIFF is sent it, nil when there's none.

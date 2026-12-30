@@ -39,10 +39,10 @@ func toolPins(g *Grant, t GrantedTool) []kiff.Pin {
 	if op, ok := profileOperation(activeProfile(g), t.Name); ok && op.Marker != nil {
 		pins = append(pins, kiff.Pin{Path: op.Marker.Field, Marker: true})
 	}
-	told := t.kiffFixed()
+	told := t.kiffHeldPaths()
 	for _, path := range slices.Sorted(maps.Keys(t.Fixed)) {
 		// A value fixed at null is no figure to sign, and KIFF takes none (any JSON value but null).
-		if _, held := told[path]; held || nullJSON(t.Fixed[path]) || slices.ContainsFunc(pins, func(p kiff.Pin) bool { return p.Path == path }) {
+		if held := told[path]; held || nullJSON(t.Fixed[path]) || slices.ContainsFunc(pins, func(p kiff.Pin) bool { return p.Path == path }) {
 			continue
 		}
 		var v bytes.Buffer
@@ -176,7 +176,7 @@ func fixedPinRefusal(want []kiff.Pin, p permit.Permit, body json.RawMessage) str
 		if !samePin(signed, w.Value) {
 			out = append(out, w.Path+": signed with another value")
 		}
-		if got, ok := valueAt(sent, w.Path); !ok || !samePin(got, signed) {
+		if got, ok := valueAt(sent, w.Path); !ok || !samePin(got, withOwnPins(signed, w.Path, want, sent)) {
 			out = append(out, w.Path+": the body sent doesn't carry the signed value")
 		}
 	}
@@ -226,6 +226,9 @@ func pinDiffs(want []kiff.Pin, p permit.Permit, body json.RawMessage) []string {
 		case !samePin(signed, expect):
 			out = append(out, w.Path+": signed with another value")
 		}
+		if w.Fixed {
+			expect = withOwnPins(expect, w.Path, want, sent)
+		}
 		if got, ok := valueAt(sent, w.Path); !ok || !samePin(got, expect) {
 			out = append(out, w.Path+": the body sent doesn't carry the pinned value")
 		}
@@ -255,6 +258,51 @@ func argumentPins(g *Grant, tool GrantedTool, p permit.Permit) permit.Permit {
 	}
 	p.Pins = pins
 	return p
+}
+
+// withOwnPins is v, a value fixed at path, with each pin planque sets itself inside it (a profile's marker, a call's account)
+// written in as the body sent carries it: planque sets those after the value is fixed, and checks each by its own pin. So a
+// fixed object that planque writes its marker into is compared whole, and anything else added to it still differs.
+func withOwnPins(v any, path string, want []kiff.Pin, sent map[string]any) any {
+	var inside []kiff.Pin
+	for _, q := range want {
+		if !q.Fixed && strings.HasPrefix(q.Path, path+".") {
+			inside = append(inside, q)
+		}
+	}
+	if len(inside) == 0 {
+		return v
+	}
+	var obj map[string]any
+	if raw, err := json.Marshal(v); err != nil || unmarshalNumbers(raw, &obj) != nil || obj == nil {
+		return v
+	}
+	for _, q := range inside {
+		if got, ok := valueAt(sent, q.Path); ok {
+			setAt(obj, strings.Split(strings.TrimPrefix(q.Path, path+"."), "."), got)
+		}
+	}
+	return obj
+}
+
+// unmarshalNumbers reads raw into v with its numbers as they're written.
+func unmarshalNumbers(raw []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(v)
+}
+
+// setAt sets v at parts in m, making each object on the way that isn't there.
+func setAt(m map[string]any, parts []string, v any) {
+	for _, part := range parts[:len(parts)-1] {
+		next, ok := m[part].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[part] = next
+		}
+		m = next
+	}
+	m[parts[len(parts)-1]] = v
 }
 
 // valueAt reads a dotted path of object keys in a JSON object.
