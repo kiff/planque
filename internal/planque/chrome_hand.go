@@ -28,12 +28,13 @@ import (
 // taf's own read, and a write that fails is logged, never retried into the
 // person's answer.
 func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
-	if h.Tenant == "" || h.Grant == "" || h.Op == "" {
+	if h.Tenant == "" || h.Grant == "" || h.Op == "" || h.Why == sendNotKnown {
+		// A send that may have gone has no end to write: its call's record keeps it let go, and it reads unknown.
 		return
 	}
 	// Only what reads as it should is recorded: the two page_says values, a decimal total and a three-letter currency,
 	// each total with its own currency. Anything else the extension sent is left out.
-	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, At: s.now().UTC()}
+	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, Why: h.Why, At: s.now().UTC()}
 	if recordedAmount(h.Total, h.Currency) {
 		line.TotalAtHand, line.CurrencyAtHand = h.Total, h.Currency
 	}
@@ -49,6 +50,16 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 	it, err := getDoc(ctx, s.KV, tenantPK(h.Tenant), skOp(h.Grant, h.Op), &op)
 	if err != nil {
 		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), logerr.Err(err))
+		return
+	}
+	// Written once, whoever reads the end first, the taf or KIFF (hands.go); only an end that was judged to have lapsed gives
+	// way to the person's own answer, if it comes after all.
+	if op.Hand != nil && !(op.Hand.Outcome == handExpired && answered(h.Outcome)) {
+		return
+	}
+	// Beside a send its person let go, only "sent" can still be true: any other end, a lapse judged by whoever reads first
+	// among them, stays unwritten, and every reader says unknown from the record.
+	if op.SendLetGo && h.Outcome != handSent {
 		return
 	}
 	op.Hand = line
@@ -236,7 +247,11 @@ func (s *Server) keepHand(ctx context.Context, chrome, hand string, h chromeHand
 // hosted browser's (pkHostedHand).
 func (s *Server) keepHandAt(ctx context.Context, pk string, h chromeHand) error {
 	it := store.Item{PK: pk, SK: "-", TTL: h.Opened.Add(handKeptFor).Unix()}
-	return putDoc(ctx, s.KV, it, h, store.Cond{NotExists: true})
+	if err := putDoc(ctx, s.KV, it, h, store.Cond{NotExists: true}); err != nil {
+		return err
+	}
+	endingOf(ctx).handed = true
+	return nil
 }
 
 // answerHand keeps the person's answer to hand, sent by chrome: the first one
@@ -436,6 +451,12 @@ func (s *Server) browseHandResult(ctx context.Context, g *Grant, a browserArgs) 
 		return OpNotSent, browserRefusal(CodeBadArguments, "no hand-over "+a.Hand+" of this connection (or its answer was read already)", false)
 	} else if err != nil {
 		return OpNotSent, browserRefusal(CodeRecordUnavailable, "planque could not read the hand-over", false)
+	}
+	if !answered(h.Outcome) && h.Outcome != handWaiting && s.sendMayHaveGone(ctx, g, h) {
+		// Never "expired" for a send its person let go: it may have reached the site, and doing the step again could do it
+		// twice. KIFF's own question says the same (hands.go).
+		return OpDone, browserAnswer(map[string]any{"hand": a.Hand, "state": handUnknown,
+			"next": "The person let this send go, and whether it reached the site can't be told. Don't do the step again: look at the site first (its order list, or the mail it sends), and tell the person it may have gone."})
 	}
 	out := map[string]any{"hand": a.Hand, "state": h.Outcome}
 	// A held send that ended with nothing sent says why: it lapsed, its page

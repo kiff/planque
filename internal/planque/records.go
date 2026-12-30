@@ -699,20 +699,29 @@ type operation struct {
 	// checkout's total when the hand-over was made and at Done, and what the
 	// page said of the order (the page's claim, never a purchase).
 	Hand *handOutcome `json:"hand,omitempty"`
+	// HandsOver: the call handed a step to its person, and its end is written here once it comes (noteHandOutcome). Only
+	// such a call is said to be over when its hand-over can't be found any more: one from before the end was written here
+	// may have been answered, and nobody can say.
+	HandsOver bool `json:"hands_over,omitempty"`
+	// SendLetGo: its person's Send let a held request go, written before it went. Until its end is written beside it (Hand),
+	// nobody can say whether it reached the site, so it's never said to have lapsed.
+	SendLetGo bool `json:"send_let_go,omitempty"`
 }
 
 // handOutcome is a hand-over's line in its call's record. No field value,
 // no page text: only the outcome and the checkout's facts, each total with
 // its own currency.
 type handOutcome struct {
-	Outcome        string    `json:"outcome"`
-	Site           string    `json:"site,omitempty"`
-	TotalAtHand    string    `json:"total_at_hand,omitempty"`
-	CurrencyAtHand string    `json:"currency_at_hand,omitempty"`
-	TotalAtDone    string    `json:"total_at_done,omitempty"`
-	CurrencyAtDone string    `json:"currency_at_done,omitempty"`
-	PageSays       string    `json:"page_says,omitempty"`
-	At             time.Time `json:"at"`
+	Outcome        string `json:"outcome"`
+	Site           string `json:"site,omitempty"`
+	TotalAtHand    string `json:"total_at_hand,omitempty"`
+	CurrencyAtHand string `json:"currency_at_hand,omitempty"`
+	TotalAtDone    string `json:"total_at_done,omitempty"`
+	CurrencyAtDone string `json:"currency_at_done,omitempty"`
+	PageSays       string `json:"page_says,omitempty"`
+	// Why is how a held send's hand-over ended when nothing was sent: it lapsed, its page stopped waiting, or it moved.
+	Why string    `json:"why,omitempty"`
+	At  time.Time `json:"at"`
 }
 
 func tenantPK(t string) string { return "TENANT#" + t }

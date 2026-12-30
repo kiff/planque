@@ -127,6 +127,8 @@ type Browser struct {
 	// past its window, and more than once: a test of planque's own guards,
 	// with the worker's (internal/browserworker) taken away.
 	LaxHolds bool
+	// ReleaseLost: a release lets the request go, and its answer is lost on the way back, so planque can't tell it went.
+	ReleaseLost bool
 	// States are the storage states sessions were started with.
 	States [][]byte
 	// Inputs are the owner's acts in the live view, in order.
@@ -640,6 +642,9 @@ func (s *browserSession) Held(context.Context) (browser.HeldView, error) {
 	return browser.HeldView{Hold: h.id, Digest: h.digest, Method: h.req.Method, Origin: h.req.Origin, Path: h.req.Path, Fields: h.req.Fields, Query: h.req.Query, Held: h.at}, nil
 }
 
+// errReleaseLost is a release's answer lost after the request went (ReleaseLost).
+var errReleaseLost = errors.New("the browser's answer to the release was lost")
+
 // Release lets the held request go, as held, once: the site sees it.
 func (s *browserSession) Release(_ context.Context, hold, digest string) (browser.Page, error) {
 	s.b.mu.Lock()
@@ -662,6 +667,9 @@ func (s *browserSession) Release(_ context.Context, hold, digest string) (browse
 	}
 	h.done = true
 	s.b.Arrived = append(s.b.Arrived, h.req.Method+" "+h.req.Origin+" "+h.req.Path+" "+h.req.Body)
+	if s.b.ReleaseLost {
+		return browser.Page{}, errReleaseLost
+	}
 	if h.req.After != "" {
 		if p, ok := s.b.page(h.req.After); ok {
 			s.page = p
