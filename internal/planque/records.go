@@ -1042,6 +1042,7 @@ func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, 
 	} else if !ok {
 		return s.indexGrants(ctx, tenant)
 	}
+	parts, began := partsOf(ctx), time.Now()
 	which := []string{tenant, doneKey(tenant)}
 	found := make([][]store.Item, len(which))
 	if err := store.SideBySide(len(which), func(i int) (err error) {
@@ -1056,7 +1057,10 @@ func (s *Server) listRecords(ctx context.Context, tenant string) ([]store.Item, 
 			keys[it.SK] = true // a grant that just failed may be under both keys
 		}
 	}
-	return s.KV.GetAll(ctx, tenantPK(tenant), slices.Sorted(maps.Keys(keys)))
+	began = since(&parts.index, began)
+	items, err := s.KV.GetAll(ctx, tenantPK(tenant), slices.Sorted(maps.Keys(keys)))
+	since(&parts.records, began)
+	return items, err
 }
 
 // RefusedSite is a site that refused the hosted browser: when, and why

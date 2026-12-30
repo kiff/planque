@@ -279,6 +279,30 @@ func browserToolNamed(name string) (browserTool, bool) {
 	return browserTools[i], true
 }
 
+// asRunning is t as the code that runs says it, where that code is its maker: a tool of planque's own browser is described
+// and shaped by browserTools, whatever its grant stored when it was connected, so what the relay lists, what KIFF reads of
+// it and what a call is checked by are what the step check holds it to now. A vendor's tool is its grant's own copy, which a
+// change at the vendor pauses until its person has seen it (changed.go).
+func (g *Grant) asRunning(t GrantedTool) GrantedTool {
+	if bt, ok := g.ownTool(t); ok {
+		t.Description, t.InputSchema = bt.Description, json.RawMessage(bt.Schema)
+	}
+	return t
+}
+
+// ownTool is t's maker in planque's code, where planque is its maker: a tool of a grant of planque's own browser, said by the
+// grant's kind and never by a tool's name, which any server can give.
+func (g *Grant) ownTool(t GrantedTool) (browserTool, bool) {
+	if g.Request.Kind != KindBrowser {
+		return browserTool{}, false
+	}
+	return browserToolNamed(t.Tool)
+}
+
+// metaOwnTool marks a tool of planque's own on the relay's list (MCP's _meta), so KIFF takes a new definition only for a
+// tool whose words planque makes, and never a vendor's.
+var metaOwnTool = json.RawMessage(`{"dev.kiff/own_tool":true}`)
+
 // browserMCPTools lists the browser's tools as a vendor's MCP server would,
 // for connect to grant them.
 func browserMCPTools() []mcpTool {
