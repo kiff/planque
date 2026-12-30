@@ -436,6 +436,25 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		}
 		browserWorker = &browser.Client{URL: strings.TrimRight(u.String(), "/"), Key: workerKey, HTTP: hc}
 	}
+	// The worker for plain reads alone (PLANQUE_WORKER_PLAIN_ONLY on its
+	// side): the same image and secrets as the browser worker, so the same
+	// key and pin, at an address of its own. Unset, a plain read starts on
+	// the browser worker, as before.
+	var plainWorker browser.Worker
+	if raw := strings.TrimSpace(os.Getenv("PLANQUE_PLAIN_URL")); raw != "" {
+		if browserWorker == nil {
+			return nil, errors.New("PLANQUE_PLAIN_URL needs the browser worker's PLANQUE_BROWSER_URL and PLANQUE_BROWSER_KEY: it's reached with the same key and pin")
+		}
+		u, err := workerURL(raw, workerKey)
+		if err != nil {
+			return nil, errors.New("PLANQUE_PLAIN_URL: " + err.Error())
+		}
+		hc, err := workerHTTP(u.Scheme, os.Getenv("PLANQUE_BROWSER_PIN"))
+		if err != nil {
+			return nil, err
+		}
+		plainWorker = &browser.Client{URL: strings.TrimRight(u.String(), "/"), Key: workerKey, HTTP: hc}
+	}
 	// The tafs Chrome extension's released builds: only these pair and
 	// connect, and with none the owner's own Chrome isn't offered.
 	var chromeBuilds map[string]planque.ChromeBuild
@@ -580,6 +599,7 @@ func build(logger *slog.Logger) (*planque.Server, error) {
 		DigestV2:           os.Getenv("PLANQUE_DIGEST") == "v2",
 		PictureHosts:       os.Getenv("PLANQUE_PICTURE_HOSTS") == "on",
 		Browser:            browserWorker,
+		PlainBrowser:       plainWorker,
 		BrowserOffer:       browserOffer,
 		ChromeBuilds:       chromeBuilds,
 		ChromeOffer:        chromeOffer,

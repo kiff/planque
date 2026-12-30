@@ -40,7 +40,7 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	}
 	// Only a worker that takes a plain session: an older one would refuse
 	// the start, or worse, start a browser.
-	state, n := s.workerState(ctx)
+	worker, state, n := s.plainWorker(ctx)
 	if state != workerCurrent || n < browser.ProductDataContract {
 		s.log().InfoContext(ctx, "browse_product_data refused: the worker doesn't take a plain read", slog.String("grant", g.ID), slog.String("worker", state), slog.Int("worker_contract", n))
 		return OpNotSent, browserRefusal(browser.CodeBrowserDown, "planque's worker can't read a page without a browser yet: read "+host+" with browse_product", false)
@@ -58,12 +58,16 @@ func (s *Server) productData(ctx context.Context, g *Grant, p permit.Permit, raw
 	ctx = withCallBegan(ctx, time.Now())
 	// A taf's call keeps its place in the line by its grant (browser_line.go).
 	ctx = withLineGrant(ctx, g.ID)
-	lease, left, err := s.leaseForCall(withPlainRead(ctx), g.Tenant, sites, p)
+	lctx := withPlainRead(ctx)
+	if s.PlainBrowser != nil {
+		lctx = withOwnWorker(lctx)
+	}
+	lease, left, err := s.leaseForCall(lctx, g.Tenant, sites, p)
 	if err != nil {
 		return OpNotSent, leaseRefusal(ctx, err, left)
 	}
 	defer s.dropBrowserLease(context.WithoutCancel(ctx), lease)
-	sess, err := s.startHosted(ctx, s.Browser, lease, browser.Start{Grant: g.ID, Sites: sites, Plain: true, Catalog: catalog})
+	sess, err := s.startHosted(ctx, worker, lease, browser.Start{Grant: g.ID, Sites: sites, Plain: true, Catalog: catalog})
 	if err != nil {
 		return OpNotSent, s.startRefused(ctx, g, productData, err)
 	}

@@ -61,11 +61,28 @@ func (s *Server) workerState(ctx context.Context) (string, int) {
 // workerStateKept is workerState with a check that found no worker kept for
 // down at most.
 func (s *Server) workerStateKept(ctx context.Context, down time.Duration) (string, int) {
-	r, ok := s.Browser.(contractReader)
-	if s.Browser == nil || !ok {
+	return workerStateOf(ctx, s.Browser, &s.worker, down)
+}
+
+// plainWorker is the worker a plain read starts on, with its state: the
+// worker for plain reads alone (PlainBrowser) when one is set, else the
+// browser worker, as before.
+func (s *Server) plainWorker(ctx context.Context) (browser.Worker, string, int) {
+	if s.PlainBrowser != nil {
+		state, n := workerStateOf(ctx, s.PlainBrowser, &s.plainWorkerCheck, workerCheckFor)
+		return s.PlainBrowser, state, n
+	}
+	state, n := s.workerState(ctx)
+	return s.Browser, state, n
+}
+
+// workerStateOf is w's state, kept in c for a minute, or down at most when
+// it was found unreachable; "" when w can't report one.
+func workerStateOf(ctx context.Context, w browser.Worker, c *workerCheck, down time.Duration) (string, int) {
+	r, ok := w.(contractReader)
+	if w == nil || !ok {
 		return "", 0
 	}
-	c := &s.worker
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	keep := workerCheckFor
@@ -80,7 +97,7 @@ func (s *Server) workerStateKept(ctx context.Context, down time.Duration) (strin
 	var n int
 	var err error
 	commit := ""
-	if b, ok := s.Browser.(buildReader); ok {
+	if b, ok := w.(buildReader); ok {
 		n, commit, err = b.WorkerBuild(ctx)
 	} else {
 		n, err = r.WorkerContract(ctx)

@@ -256,3 +256,45 @@ func TestAPlainLookIsNoEndOfTheHostedBrowser(t *testing.T) {
 		}
 	}
 }
+
+// With a worker for plain reads alone, a product's look starts there, never
+// on the browser worker, and stands in no browser's line and no count of
+// the pool's, so it never waits for, or calls up, a browser task. With none,
+// it starts on the browser worker and is counted, as before.
+func TestAPlainLookGoesToItsOwnWorkerAndTakesNoBrowserTask(t *testing.T) {
+	for _, c := range []struct{ own, holds bool }{{true, true}, {true, false}, {false, true}, {false, false}} {
+		own := c.own
+		e := newBrowserEnv(t)
+		if c.holds {
+			e = lineEnv(t, 100)
+		}
+		e.s.Product = true
+		set := &fakeSetter{}
+		e.s.BrowserSetter = set
+		plain := fakes.NewBrowser()
+		if own {
+			e.s.PlainBrowser = plain
+		}
+		g, st, out := e.connectTools(browseOpen, productData)
+		if st != 200 {
+			t.Fatalf("connect: %d %v", st, out)
+		}
+		page := map[string]browser.Page{productPage: {URL: productPage, Product: productRead()}}
+		e.b.Pages, plain.Pages = page, page
+		browsers := e.b.Sessions
+		if answer, sc := e.call(g, productData, map[string]any{"url": productPage}); code(sc) != "" {
+			t.Fatalf("%+v: read: %s %v", c, answer, sc)
+		}
+		set.mu.Lock()
+		asks := len(set.asks)
+		set.mu.Unlock()
+		switch {
+		case own && (plain.Sessions != 1 || e.b.Sessions != browsers):
+			t.Fatalf("%+v: the look started %d on its own worker and %d on the browser's; want 1 and none", c, plain.Sessions, e.b.Sessions-browsers)
+		case own && asks != 0:
+			t.Fatalf("%+v: the look asked the browser pool %d times; want none", c, asks)
+		case !own && (e.b.Sessions != browsers+1 || asks == 0):
+			t.Fatalf("%+v: with no worker of its own, the look started %d on the browser worker and asked the pool %d times", c, e.b.Sessions-browsers, asks)
+		}
+	}
+}

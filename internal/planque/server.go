@@ -108,6 +108,10 @@ type Server struct {
 	// Browser drives a browser grant's browser (kiff/planque#86); nil, no
 	// browser call runs. Evidence keeps its screenshots; nil, none are.
 	Browser browser.Worker
+	// PlainBrowser is a worker for plain reads alone (browse_product_data):
+	// it runs no browser, so a product's look never waits for a browser task
+	// of its own. Nil, a plain read starts on Browser, as before.
+	PlainBrowser browser.Worker
 	// BrowserOffer is which accounts Browser is offered to
 	// (PLANQUE_BROWSER_OFFER, BrowserOfferFrom): every account (All), or only
 	// Tenants. Neither, it's offered to none, even with a worker configured.
@@ -317,6 +321,8 @@ type Server struct {
 	// worker is the browser worker's contract as last checked
 	// (browser_worker.go), at most once a minute.
 	worker workerCheck
+	// plainWorkerCheck is PlainBrowser's state, kept as worker is.
+	plainWorkerCheck workerCheck
 	// ProofTestTenants are the accounts a robot test user runs
 	// (PLANQUE_PROOF_TEST_TENANTS, test_tenants.go): they take no live
 	// Stripe key, and none of their tafs pays (browse_pay).

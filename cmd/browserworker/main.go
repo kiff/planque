@@ -104,8 +104,15 @@ func main() {
 		logger.Error("PLANQUE_WORKER_ONE_SESSION needs PLANQUE_WORKER_MAX_SESSIONS=1")
 		os.Exit(2)
 	}
-	srv := &browserworker.Server{Local: &browserworker.Local{Options: browserworker.Options{Chrome: os.Getenv("PLANQUE_CHROME"), Logger: logger, Agent: agent}, MaxSessions: maxSessions},
-		KeySHA256: keySum, Idle: idle, Logger: logger, OneSession: oneSession}
+	// A worker for plain reads alone runs no browser: it serves any account's
+	// plain read, one after another, and no other session.
+	plainOnly := os.Getenv("PLANQUE_WORKER_PLAIN_ONLY") == "1"
+	if plainOnly && oneSession {
+		logger.Error("PLANQUE_WORKER_PLAIN_ONLY runs no browser, so it takes no PLANQUE_WORKER_ONE_SESSION")
+		os.Exit(2)
+	}
+	srv := &browserworker.Server{Local: &browserworker.Local{Options: browserworker.Options{Chrome: os.Getenv("PLANQUE_CHROME"), Logger: logger, Agent: agent}, MaxSessions: maxSessions, PlainOnly: plainOnly},
+		KeySHA256: keySum, Idle: idle, Logger: logger, OneSession: oneSession, PlainOnly: plainOnly}
 	if oneSession {
 		// The task before this one ended before it started: waiting out the
 		// longest spacing the agent keeps first means no site is visited

@@ -78,6 +78,7 @@ PLANQUE_PICKED_FILES	same
 PLANQUE_PICTURES_KEY	own	no try needs pictures kept
 PLANQUE_PICTURES_URL	own	no try needs pictures kept
 PLANQUE_PICTURE_HOSTS	own	a picture's host is told to KIFF by one planque
+PLANQUE_PLAIN_URL	own	its worker for plain reads alone, where one is stood up; unset, plain reads start on the browser worker
 PLANQUE_PRODUCT	same
 PLANQUE_PROOF_STATE_TOKEN	own	a check of ours reads one server
 PLANQUE_PROOF_STATE_URL	own	a check of ours reads one server
