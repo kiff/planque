@@ -1,0 +1,1 @@
+- **A product's look doesn't wait for a browser.** A plain read runs no browser, yet it waited for a browser task of its own whenever the account's browser was busy with its open: up to two minutes. A worker can now serve plain reads alone (`PLANQUE_WORKER_PLAIN_ONLY`), and with `PLANQUE_PLAIN_URL` set, planque sends them there ([connections](../docs/connections.md)).
