@@ -263,11 +263,13 @@ func TestAFormSentWholeInOneCallIsTheOnlyOneAsked(t *testing.T) {
 	mark := &browser.FormMark{Host: "https://shop.example"}
 	e.b.Pages = map[string]browser.Page{order: {URL: order, Title: "Your order", Text: "Blue pens",
 		Fields: []browser.Field{
-			{Ref: "qty", Label: "Quantity", Kind: "number", Value: "5", Form: mark, Sends: "the order"},
-			{Ref: "line1", Label: "Address", Kind: "text", Personal: true, Form: mark, Sends: "the order"},
-			{Ref: "q", Label: "Search", Kind: "search", Value: "pens", Sends: "a search"},
-			{Ref: "mail", Label: "Email", Kind: "email", Value: "set by the site", Form: mark, Sends: "a sign-in"},
-			{Ref: "pw", Label: "Password", Kind: "password", Form: mark, Sends: "a sign-in"}},
+			{Ref: "qty", Name: "qty", Label: "Quantity", Kind: "number", Value: "5", Form: mark, Sends: "the order"},
+			{Ref: "line1", Name: "line1", Label: "Address", Kind: "text", Personal: true, Form: mark, Sends: "the order"},
+			// A box with no name shows the total: a browser never sends it, so no call has to write it.
+			{Ref: "total", Label: "Total", Kind: "text", Value: "6.25", Form: mark, Sends: "the order"},
+			{Ref: "q", Name: "q", Label: "Search", Kind: "search", Value: "pens", Sends: "a search"},
+			{Ref: "mail", Name: "email", Label: "Email", Kind: "email", Value: "set by the site", Form: mark, Sends: "a sign-in"},
+			{Ref: "pw", Name: "password", Label: "Password", Kind: "password", Form: mark, Sends: "a sign-in"}},
 		Controls: []browser.Control{
 			{Ref: "go", Label: "Continue to payment", Submits: true, Form: mark, Sends: "the order"},
 			{Ref: "find", Label: "Find", Submits: true, Sends: "a search"},
