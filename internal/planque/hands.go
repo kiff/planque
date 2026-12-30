@@ -1,0 +1,107 @@
+package planque
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+// methodHands is KIFF's question of how steps handed to a person ended (kiff/hands): its Activity says "Waiting for you" under
+// one until it hears. Like kiff/ready it's no tool: no taf, Card or catalog sees it, the relay's transport credential lets only
+// KIFF's gateway ask, and it takes no permit. It answers from the call's own record, where each end is written once
+// (noteHandOutcome), and deletes nothing: the taf's own read of its hand-over (browse_hand_result) is the same after it.
+const methodHands = "kiff/hands"
+
+// maxHandsAsked is how many hand-overs one question names at most.
+const maxHandsAsked = 20
+
+// handUnknown: nothing kept says how it ended, nor that it still waits. KIFF leaves its row as it is.
+const handUnknown = "unknown"
+
+var errHandsAsked = errors.New(`kiff/hands takes {"hands": [{"op", "hand"}]}, 1 to 20 of them, each with its op`)
+
+// handAsked is one hand-over KIFF asks of: the operation it signed for the browse_hand call, and the hand's id that call
+// answered, to find one whose end isn't written yet.
+type handAsked struct {
+	Op   string `json:"op"`
+	Hand string `json:"hand"`
+}
+
+// handEnd is how one ended: waiting, done, sent, declined, expired or unknown, and for a held send that sent nothing, why.
+type handEnd struct {
+	Op    string `json:"op"`
+	State string `json:"state"`
+	Why   string `json:"why,omitempty"`
+}
+
+// handsAnswer answers KIFF's question for each hand-over it names on this connection, in its order.
+func (s *Server) handsAnswer(ctx context.Context, g *Grant, params json.RawMessage) (map[string]any, error) {
+	var p struct {
+		Hands []handAsked `json:"hands"`
+	}
+	if json.Unmarshal(params, &p) != nil || len(p.Hands) == 0 || len(p.Hands) > maxHandsAsked {
+		return nil, errHandsAsked
+	}
+	out := make([]handEnd, 0, len(p.Hands))
+	for _, a := range p.Hands {
+		if a.Op == "" {
+			return nil, errHandsAsked
+		}
+		out = append(out, s.handEnded(ctx, g, a))
+	}
+	return map[string]any{"hands": out}, nil
+}
+
+// handEnded reads how a hand-over ended from its call's record. Where no end is written yet, it looks at the hand-over itself,
+// without using up the taf's read of it: one answered, or past its window, has its end written onto the record now, once, and
+// said; one still open waits. A record or a hand-over that can't be read, or isn't this connection's and this call's, is unknown.
+func (s *Server) handEnded(ctx context.Context, g *Grant, a handAsked) handEnd {
+	end := handEnd{Op: a.Op, State: handUnknown}
+	var op operation
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skOp(g.ID, a.Op), &op); err != nil {
+		return end
+	}
+	if op.Hand != nil {
+		end.State, end.Why = op.Hand.Outcome, op.Hand.Why
+		return end
+	}
+	if a.Hand == "" {
+		return end
+	}
+	pk := pkHostedHand(g.ID, a.Hand)
+	if chromeGrant(g) {
+		pk = pkChromeHand(g.Request.Browser.Chrome, a.Hand)
+	}
+	var h chromeHand
+	if _, err := getDoc(ctx, s.KV, pk, "-", &h); err != nil || h.Grant != g.ID || h.Op != a.Op || h.Tenant != g.Tenant {
+		return end
+	}
+	switch {
+	case h.Outcome != "":
+		// Answered, and its line not written (a write that failed): written now.
+	case s.handLapsed(ctx, g, h, a.Hand):
+		h.Outcome = handExpired
+		if h.Send != nil && h.Why == "" {
+			h.Why = sendLapsed // a held send nobody answered: nothing was sent
+		}
+	default:
+		end.State = handWaiting
+		return end
+	}
+	s.noteHandOutcome(ctx, h)
+	end.State, end.Why = h.Outcome, h.Why
+	return end
+}
+
+// handLapsed is whether a hand-over nobody answered is over: past its half hour, or, in the hosted browser, with its view no
+// longer open for it, as the taf's own read has it (readHostedHand). A view that can't be read is no lapse: it waits.
+func (s *Server) handLapsed(ctx context.Context, g *Grant, h chromeHand, hand string) bool {
+	if s.now().Sub(h.Opened) >= handOpenFor {
+		return true
+	}
+	if chromeGrant(g) {
+		return false
+	}
+	open, err := s.openSignIn(ctx, g)
+	return err == nil && (open == nil || open.Hand != hand)
+}

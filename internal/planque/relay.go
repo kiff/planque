@@ -191,6 +191,15 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) {
 		// connection answers ready, and the call meets the refusal it meets today after a yes. Asked with the call itself, it
 		// also says what the page's kept read already shows is wrong in it (readyCall), so no yes is given to what then stops.
 		rpcResult(w, req.ID, s.readyAnswer(r.Context(), g, req.Params))
+	case methodHands:
+		// KIFF's question of how steps handed to the person ended, so its Activity stops saying "Waiting for you" under one
+		// that's over (hands.go). Read from the calls' own records; nothing is deleted or sent.
+		out, err := s.handsAnswer(r.Context(), g, req.Params)
+		if err != nil {
+			rpcError(w, http.StatusOK, req.ID, -32602, err.Error())
+			return
+		}
+		rpcResult(w, req.ID, out)
 	case "tools/list":
 		rpcResult(w, req.ID, map[string]any{"tools": s.relayTools(r.Context(), g)})
 	case "tools/call":

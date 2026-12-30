@@ -33,7 +33,7 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 	}
 	// Only what reads as it should is recorded: the two page_says values, a decimal total and a three-letter currency,
 	// each total with its own currency. Anything else the extension sent is left out.
-	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, At: s.now().UTC()}
+	line := &handOutcome{Outcome: h.Outcome, Site: h.Site, Why: h.Why, At: s.now().UTC()}
 	if recordedAmount(h.Total, h.Currency) {
 		line.TotalAtHand, line.CurrencyAtHand = h.Total, h.Currency
 	}
@@ -50,6 +50,9 @@ func (s *Server) noteHandOutcome(ctx context.Context, h chromeHand) {
 	if err != nil {
 		s.log().WarnContext(ctx, "chrome hand: outcome not recorded", slog.String("grant", h.Grant), logerr.Err(err))
 		return
+	}
+	if op.Hand != nil {
+		return // written once: whoever read the end first, the taf or KIFF (hands.go)
 	}
 	op.Hand = line
 	if err := putDoc(ctx, s.KV, store.Item{PK: it.PK, SK: it.SK, Ver: it.Ver + 1, TTL: it.TTL, Lease: it.Lease}, op, store.Cond{Ver: &it.Ver}); err != nil {

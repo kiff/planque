@@ -705,14 +705,16 @@ type operation struct {
 // no page text: only the outcome and the checkout's facts, each total with
 // its own currency.
 type handOutcome struct {
-	Outcome        string    `json:"outcome"`
-	Site           string    `json:"site,omitempty"`
-	TotalAtHand    string    `json:"total_at_hand,omitempty"`
-	CurrencyAtHand string    `json:"currency_at_hand,omitempty"`
-	TotalAtDone    string    `json:"total_at_done,omitempty"`
-	CurrencyAtDone string    `json:"currency_at_done,omitempty"`
-	PageSays       string    `json:"page_says,omitempty"`
-	At             time.Time `json:"at"`
+	Outcome        string `json:"outcome"`
+	Site           string `json:"site,omitempty"`
+	TotalAtHand    string `json:"total_at_hand,omitempty"`
+	CurrencyAtHand string `json:"currency_at_hand,omitempty"`
+	TotalAtDone    string `json:"total_at_done,omitempty"`
+	CurrencyAtDone string `json:"currency_at_done,omitempty"`
+	PageSays       string `json:"page_says,omitempty"`
+	// Why is how a held send's hand-over ended when nothing was sent: it lapsed, its page stopped waiting, or it moved.
+	Why string    `json:"why,omitempty"`
+	At  time.Time `json:"at"`
 }
 
 func tenantPK(t string) string { return "TENANT#" + t }
