@@ -636,7 +636,8 @@ func TestASendWhoseCallCantSaySoFirstSendsNothing(t *testing.T) {
 // window and margin, and its call's record keeps the send let go with no end.
 func TestASendThatMayHaveGoneIsNeverSaidToHaveLapsed(t *testing.T) {
 	e, g := sendEnv(t)
-	sink := &noteSink{}
+	// tafs cloud couldn't hand it on: an unknown is told once all the same, never again in its person's answer.
+	sink := &noteSink{answers: []int{502, 200}}
 	srv := httptest.NewServer(sink)
 	t.Cleanup(srv.Close)
 	e.s.HandNotes = &HandNotes{Signer: stepkey.Local{Key: mustKey(t)}, URL: srv.URL + "/v1/planque/hands"}

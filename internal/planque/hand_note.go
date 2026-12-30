@@ -128,13 +128,19 @@ func (s *Server) tellHand(ctx context.Context, h chromeHand) {
 		return
 	}
 	sig64 := base64.RawURLEncoding.EncodeToString(sig)
+	// An unknown is told once: it comes after a release that failed, in its person's answer, and its run paused long before,
+	// so it's never early; a post that isn't taken leaves the run to read planque at its half hour's end, as before.
+	tries := handNoteTries
+	if answer == "unknown" {
+		tries = 1
+	}
 	for try := 1; ; try++ {
 		err := n.post(ctx, body, sig64)
 		if err == nil {
 			s.log().InfoContext(ctx, "hand note: told", slog.String("grant", h.Grant), slog.String("answer", answer))
 			return
 		}
-		if errors.Is(err, errHandNoteFinal) || try >= handNoteTries {
+		if errors.Is(err, errHandNoteFinal) || try >= tries {
 			s.log().WarnContext(ctx, "hand note: not told", slog.String("grant", h.Grant), slog.Int("tries", try), logerr.Err(err))
 			return
 		}
