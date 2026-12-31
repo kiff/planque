@@ -1464,6 +1464,10 @@ func signInNeed(g *Grant) string {
 type grantView struct {
 	of *Grant // the grant this row is of, from the same read
 	ID string `json:"id"`
+	// LessWhenFixed is in the answer to setting tools alone: for each of a managed app's tools that KIFF's reviewed row says is
+	// less with values its request doesn't fix, those values, the class KIFF holds it to then, and why. A word for whoever set
+	// them, who may set the tool again with them; never a refusal, and the tools stand as set.
+	LessWhenFixed []toolLess `json:"less_when_fixed,omitempty"`
 	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
 	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
 	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
@@ -2383,7 +2387,29 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			v.Reason = waitsForAPhone
 		}
 	}
+	v.LessWhenFixed = lessWhenFixed(g)
 	writeJSON(w, http.StatusOK, v)
+}
+
+// toolLess is one tool of LessWhenFixed: its name as set, the provider's own for it, and what KIFF's row says.
+type toolLess struct {
+	Tool string `json:"tool"`
+	Slug string `json:"slug"`
+	connector.LessWhen
+}
+
+// lessWhenFixed is LessWhenFixed for g's tools: each managed app's tool KIFF's row says is less with values it doesn't fix.
+func lessWhenFixed(g *Grant) []toolLess {
+	var out []toolLess
+	for _, t := range g.Tools {
+		if t.Connector == nil {
+			continue
+		}
+		if w, ok := connector.KIFFLessWhen(t.Connector.Toolkit, t.Connector.Slug, t.Fixed); ok {
+			out = append(out, toolLess{Tool: t.Name, Slug: t.Connector.Slug, LessWhen: w})
+		}
+	}
+	return out
 }
 
 // expire ends a sign-in nobody confirmed in time: its token is revoked at

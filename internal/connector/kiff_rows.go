@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,9 @@ type kiffRow struct {
 	// LinksKept are the fields of the same answer whose link is an address that asks who opens it, or a list's next page: a
 	// record's own page, which holds the record's id. In any other field, a link that holds an id of the answer goes.
 	LinksKept []string `json:"links_kept"`
+	// WhenFixed is what the row says the tool is with these values fixed (when_fixed), as KIFF's reviewer read it in the
+	// vendor's reference: less than its own class.
+	WhenFixed *LessWhen `json:"when_fixed"`
 	// onlyLooks: the table's only_looks names the tool.
 	onlyLooks bool
 	// linkGoes: the link its row says it hands out, and where, is left out of its answer here, on KIFF's list of looks or
@@ -249,3 +253,45 @@ var kiffUnless = sync.OnceValue(func() map[string][]string {
 	}
 	return out
 })
+
+// LessWhen is what KIFF's reviewed row says makes a tool less: these values fixed, the class it has then, and why, in the
+// reviewer's words from the vendor's reference.
+type LessWhen struct {
+	Fixed map[string]json.RawMessage `json:"fixed"`
+	Class string                     `json:"class"`
+	Why   string                     `json:"why"`
+}
+
+// KIFFLessWhen says, of a tool whose request fixes fixed, the values KIFF's row names that make it less, where the request
+// doesn't fix each of them as the row has it: what a request can fix so KIFF holds the call to less. ok is false for a tool
+// whose row names none, or names one no less than its own class, and for one whose request fixes them all.
+func KIFFLessWhen(toolkit, slug string, fixed map[string]json.RawMessage) (LessWhen, bool) {
+	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
+		if !strings.EqualFold(name, slug) {
+			continue
+		}
+		w := r.WhenFixed
+		if w == nil || len(w.Fixed) == 0 || w.Class == r.Class {
+			return LessWhen{}, false
+		}
+		for k, v := range w.Fixed {
+			if !sameJSONValue(fixed[k], v) {
+				return *w, true
+			}
+		}
+		return LessWhen{}, false
+	}
+	return LessWhen{}, false
+}
+
+// sameJSONValue says a and b are the same JSON value, however written; an absent one is no value.
+func sameJSONValue(a, b json.RawMessage) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
