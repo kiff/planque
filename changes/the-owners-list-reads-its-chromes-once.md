@@ -1,0 +1,1 @@
+- **The owner's list reads the account's Chromes once.** Each connection in the owner's own Chrome read the account's Chromes from the table again to say where it could move, one row after another, so a list with many such connections waited for a read for each. The list now reads them once and every row takes that.
