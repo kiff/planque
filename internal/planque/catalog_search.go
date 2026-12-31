@@ -277,24 +277,35 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)
 	answer := map[string]any{"provider": providerID, "next_cursor": found.Next, "skipped": found.Skipped}
+	var unmatched []unmatchedApp
 	// An app asked for that matched nothing, and can be connected, is said to be there, where the search saw every tool:
 	// one page, no tool it couldn't read, none past what it answers. Elsewhere nothing is said of it, never "none".
 	if r.URL.Query().Get("cursor") == "" && found.Next == "" && found.Skipped == 0 && found.More == 0 {
-		if unmatched := s.unmatchedApps(r.Context(), tenant, providerID, provider, apps, tools); len(unmatched) > 0 {
+		if unmatched = s.unmatchedApps(r.Context(), tenant, providerID, provider, apps, tools); len(unmatched) > 0 {
 			answer["unmatched"] = unmatched
 		}
 	}
 	tools, more := capFound(tools)
 	answer["tools"], answer["more"] = tools, more+found.More
-	// What Coach is told of each app it found, and how many apps it isn't told of since this account can't connect them,
-	// so a "can't be connected" said to a person can be read again later. No account, and none of the search's words.
+	// What Coach is told of each app it found, of each it asked for by name (found, there with no tool that matched,
+	// closed, or none of these, which it's told nothing of), and how many apps it isn't told of since this account can't
+	// connect them, so a "can't be connected" said to a person can be read again later. No account, and none of the
+	// search's own words.
 	states := map[string]string{}
 	for _, t := range tools {
 		if t.App != "" {
 			states[t.App] = t.AppState
 		}
 	}
-	s.log().InfoContext(r.Context(), "a search of the catalog", slog.Any("apps", states), slog.Int("not_connectable_here", len(notHere)))
+	there, shut := []string{}, []string{}
+	for _, u := range unmatched {
+		there = append(there, u.App)
+	}
+	for _, c := range closed {
+		shut = append(shut, c.App)
+	}
+	s.log().InfoContext(r.Context(), "a search of the catalog", slog.Any("apps", states), slog.Any("asked", apps),
+		slog.Any("unmatched", there), slog.Any("closed", shut), slog.Int("not_connectable_here", len(notHere)))
 	writeJSON(w, http.StatusOK, withClosed(answer, closed))
 }
 

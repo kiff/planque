@@ -390,6 +390,11 @@ func (p oneToSetUp) Search(ctx context.Context, q string, apps []string, cursor 
 	return found, err
 }
 
+// App answers the provider's record of an app it can connect, as the search asks of one that matched no tool.
+func (oneToSetUp) App(_ context.Context, slug string) (connector.App, error) {
+	return connector.App{Slug: slug, Name: slug, Setup: connector.SetupOnDemand, Managed: true}, nil
+}
+
 // A search of the catalog says, in planque's log, what Coach was told of each app it found, so a person told an app
 // "can't be connected" can be answered later by what planque said; the line names no account and none of the words.
 func TestASearchOfTheCatalogSaysEachAppsStateInTheLog(t *testing.T) {
@@ -419,5 +424,24 @@ func TestASearchOfTheCatalogSaysEachAppsStateInTheLog(t *testing.T) {
 	}
 	if strings.Contains(line, tenant) || strings.Contains(line, "secretword") {
 		t.Fatalf("the search's line names the account or the search's words: %s", line)
+	}
+
+	// Asked by name: one found, one there with no tool that matched, and somebody's own money, which is closed.
+	l.Reset()
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=secretword&apps=desk_demo,quiet_app,plaid", nil, nil, "k_setup"); st != 200 {
+		t.Fatalf("search by name: %d %v", st, out)
+	}
+	var named struct {
+		Asked     []string `json:"asked"`
+		Unmatched []string `json:"unmatched"`
+		Closed    []string `json:"closed"`
+	}
+	for _, b := range strings.Split(l.String(), "\n") {
+		if strings.Contains(b, `"msg":"a search of the catalog"`) {
+			_ = json.Unmarshal([]byte(b), &named)
+		}
+	}
+	if !slices.Equal(named.Asked, []string{"desk_demo", "quiet_app", "plaid"}) || !slices.Equal(named.Unmatched, []string{"quiet_app"}) || len(named.Closed) != 1 {
+		t.Fatalf("the line of a search by name: %s", l.String())
 	}
 }
