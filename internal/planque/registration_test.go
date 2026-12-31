@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -806,5 +807,212 @@ func TestAGrantsToolsAreToldWritesFirst(t *testing.T) {
 	}
 	if got := toldInOrder(both); got[0].Name != "list_charges" || got[1].Name != "create_refund" {
 		t.Fatalf("two of a kind out of the grant's order: %s, %s", got[0].Name, got[1].Name)
+	}
+}
+
+// A connection signed out at an older stamp, while the pass of this version went round and was done without it, is told to
+// KIFF as it's connected again, before its first call: else that call is the first to meet what KIFF doesn't know, and a
+// value the connection fixes goes unsigned. Where KIFF can't be told then, the pass goes round the table once more.
+//
+// Fails when a sign-in again tells KIFF nothing, or leaves the pass done with the connection untold.
+func TestAConnectionConnectedAgainIsToldToKIFFAtOnce(t *testing.T) {
+	for _, kiffDown := range []bool{false, true} {
+		e := newEnv(t)
+		g := e.connect()
+		ctx := context.Background()
+		read := stripeReadPinned(stripeListInvoices)
+		g.Tools = append(g.Tools, read)
+		if err := e.s.saveGrant(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		// The pass of this version went round while it was signed out, and is done.
+		if err := putDoc(ctx, e.s.KV, registrationPassItem, registrationPass{Version: kiffRegistration, Done: true, Rounds: 1}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		tok, it, _ := e.s.openToken(ctx, g)
+		tok.Expiry = time.Now().Add(-time.Second)
+		_ = e.s.storeToken(ctx, g, tok, &it.Ver)
+		e.vendor.SignOut()
+		if res, _ := e.kiff.Call(ctx, "k_taf", "list_charges", map[string]any{}); !strings.Contains(string(res.Result), "signs in to") {
+			t.Fatalf("a call after the vendor signed out: %s", res.Result)
+		}
+		now, _ := e.s.loadGrant(ctx, tenant, g.ID)
+		// Signed out before any call or pass told KIFF: the call above may have, so its older stamp is put back, and KIFF's
+		// copy of the tool as it stood before.
+		if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience}})
+		tries := e.kiff.PatchTries
+		if kiffDown {
+			e.kiff.RefusePatch = http.StatusServiceUnavailable
+		}
+		time.Sleep(1100 * time.Millisecond)
+		if st, out := e.approveAndSignIn(g.ID, now.Digest); st != 200 || out["status"] != StatusConnected {
+			t.Fatalf("reconnect: %d %v", st, out)
+		}
+		var rec registrationRecord
+		_, _ = getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec)
+		var at registrationPass
+		_, _ = getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &at)
+		c, _ := e.kiff.Connection(tenant, read.Name)
+		switch {
+		case e.kiff.PatchTries == tries:
+			t.Fatalf("connected again, kiff down %v: KIFF wasn't asked", kiffDown)
+		case !kiffDown && (string(c.FixedArgs) != `{"stripe_api_operation_id":"GetInvoices"}` || rec.Version != kiffRegistration || !at.Done):
+			t.Fatalf("connected again: KIFF holds %s, stamp %q, pass %+v", c.FixedArgs, rec.Version, at)
+		case kiffDown && (rec.Version == kiffRegistration || at.Done || at.Version != kiffRegistration):
+			t.Fatalf("connected again with KIFF down: stamp %q, pass %+v; want the pass round again", rec.Version, at)
+		}
+	}
+}
+
+// KIFF takes an update whole or not at all, and keeps a fixed value as it first took it. A tool whose fixed value KIFF
+// refuses still has its pins told, alone, with no fixed value and no app's name, so the values planque fixes are signed
+// at its calls; what KIFF refused stays as KIFF has it, and the pins alone are asked once.
+//
+// Fails when a refused update leaves the pins untold, or when the pins alone carry anything KIFF refused.
+func TestAToolWhoseFixedValueKIFFRefusesHasItsPinsToldAlone(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	read := stripeReadPinned(stripeListInvoices)
+	g.Tools = append(g.Tools, read)
+	if err := e.s.saveGrant(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	pins := toolPins(g, read)
+	if len(pins) == 0 {
+		t.Fatal("the tool has no pins to tell")
+	}
+	kept := `{"stripe_api_operation_id":"GetInvoicesOlder"}`
+	e.kiff.Add(fakes.Connection{Tenant: tenant, Connection: kiff.Connection{Name: read.Name, Tool: read.Name, URL: g.Audience, FixedArgs: json.RawMessage(kept), AppName: "Kept"}})
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	tries := e.kiff.PatchTries
+	e.s.passRegistrations(ctx)
+	c, _ := e.kiff.Connection(tenant, read.Name)
+	if string(c.FixedArgs) != kept || c.AppName != "Kept" {
+		t.Fatalf("KIFF holds %s for %q, want what it kept: the pins alone asked for more", c.FixedArgs, c.AppName)
+	}
+	got, _ := json.Marshal(c.VendorPins)
+	want, _ := json.Marshal(pins)
+	if string(got) != string(want) {
+		t.Fatalf("KIFF holds pins %s, want %s", got, want)
+	}
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(g.ID), &rec); err != nil || rec.Version != kiffRegistration || rec.Refused[read.Name] == "" {
+		t.Fatalf("the record: %+v %v; want this version, with the refusal said", rec, err)
+	}
+	// The whole update, then the pins alone: no more.
+	n := 0
+	for _, name := range e.kiff.PatchOrder {
+		if name == read.Name {
+			n++
+		}
+	}
+	if n != 2 || e.kiff.PatchTries-tries < 2 {
+		t.Fatalf("%d PATCHes for %s, want the whole one and the pins alone", n, read.Name)
+	}
+}
+
+// A connection connected again has the pass of this version go round once more: from the start where it was done, and once
+// more after the round under way where it isn't, its place kept; another version's pass isn't touched.
+//
+// Fails when a pass part-way through ends its round without coming back, or a done one stays done.
+func TestThePassGoesRoundAgainForAConnectionConnectedAgain(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		at, want registrationPass
+	}{
+		{"done", registrationPass{Version: kiffRegistration, Done: true, Rounds: 2, Cursor: ""}, registrationPass{Version: kiffRegistration}},
+		{"part-way", registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Rounds: 1}, registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Rounds: 1, Again: true}},
+		{"going round again", registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Again: true}, registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Again: true}},
+		{"another version", registrationPass{Version: "app-pins-fixed-args-1", Done: true}, registrationPass{Version: "app-pins-fixed-args-1", Done: true}},
+	} {
+		if err := putDoc(ctx, e.s.KV, registrationPassItem, c.at, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		e.s.passAgain(ctx)
+		var got registrationPass
+		if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &got); err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v %v, want %+v", c.name, got, err, c.want)
+		}
+	}
+}
+
+// A tool KIFF answered "not yours" at stamp 8 was kept in Sent with the digest of what it didn't take. At 9 it isn't read
+// as taken: a tool that fixes a value is asked once more, and while KIFF still says 403 it isn't pinned, so its call goes as
+// before, unsigned and logged, and is never refused for pins KIFF never held.
+//
+// Fails when an older record's equal digest marks the tool's pins taken.
+func TestAToolKIFFNeverTookIsntReadAsPinnedFromAnOlderRecord(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+		"tools": []map[string]any{{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2},
+			{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true,
+				"fixed_arguments": map[string]any{"metadata": map[string]any{"source": "desk"}}, "arguments": map[string]any{"customer": map[string]any{"path": "customer", "type": "string"}}}}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("request: %d %v", st, out)
+	}
+	id := out["id"].(string)
+	if st, out := e.approveAndSignIn(id, out["digest"].(string)); st != 200 || out["status"] != StatusConnected {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	ctx := t.Context()
+	g, err := e.s.loadGrant(ctx, tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	charges := g.Tools[slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == "list_charges" })]
+	if !fixesAValue(toolPins(g, charges)) {
+		t.Fatal("the tool fixes no value")
+	}
+	reg := store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}
+	older := func(v string) {
+		if err := putDoc(ctx, e.s.KV, reg, registrationRecord{Version: v}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := func() (n int) {
+		for _, name := range e.kiff.PatchOrder {
+			if name == "list_charges" {
+				n++
+			}
+		}
+		return n
+	}
+	e.kiff.RefuseTool = map[string]int{"list_charges": 403}
+	// Stamp 8, KIFF saying it isn't planque's.
+	was := kiffRegistration
+	kiffRegistration = "app-pins-fixed-args-8"
+	older("app-pins-fixed-args-7")
+	e.s.refreshRegistration(ctx, g)
+	kiffRegistration = was
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, reg.PK, reg.SK, &rec); err != nil || rec.Version != "app-pins-fixed-args-8" || rec.Sent["list_charges"] == "" {
+		t.Fatalf("at 8: %+v %v", rec, err)
+	}
+	// Stamp 9: asked once more, KIFF says 403 again, and it isn't pinned.
+	before := asked()
+	g, _ = e.s.loadGrant(ctx, tenant, id)
+	e.s.refreshRegistration(ctx, g)
+	rec = registrationRecord{}
+	if _, err := getDoc(ctx, e.s.KV, reg.PK, reg.SK, &rec); err != nil || rec.Version != kiffRegistration || rec.Pinned["list_charges"] || asked() != before+1 {
+		t.Fatalf("at 9: %+v %v, asked %d more", rec, err, asked()-before)
+	}
+	// Its call with no pins signed goes, as before.
+	args := map[string]any{"customer": "cus_1", IdempotencyArg: "op_never_taken"}
+	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "list_charges", Sub: "agt_taf", Op: "op_never_taken", Args: mustJSON(args)})
+	if out := e.relayCall(g, "list_charges", args, permit); strings.Contains(out, CodePinMismatch) || !strings.Contains(out, "ch_customer_1") {
+		t.Fatalf("a call on a tool KIFF never took: %s", out)
 	}
 }

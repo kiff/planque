@@ -181,6 +181,10 @@ func TestAReplyFixedWholeIsRefusedAtSetupAndAtTheCall(t *testing.T) {
 	if err := e.s.saveGrant(ctx, g); err != nil {
 		t.Fatal(err)
 	}
+	// Told to KIFF as the registration pass tells a grant approved before, so it's the words' own refusal that's met.
+	if !e.kiff.TellPins(tenant, "say_thanks", toolPins(g, g.Tools[0])) {
+		t.Fatal("say_thanks isn't connected in KIFF")
+	}
 	if text, isErr := call(map[string]any{"id": "t1"}); !isErr || !strings.Contains(text, "leave its text open") || !strings.Contains(text, "Nothing was sent") || sent() != 1 {
 		t.Fatalf("fixed whole, approved before: %s (%d sent)", text, sent())
 	}

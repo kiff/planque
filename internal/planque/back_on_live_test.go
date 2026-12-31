@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kiff/planque/internal/fakes"
+	"github.com/kiff/planque/internal/store"
 	"github.com/kiff/planque/internal/words"
 )
 
@@ -74,9 +75,17 @@ func TestAYesOnASignedOutConnectionTakesUpTheLiveSignIn(t *testing.T) {
 	if g, _ := e.s.loadGrant(ctx, tenant, first.ID); g.Status != StatusNeedsReconnect || g.Connector.Account == "account_demo_live" {
 		t.Fatalf("after the refusals: %s on %s", g.Status, g.Connector.Account)
 	}
+	// Signed out at an older stamp, as through the pass of this version: taken up, it's told to KIFF at once.
+	if err := putDoc(ctx, e.s.KV, store.Item{PK: tenantPK(tenant), SK: skRegistration(first.ID)}, registrationRecord{Version: "app-pins-1"}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
 	links, revoked := f.links, len(f.revoked)
 	if st, out := approveWith(v["digest"], e.phone); st != 200 || out["status"] != StatusConnected {
 		t.Fatalf("their yes: %d %v", st, out)
+	}
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, tenantPK(tenant), skRegistration(first.ID), &rec); err != nil || rec.Version != kiffRegistration {
+		t.Fatalf("taken up, KIFF wasn't told: %+v %v", rec, err)
 	}
 	g, _ = e.s.loadGrant(ctx, tenant, first.ID)
 	if g.Connector.Account != "account_demo_live" || g.Request.Connector.Account != "account_demo_live" || f.links != links || len(g.Tools) == 0 || len(g.Tools) != len(first.Tools) {

@@ -3450,6 +3450,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 			s.fail(w, r, err)
 			return
 		}
+		s.toldAgain(r.Context(), g)
 		s.log().InfoContext(r.Context(), "grant reconnected", slog.String("grant", g.ID))
 		writeJSON(w, http.StatusOK, s.view(r, g))
 		return

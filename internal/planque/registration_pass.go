@@ -133,3 +133,43 @@ func (s *Server) passRegistrations(ctx context.Context) {
 	s.log().InfoContext(ctx, "registration pass", slog.String("version", at.Version), slog.Int("connected", read),
 		slog.Int("left", left), slog.Bool("done", at.Done))
 }
+
+// toldAgain tells KIFF of a connection that's connected again, by a new sign-in or a new key: its tools stood as KIFF had
+// them when it was signed out, and the pass of this version may be done, coming round to no connection that's left. Told
+// now where it can be (refreshRegistration, which tells nothing when its stamp is current); where it can't, the pass goes
+// round the table again for it, so its first call isn't the first to find what KIFF doesn't know.
+func (s *Server) toldAgain(ctx context.Context, g *Grant) {
+	if !s.refreshRegistration(ctx, g) {
+		return
+	}
+	s.passAgain(ctx)
+}
+
+// passAgain has the pass of this version go round the table once more: from the start where it was done, and once more after
+// the round under way where it isn't, since its place may be past the connection already. A run of the pass under way keeps
+// its own place over this one when it ends a page: then the connection's next call or read tells KIFF, as before the pass,
+// and a fixed value it carries goes as before, unsigned and logged (pinsTaken).
+func (s *Server) passAgain(ctx context.Context) {
+	var at registrationPass
+	if _, err := getDoc(ctx, s.KV, registrationPassItem.PK, registrationPassItem.SK, &at); err != nil {
+		if !errors.Is(err, errNotFound) {
+			s.log().WarnContext(ctx, "registration pass: its place not read", logerr.Err(err))
+		}
+		return
+	}
+	switch {
+	case at.Version != kiffRegistration:
+		return
+	case at.Done:
+		at = registrationPass{Version: at.Version}
+	case at.Again:
+		return
+	default:
+		at.Again = true
+	}
+	if err := putDoc(context.WithoutCancel(ctx), s.KV, registrationPassItem, at, store.Cond{}); err != nil {
+		s.log().WarnContext(ctx, "registration pass: its place not kept", logerr.Err(err))
+		return
+	}
+	s.log().InfoContext(ctx, "registration pass: round again, for a connection connected again", slog.String("version", at.Version))
+}

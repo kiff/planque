@@ -891,6 +891,7 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request, sr signedReques
 			s.fail(w, r, err)
 			return
 		}
+		s.toldAgain(r.Context(), g)
 		writeJSON(w, http.StatusOK, s.view(r, g))
 		return
 	}
