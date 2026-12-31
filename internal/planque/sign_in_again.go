@@ -212,6 +212,7 @@ func (s *Server) takeUpLive(w http.ResponseWriter, r *http.Request, sr signedReq
 		s.fail(w, r, err)
 		return
 	}
+	s.toldAgain(ctx, g)
 	writeJSON(w, http.StatusOK, s.view(r, g))
 }
 

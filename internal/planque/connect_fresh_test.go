@@ -15,6 +15,7 @@ import (
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/store"
+	"github.com/kiff/planque/internal/words"
 )
 
 // siblingOf saves a copy of g as another taf's connection on the same
@@ -452,7 +453,10 @@ func TestAFreshYesThatBringsBackOthersNamesTheListItWasShown(t *testing.T) {
 		t.Fatalf("the list: %+v; want the connection and its sibling", moves)
 	}
 	f.noName = false
-	if st, out := connectFreshWith(t, e, g, ""); st != 409 || out["code"] != CodeFreshListUnsigned || out["sign_in_url"] != nil {
+	// Only an app from before the signed list names none: its person is told to update it, since opening the approval
+	// again would meet the same answer.
+	if st, out := connectFreshWith(t, e, g, ""); st != 409 || out["code"] != CodeFreshListNeedsUpdate || out["sign_in_url"] != nil ||
+		out["words"] != words.ApproveRefused("en").UpdateApp {
 		t.Fatalf("a fresh yes naming no list: %d %v", st, out)
 	}
 	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" || after.Status != StatusNeedsReconnect {
@@ -507,7 +511,8 @@ func TestAFreshYesWithNoHashIsRefusedWhenItsListCantBeRead(t *testing.T) {
 	f.noName = false
 	unread := &grantsUnread{KV: e.s.KV, down: true}
 	e.s.KV = unread
-	if st, out := connectFreshWith(t, e, g, ""); st != 503 || out["code"] != CodeFreshListUnsigned {
+	// A list not read is said so, and that trying again may do: not that the approval is another's to open again.
+	if st, out := connectFreshWith(t, e, g, ""); st != 503 || out["code"] != CodeFreshListUnsigned || out["words"] != words.ApproveRefused("en").ListUnread {
 		t.Fatalf("a yes with no hash on a list not read: %d %v", st, out)
 	}
 	if after, _ := e.s.loadGrant(ctx, tenant, first.ID); after.Reconnect || after.FreshFrom != "" {

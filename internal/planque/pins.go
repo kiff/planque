@@ -159,18 +159,23 @@ func sentBody(body json.RawMessage) map[string]any {
 }
 
 // fixedPinRefusal is why a call is refused, for every account, where a value the grant fixes (a pin with fixed: true) was
-// signed by KIFF at another value, or the body about to be sent doesn't carry what KIFF signed: what its person was shown
-// and KIFF permitted would then not be what goes out. A fixed value KIFF didn't sign is only logged (logPinDiffs), as any
-// pin is, until KIFF signs pins for every account. Paths only, never a value. "" when every signed one holds.
-func fixedPinRefusal(want []kiff.Pin, p permit.Permit, body json.RawMessage) string {
-	if !p.PinsSigned {
-		return ""
-	}
+// signed by KIFF at another value, isn't signed though KIFF took the tool's pins (taken: KIFF then signs each into every
+// permit, so one missing is a real mismatch), or the body about to be sent doesn't carry what KIFF signed: what its person
+// was shown and KIFF permitted would then not be what goes out. A fixed value KIFF was never told (not yet, or it refused
+// the tool's pins) goes as before, logged (logPinDiffs): never refused for what planque itself hasn't told. taken is asked
+// only where a fixed value is unsigned. Paths only, never a value. "" when the tool fixes nothing, or every fixed one holds.
+func fixedPinRefusal(want []kiff.Pin, p permit.Permit, body json.RawMessage, taken func() bool) string {
 	sent := sentBody(body)
 	var out []string
 	for _, w := range want {
+		if !w.Fixed {
+			continue
+		}
 		signed, ok := p.Pins[w.Path]
-		if !w.Fixed || !ok {
+		if !p.PinsSigned || !ok {
+			if taken() {
+				out = append(out, w.Path+": not signed by KIFF")
+			}
 			continue
 		}
 		if !samePin(signed, w.Value) {

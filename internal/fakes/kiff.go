@@ -972,6 +972,42 @@ func (k *KIFF) Connection(tenant, name string) (Connection, bool) {
 	return c, ok
 }
 
+// TellPins sets one connected tool's pins as planque's registration tells them (PATCH, vendor_pins), for a test whose
+// grant changed in the store where no call or pass told KIFF yet. false where there's no such tool.
+func (k *KIFF) TellPins(tenant, name string, pins []kiff.Pin) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	c, ok := k.conns[tenant+"/"+name]
+	if ok {
+		c.VendorPins = pins
+		k.conns[tenant+"/"+name] = c
+	}
+	return ok
+}
+
+// SignedPins are the pins KIFF signs into a permit for one call of a connected tool, as its gateway does for every account:
+// each as planque told it, a marker's value the call's op. nil where the tool has none, or isn't connected. For a test that
+// mints its own permit.
+func (k *KIFF) SignedPins(tenant, name, op string) map[string]any {
+	c, _ := k.Connection(tenant, name)
+	return signedPins(c.VendorPins, op)
+}
+
+func signedPins(vendor []kiff.Pin, op string) map[string]any {
+	if len(vendor) == 0 {
+		return nil
+	}
+	pins := map[string]any{}
+	for _, pin := range vendor {
+		if pin.Marker {
+			pins[pin.Path] = op
+			continue
+		}
+		pins[pin.Path] = pin.Value
+	}
+	return pins
+}
+
 // Permit is what Mint signs.
 type Permit struct {
 	Audience, Tenant, Tool, Sub, Op string
@@ -1110,7 +1146,7 @@ func (k *KIFF) Call(ctx context.Context, agentKey, name string, args map[string]
 	}
 	fwd[c.IdempotencyArg] = op
 	body, _ := json.Marshal(fwd)
-	permit := k.Mint(Permit{Audience: c.Audience, Tenant: me.TenantID, Tool: c.Tool, Sub: me.AgentID, Op: op, Args: body})
+	permit := k.Mint(Permit{Audience: c.Audience, Tenant: me.TenantID, Tool: c.Tool, Sub: me.AgentID, Op: op, Args: body, Pins: signedPins(c.VendorPins, op)})
 	res, err := k.Forward(ctx, c, body, permit)
 	return CallResult{Decision: "allowed", Op: op, Result: res}, err
 }

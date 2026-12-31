@@ -251,6 +251,10 @@ func TestAMailGoesToWhomItsApprovalNames(t *testing.T) {
 				if err := e.s.saveGrant(t.Context(), g); err != nil {
 					t.Fatal(err)
 				}
+				// Told to KIFF as planque's registration tells a grant approved before.
+				if !e.kiff.TellPins(tenant, "send_mail", toolPins(g, g.Tools[0])) {
+					t.Fatal("send_mail isn't connected in KIFF")
+				}
 			}
 			g, _ = e.s.loadGrant(t.Context(), tenant, id)
 			said := map[string]any{"subject": "New contacts", "body": "None this week.", IdempotencyArg: "op_mail"}
@@ -259,7 +263,8 @@ func TestAMailGoesToWhomItsApprovalNames(t *testing.T) {
 			}
 			args, _ := json.Marshal(said)
 			answer := mustJSONString(e.s.call(t.Context(), g, "send_mail", args,
-				e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "send_mail", Sub: "agt_taf", Op: "op_mail", Args: args})))
+				e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "send_mail", Sub: "agt_taf", Op: "op_mail", Args: args,
+					Pins: e.kiff.SignedPins(tenant, "send_mail", "op_mail")})))
 			if left := f.executions == 1; left != c.goes || !c.goes && !strings.Contains(answer, "approval names") {
 				t.Errorf("sent %d times: %s", f.executions, answer)
 			}

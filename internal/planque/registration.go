@@ -28,14 +28,28 @@ import (
 // is updated in place (refreshRegistration). At 6 every tool is told once again: what a record at 5 kept of what KIFF took
 // counted a tool KIFF refused, and one told nothing at stamp 4, as told (sentKept). At 7 a setting fixed at a yes or no is told
 // too, and only the tools that have one are told again. At 8 each value a grant fixes is a pin too, fixed: true (toolPins),
-// so KIFF signs it and a held call says it; only the tools that fix one are told again.
-var kiffRegistration = "app-pins-fixed-args-8"
+// so KIFF signs it and a held call says it; only the tools that fix one are told again. At 9 a tool whose update KIFF refused
+// has its pins told alone, with nothing it refused, so the values it fixes are signed (a refusal took them with it at 8); the
+// tools KIFF took at 8 are told nothing again.
+var kiffRegistration = "app-pins-fixed-args-9"
 
 // sentKept says a record's Sent and Refused are what KIFF took and what it refused for good: from stamp 6 on. Before it, Sent
 // can't say which tools KIFF holds, and a stamp moved tells each tool again.
 func sentKept(version string) bool {
 	n, err := strconv.Atoi(strings.TrimPrefix(version, "app-pins-fixed-args-"))
 	return err == nil && strings.HasPrefix(version, "app-pins-fixed-args-") && n >= 6
+}
+
+// pinnedKept says a record at version keeps which tools KIFF took the pins of (registrationRecord.Pinned): every one from
+// stamp 9 on.
+func pinnedKept(version string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(version, "app-pins-fixed-args-"))
+	return err == nil && strings.HasPrefix(version, "app-pins-fixed-args-") && n >= 9
+}
+
+// fixesAValue says pins hold a value the grant fixes (Pin.Fixed), which a call is refused without once KIFF took it.
+func fixesAValue(pins []kiff.Pin) bool {
+	return slices.ContainsFunc(pins, func(p kiff.Pin) bool { return p.Fixed })
 }
 
 // skRegistration keeps, beside a grant, the version its tools were last
@@ -59,6 +73,9 @@ type registrationRecord struct {
 	// Kept says Sent and Refused are what KIFF took and refused, whatever the stamp: every record written from stamp 6 on
 	// says it, a try that stopped halfway at an older stamp too.
 	Kept bool `json:"kept,omitempty"`
+	// Pinned is each tool whose pins KIFF took at this stamp, whole or alone: KIFF signs each of them into the permit of
+	// every call, so a fixed value one of them carries unsigned is a real mismatch (pinsTaken), and refused.
+	Pinned map[string]bool `json:"pinned,omitempty"`
 }
 
 // registrationWrites bounds how many tools this process tells KIFF at once, so a stamp moved never sends every grant's
@@ -132,6 +149,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 	}
 	app, name, done := s.appSlug(g), s.signedAppName(g), true
 	sent, told, refused, asked := map[string]string{}, map[string]string{}, map[string]string{}, 0
+	pinned := map[string]bool{}
 	kept := rec.Kept || sentKept(rec.Version)
 	for _, t := range toldInOrder(g.Tools) {
 		// The operation is the grant's own, as the owner approved it (t.Fixed), never anything a call sent: the
@@ -141,8 +159,11 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 		sent[t.Name] = sentDigest(u)
 		// Only what differs from what KIFF took is told, where the record can say it (sentKept): a grant whose tools are as
 		// they were is stamped with no call to KIFF, and one KIFF refused before is told again.
-		if kept && rec.Sent[t.Name] == sent[t.Name] {
+		// What KIFF took of the tool's pins is known only from a record that keeps it (pinnedKept): an older one holds a 403 or
+		// a 404 in Sent too, with the digest of what KIFF didn't take, so a tool that fixes a value is asked once more there.
+		if kept && rec.Sent[t.Name] == sent[t.Name] && (pinnedKept(rec.Version) || !fixesAValue(u.VendorPins)) {
 			told[t.Name] = sent[t.Name]
+			pinned[t.Name] = rec.Pinned[t.Name]
 			continue
 		}
 		// At most registrationWrites at once, in this process: a write waits here, never in KIFF, and one whose time runs
@@ -160,6 +181,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 		switch {
 		case err == nil:
 			told[t.Name] = sent[t.Name]
+			pinned[t.Name] = len(u.VendorPins) > 0
 		case errors.As(err, &a) && a.Status == http.StatusNotFound:
 			// The tool isn't connected in KIFF any more: nothing to update.
 			told[t.Name] = sent[t.Name]
@@ -176,31 +198,45 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 			// KIFF takes a setting beside those a tool keeps only where its reviewed row names it harmless at that value,
 			// and refuses the whole update otherwise. So the rest of it (the app, the vendor's hint) is told again without
 			// the yes or no, as KIFF took it before: a fact that changes later still reaches KIFF, and the refusal stands.
-			fixed, ok := t.kiffFixedJSONWithoutYesOrNo()
-			if !ok || a.Status != http.StatusConflict {
-				break
-			}
 			// What KIFF holds now isn't all the vendor gets, since planque still adds the yes or no KIFF refused: never
 			// "what a call sends is all", or KIFF would take a call as plain that isn't.
-			back := u
-			back.FixedArgs, back.VendorArgs = fixed, false
-			select {
-			case registrationWrites <- struct{}{}:
-			case <-ctx.Done():
-				done = false
-				continue
+			var tries []kiff.Update
+			if fixed, ok := t.kiffFixedJSONWithoutYesOrNo(); ok && a.Status == http.StatusConflict {
+				back := u
+				back.FixedArgs, back.VendorArgs = fixed, false
+				tries = append(tries, back)
 			}
-			asked++
-			err := s.KIFF.UpdateConnection(ctx, key, t.Name, back)
-			<-registrationWrites
-			switch {
-			case err == nil:
-				told[t.Name] = sentDigest(back)
-			case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
-				s.log().WarnContext(ctx, "registration update refused without its yes or no", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
-			default:
-				s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
-				done = false
+			// KIFF takes an update whole or not at all, so one part it must refuse (a fixed value it keeps as it is, an
+			// app's name that would lower the tool's class) takes the pins with it, and a value the connection fixes then
+			// goes unsigned at every call. Last, the pins alone: with no fixed arguments and no app's name, which KIFF keeps
+			// as it has them, so nothing it refused is asked again, and none of its refusals is loosened.
+			if len(u.VendorPins) > 0 {
+				tries = append(tries, kiff.Update{App: u.App, DestructiveHint: u.DestructiveHint, VendorPins: u.VendorPins})
+			}
+		again:
+			for _, back := range tries {
+				select {
+				case registrationWrites <- struct{}{}:
+				case <-ctx.Done():
+					done = false
+					break again
+				}
+				asked++
+				err := s.KIFF.UpdateConnection(ctx, key, t.Name, back)
+				<-registrationWrites
+				switch {
+				case err == nil:
+					told[t.Name] = sentDigest(back)
+					pinned[t.Name] = len(back.VendorPins) > 0
+					break again
+				case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
+					s.log().WarnContext(ctx, "registration update refused in part too", slog.String("grant", g.ID), slog.String("tool", t.Name),
+						slog.Bool("pins_alone", back.FixedArgs == nil && back.AppName == ""), slog.String("why", a.Msg))
+				default:
+					s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
+					done = false
+					break again
+				}
 			}
 		default:
 			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
@@ -209,7 +245,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skRegistration(g.ID)}
 	now := s.now().UTC()
-	next := registrationRecord{Version: kiffRegistration, At: now.Format(time.RFC3339), Sent: told, Refused: refused, Kept: true}
+	next := registrationRecord{Version: kiffRegistration, At: now.Format(time.RFC3339), Sent: told, Refused: refused, Kept: true, Pinned: pinned}
 	if !done {
 		// A transient failure: the older version stays, with each tool KIFF took kept as told, so the next try, after
 		// registrationRetry, tells only the rest. What the older record kept is kept only where it can say what KIFF took.
@@ -306,4 +342,17 @@ func toldInOrder(tools []GrantedTool) []GrantedTool {
 	out := slices.Clone(tools)
 	slices.SortStableFunc(out, func(a, b GrantedTool) int { return kind(a) - kind(b) })
 	return out
+}
+
+// pinsTaken says whether KIFF took this tool's pins at this stamp (registrationRecord.Pinned) before the permit was signed
+// (issued), so that it signed each of them into it. A record written in the same second or later goes as not taken: KIFF
+// may have been told by this very call, after it signed the permit. false where it can't be read: a fixed value is then
+// sent as before, unsigned and logged, and never refused for what planque couldn't read.
+func (s *Server) pinsTaken(ctx context.Context, g *Grant, tool string, issued time.Time) bool {
+	var rec registrationRecord
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skRegistration(g.ID), &rec); err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, rec.At)
+	return err == nil && rec.Version == kiffRegistration && rec.Pinned[tool] && at.Before(issued.Truncate(time.Second))
 }
