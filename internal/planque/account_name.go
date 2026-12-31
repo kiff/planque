@@ -56,12 +56,14 @@ const maxAccountName = 120
 // unknown, an answer without a name) leaves the name empty: the sign-in is
 // confirmed as before, and the reason is logged by app, never the answer.
 func (s *Server) nameAccount(ctx context.Context, g *Grant) {
-	if g.Connector == nil || g.Request.Connector == nil || g.Connector.AccountName != "" || g.Connector.Account == "" {
+	if g.Connector == nil || g.Request.Connector == nil || g.Connector.Account == "" {
 		return
 	}
 	toolkit := strings.ToLower(g.Request.Connector.Toolkit)
 	ask, ok := whoAmI[toolkit]
-	if !ok {
+	// Read once the name is missing, or the vendor's own id where the app's read gives one and it isn't kept yet: a yes
+	// over the account binds that id, whatever name the provider shows.
+	if !ok || g.Connector.AccountName != "" && (ask.ID == "" || g.Connector.VendorAccount != "") {
 		return
 	}
 	skip := func(why string) {
@@ -99,6 +101,9 @@ func (s *Server) nameAccount(ctx context.Context, g *Grant) {
 			if id := accountNameIn(result.Data, []string{ask.ID}); id != "" {
 				g.Connector.VendorAccount = id
 			}
+		}
+		if g.Connector.AccountName != "" {
+			return
 		}
 		if name := accountNameIn(result.Data, ask.Fields); name != "" {
 			g.Connector.AccountName = name

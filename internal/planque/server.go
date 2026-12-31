@@ -174,6 +174,9 @@ type Server struct {
 	// and carries no hash of the list it was shown (with_sha256): once every app that gives a fresh yes sends it, a yes
 	// never moves a list nobody saw. Off, such a yes is taken, so an app from before the list isn't cut off.
 	FreshListSigned bool
+	// FreshLanded (PLANQUE_FRESH_LANDED=on) holds a fresh sign-in at its confirm for its person's yes over the account it
+	// landed on (connect-landed): nothing moves until then. On only once KIFF asks a phone that draws that yes.
+	FreshLanded bool
 	// BrowserDownloads are the accounts whose hosted browser keeps the
 	// files a page gives, in the grant's store (browser_files.go;
 	// PLANQUE_BROWSER_DOWNLOADS=tenants:a,b). None when unset.
@@ -524,6 +527,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/approve", s.signed(s.refusalsLoggedSigned(s.connects(s.approve))))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/key", s.signed(s.connects(s.giveKey)))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/connect-fresh", s.signed(s.connects(s.connectFresh)))
+	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/connect-landed", s.signed(s.connects(s.connectLanded)))
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/confirm", s.signed(s.refusalsLoggedSigned(s.connects(s.confirm))))
 	// The same two steps by the person's own tap, for a sign-in that gives nothing by itself (sign_in_tap.go).
 	mux.HandleFunc("POST /v1/accounts/{tenant}/grants/{id}/sign-in/open", s.tapped(s.refusalsLoggedSigned(s.connects(s.approve))))

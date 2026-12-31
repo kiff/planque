@@ -90,7 +90,7 @@ func (g *Grant) backToSignedOut() {
 	}
 	askedWordsBack(g)
 	g.Status, g.Reconnect, g.FreshFrom, g.ReconnectName, g.SignedOutOf = StatusNeedsReconnect, false, "", "", nil
-	g.HeldUntil, g.ConfirmHash, g.ConfirmBy, g.Picking = time.Time{}, "", time.Time{}, nil
+	g.HeldUntil, g.ConfirmHash, g.ConfirmBy, g.Picking, g.FreshLanded = time.Time{}, "", time.Time{}, nil, nil
 }
 
 // liveSignInFor is the sign-in that g's yes takes up in place of a new one, or nil: g is a managed app's connection its app

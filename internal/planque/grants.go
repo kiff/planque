@@ -1622,6 +1622,8 @@ type grantView struct {
 	// FreshMovesSHA256 is FreshMoves' hash (freshMovesSHA256), beside it: for the computer's ask, which carries it and no
 	// name, and for tests. A phone works the hash out itself, from the list it drew, and never repeats this one.
 	FreshMovesSHA256 string `json:"fresh_moves_sha256,omitempty"`
+	// FreshLanded, read alone by its person's own session: the account a held fresh sign-in landed on, for their yes over it.
+	FreshLanded *landedView `json:"fresh_landed,omitempty"`
 	// Grants, in a fresh sign-in's confirm: the connections it connected
 	// again, this one first.
 	Grants  []string           `json:"grants,omitempty"`
@@ -1881,6 +1883,9 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	if v.Reconnect == "fresh" && !me.APIKey && me.AgentID == "" {
 		v.FreshMoves = s.freshMovesFor(r.Context(), g)
 		v.FreshMovesSHA256 = freshMovesSHA256(v.FreshMoves)
+		if g.FreshLanded != nil {
+			v.FreshLanded = g.FreshLanded.view()
+		}
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -3456,6 +3461,11 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 		s.nameAccount(r.Context(), g)
 		s.readMode(r.Context(), g)
+		if g.Reconnect && g.FreshFrom != "" && s.FreshLanded {
+			// A fresh sign-in keeps no account it had: held for its person's yes over the one it landed on.
+			s.holdFresh(w, r, g)
+			return
+		}
 		if g.Reconnect && g.FreshFrom != "" {
 			// A fresh sign-in: not held to the old account, which the
 			// signed-out connections on it share, so they come back with this one.

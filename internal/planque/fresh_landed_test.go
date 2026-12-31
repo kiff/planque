@@ -1,0 +1,279 @@
+package planque
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kiff/planque/internal/kiff"
+)
+
+// The hash a yes over the account a fresh sign-in landed on signs is the shared file's, for every case: its vendor's id,
+// its mode, an unread one as a value of its own, and the list's hash; never the name shown.
+func TestTheLandedHashIsTheSharedFiles(t *testing.T) {
+	raw, err := os.ReadFile("testdata/fresh-landed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Cases []struct {
+			Name, Account, Mode, SHA256 string
+			Moves                       []freshMove
+			ListSHA256                  string `json:"list_sha256"`
+		}
+	}
+	if err := json.Unmarshal(raw, &file); err != nil || len(file.Cases) < 4 {
+		t.Fatalf("%d cases, %v", len(file.Cases), err)
+	}
+	for _, c := range file.Cases {
+		mode := c.Mode
+		if mode == "unread" {
+			mode = "" // as planque keeps a mode it couldn't read
+		}
+		if freshMovesSHA256(c.Moves) != c.ListSHA256 {
+			t.Errorf("%s: the list's hash isn't fresh-moves.json's", c.Name)
+		}
+		if got := landedSHA256(c.Account, mode, c.Moves); got != c.SHA256 {
+			t.Errorf("%s: %s, the file says %s", c.Name, got, c.SHA256)
+		}
+	}
+}
+
+// phonesLanded is the hash a phone works out of what it drew, written here as the shared file says it, and not taken
+// from planque's own.
+func phonesLanded(account, mode string, moves []freshMove) string {
+	h := sha256.New()
+	for _, m := range moves {
+		h.Write([]byte(m.ID + "\t" + m.Taf + "\n"))
+	}
+	b, _ := json.Marshal(map[string]string{"account": account, "list": hex.EncodeToString(h.Sum(nil)), "mode": mode})
+	sum := sha256.Sum256(b) // json.Marshal sorts the keys and adds no space: JCS, for these ASCII values
+	return hex.EncodeToString(sum[:])
+}
+
+// landedFixture signs two tafs' connection in with no account's name kept, signs them out, and turns the hold on: the
+// app's account read gives who, and its balance read gives balance, each an answer as the provider sends it.
+func landedFixture(t *testing.T, who, balance string) (*env, *connectorFixture, *Grant, *Grant) {
+	t.Helper()
+	whoAmI["desk_demo"] = struct {
+		Tools  []string
+		Fields []string
+		Mode   []string
+		ID     string
+	}{Tools: []string{"DESK_DEMO_GET_ME"}, Fields: []string{"name"}, Mode: []string{"DESK_DEMO_GET_BALANCE"}, ID: "id"}
+	t.Cleanup(func() { delete(whoAmI, "desk_demo") })
+	e, f := newConnectorFixture(t)
+	e.tafName = "Refund requests"
+	f.distinct, f.noName = true, true
+	first := connectConnector(t, e, f)
+	second := siblingOf(t, e, first, "grt_second", "Win-back offers")
+	signOut401(t, e, f, first)
+	e.s.FreshLanded = true
+	f.noName, f.who, f.whoBody, f.balanceBody = false, true, who, balance
+	return e, f, first, second
+}
+
+// signInFresh takes g through a fresh yes and the vendor's page to its confirm, and gives the confirm's answer.
+func signInFresh(t *testing.T, e *env, f *connectorFixture, g *Grant) (int, map[string]any) {
+	t.Helper()
+	g, _ = e.s.loadGrant(context.Background(), tenant, g.ID)
+	if st, out := connectFresh(t, e, f, g); st != 200 || out["sign_in_url"] == nil {
+		t.Fatalf("connect fresh: %d %v", st, out)
+	}
+	code := e.signIn(f.callback + "&status=ACTIVE")
+	return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/confirm", map[string]string{"confirm": code}, e.phone, "")
+}
+
+// landedTick makes each yes a new signature, a second later than the last on the phone's clock.
+var landedTick time.Duration
+
+func connectLanded(e *env, g *Grant, landed string) (int, map[string]any) {
+	landedTick += time.Second
+	at := e.s.now().Add(landedTick)
+	e.phone.Now = func() time.Time { return at }
+	body := reapprove(g)
+	if landed != "" {
+		body["landed_sha256"] = landed
+	}
+	return e.do("POST", "/v1/accounts/"+tenant+"/grants/"+g.ID+"/connect-landed", body, e.phone, "")
+}
+
+// stillSignedOut fails unless each of ids is signed out on the account it had, with nothing connected.
+func stillSignedOut(t *testing.T, e *env, was string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		g, _ := e.s.loadGrant(context.Background(), tenant, id)
+		if g.statusListed() != StatusNeedsReconnect || g.Status == StatusConnected || g.Request.Connector.Account != was {
+			t.Fatalf("%s moved: %s (listed %s), bound to %q, was %q", id, g.Status, g.statusListed(), g.Request.Connector.Account, was)
+		}
+	}
+}
+
+// A fresh sign-in moves nothing at its confirm: its person reads the account it landed on, by name and mode, and one more
+// yes of theirs, signed over the vendor's own id for that account, its mode and the list, moves the list. A yes over
+// another account with the same name, or over none, moves nothing; the same yes twice moves nothing again. The balance
+// read that says the mode leaves nothing of its amounts in what planque keeps or logs, and the name stays out of the logs.
+// Category: authority
+// Attack: a connection moved onto an account its person never saw named, or onto another account that shares its name
+// Refused: nothing moves at confirm; 409 on a yes over another account's id or none; the list moves on the yes over this one
+func TestAFreshSignInIsHeldForAYesOverTheAccountItLandedOn(t *testing.T) {
+	e, f, first, second := landedFixture(t,
+		`{"data":{"response":{"id":"acct_1Synthetic0A","name":"Same Name Shop"}},"successful":true}`,
+		`{"data":{"object":"balance","livemode":false,"available":[{"amount":987654321,"currency":"eur"}]},"successful":true}`)
+	var logs bytes.Buffer
+	e.s.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	was := first.Connector.Account
+	st, out := signInFresh(t, e, f, first)
+	landed, _ := out["fresh_landed"].(map[string]any)
+	if st != 200 || landed == nil || landed["vendor_account"] != "acct_1Synthetic0A" || landed["mode"] != "test" || landed["account_name"] != "Demo Shop" {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	stillSignedOut(t, e, was, first.ID, second.ID)
+	held, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	stored, _ := json.Marshal(held)
+	if strings.Contains(string(stored), "987654321") || strings.Contains(logs.String(), "987654321") {
+		t.Fatal("an amount of the balance read was kept or logged")
+	}
+	// The name the provider shows is the one served, and the app's own name for the account isn't put beside it.
+	if strings.Contains(string(stored), "Same Name Shop") || strings.Contains(logs.String(), "Same Name Shop") {
+		t.Fatal("the app's own name was kept or logged beside the provider's")
+	}
+	if strings.Contains(logs.String(), "acct_1Synthetic0A") {
+		t.Fatal("the vendor's id for the account was logged")
+	}
+	list := []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}}
+	right := phonesLanded("acct_1Synthetic0A", "test", list)
+	if landed["landed_sha256"] != right {
+		t.Fatalf("served landed_sha256 %v, the phone works out %s", landed["landed_sha256"], right)
+	}
+	// Its person's own session reads the account it landed on on the grant, as the phone that wasn't at the confirm does;
+	// a key never does.
+	e.kiff.Keys["k_person"] = kiff.Me{TenantID: tenant, Subject: held.signedInBy()}
+	if _, own := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_person"); own["reconnect"] != "fresh" ||
+		own["fresh_landed"] == nil || own["fresh_landed"].(map[string]any)["landed_sha256"] != right {
+		t.Fatalf("read by its person: reconnect %v, fresh_landed %v", own["reconnect"], own["fresh_landed"])
+	}
+	if _, keyed := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_setup"); keyed["fresh_landed"] != nil {
+		t.Fatalf("read with a key: fresh_landed %v", keyed["fresh_landed"])
+	}
+	// Another account with the same name shown, a live one, or none at all: nothing moves.
+	for _, h := range []string{phonesLanded("acct_1Synthetic0B", "test", list), phonesLanded("acct_1Synthetic0A", "live", list), phonesLanded("acct_1Synthetic0A", "test", list[:1]), ""} {
+		if st, out := connectLanded(e, first, h); st != 409 || out["code"] != CodeFreshLandedChanged {
+			t.Fatalf("a yes over %q: %d %v", h, st, out)
+		}
+		stillSignedOut(t, e, was, first.ID, second.ID)
+	}
+	st, out = connectLanded(e, first, right)
+	if st != 200 || !slices.Equal(idsOf(out["grants"]), []string{first.ID, second.ID}) {
+		t.Fatalf("the yes over the account it landed on: %d %v", st, out)
+	}
+	a, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	b, _ := e.s.loadGrant(context.Background(), tenant, second.ID)
+	if a.Status != StatusConnected || b.Status != StatusConnected || a.Connector.Account == was || a.Connector.Account != b.Connector.Account || a.FreshLanded != nil {
+		t.Fatalf("after the yes: %s %s, on %q and %q (was %q)", a.Status, b.Status, a.Connector.Account, b.Connector.Account, was)
+	}
+	if st, out := connectLanded(e, first, right); st != 409 || out["code"] != CodeFreshLandedNone {
+		t.Fatalf("the same yes again: %d %v", st, out)
+	}
+}
+
+// A mode the balance read doesn't give is served as unread, never as test, and the yes binds it so.
+func TestALandedAccountsModeNotReadIsNeverTest(t *testing.T) {
+	e, f, first, _ := landedFixture(t, `{"data":{"response":{"id":"acct_1Synthetic0A","name":"Shop"}},"successful":true}`,
+		`{"data":{"error":"no access"},"successful":false}`)
+	st, out := signInFresh(t, e, f, first)
+	landed, _ := out["fresh_landed"].(map[string]any)
+	if st != 200 || landed == nil || landed["mode"] != "unread" {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+}
+
+// A hold nobody answers in time ends as a sign-in not confirmed does: the new sign-in goes, the connections wait signed
+// out as they were, and a yes after it moves nothing. The sweep ends it too.
+// Category: authority
+// Attack: a yes kept back and sent after its hold ran out
+// Refused: 410, nothing moved, the connection back to signed out
+func TestAFreshSignInsHoldRunsOutAndAYesAfterMovesNothing(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"id":"acct_1Synthetic0A","name":"Shop"}},"successful":true}`,
+		`{"data":{"object":"balance","livemode":true},"successful":true}`)
+	was := first.Connector.Account
+	if st, out := signInFresh(t, e, f, first); st != 200 || out["fresh_landed"] == nil {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	right := phonesLanded("acct_1Synthetic0A", "live", []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}})
+	e.at(freshLandedWait + 2*time.Minute)
+	if st, out := connectLanded(e, first, right); st != 410 || out["code"] != CodeFreshLandedExpired {
+		t.Fatalf("a yes after the hold ran out: %d %v", st, out)
+	}
+	g, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	if g.Status != StatusNeedsReconnect || g.Reconnect || g.FreshLanded != nil {
+		t.Fatalf("after the hold ran out: %s, reconnect %v, held %v", g.Status, g.Reconnect, g.FreshLanded != nil)
+	}
+	stillSignedOut(t, e, was, first.ID, second.ID)
+}
+
+// The sweep ends a hold left alone past its end, as it ends a sign-in not confirmed in time.
+func TestTheSweepEndsAFreshSignInsHoldLeftAlone(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"id":"acct_1Synthetic0A","name":"Shop"}},"successful":true}`,
+		`{"data":{"object":"balance","livemode":true},"successful":true}`)
+	was := first.Connector.Account
+	if st, out := signInFresh(t, e, f, first); st != 200 || out["fresh_landed"] == nil {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	e.at(freshLandedWait + 2*time.Minute)
+	g, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	if !e.s.overdue(g) {
+		t.Fatal("a hold past its end isn't due for the sweep")
+	}
+	if _, err := e.s.expire(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	stillSignedOut(t, e, was, first.ID, second.ID)
+}
+
+// A fresh sign-in whose app's read gives no id of the vendor's for the account can't be bound by a yes: nothing moves,
+// the new sign-in goes at once, and its person connects the app again.
+func TestAFreshSignInWhoseAccountCantBeNamedMovesNothing(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"name":"Shop"}},"successful":true}`, "")
+	was := first.Connector.Account
+	if st, out := signInFresh(t, e, f, first); st != 409 || out["code"] != CodeFreshLandedUnnamed {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	g, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	if g.Status != StatusNeedsReconnect || g.Reconnect {
+		t.Fatalf("after: %s, reconnect %v", g.Status, g.Reconnect)
+	}
+	stillSignedOut(t, e, was, first.ID, second.ID)
+}
+
+// Only the person whose sign-in it is says yes over the account it landed on: another's yes, with the right hash, moves
+// nothing, worded for them.
+// Category: authority
+// Attack: a colleague's device answers the hold over somebody else's sign-in
+// Refused: 403 not_their_sign_in, nothing moved
+func TestAnotherPersonsYesOverALandedAccountMovesNothing(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"id":"acct_1Synthetic0A","name":"Shop"}},"successful":true}`,
+		`{"data":{"object":"balance","livemode":true},"successful":true}`)
+	was := first.Connector.Account
+	if st, out := signInFresh(t, e, f, first); st != 200 || out["fresh_landed"] == nil {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	g, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	g.SignedInBy = "somebody_else"
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	right := phonesLanded("acct_1Synthetic0A", "live", []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}})
+	if st, out := connectLanded(e, first, right); st != 403 || out["code"] != CodeNotTheirSignIn || out["said"] == nil && out["words"] == nil {
+		t.Fatalf("another person's yes: %d %v", st, out)
+	}
+	stillSignedOut(t, e, was, first.ID, second.ID)
+}
