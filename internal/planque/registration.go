@@ -133,7 +133,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 	app, name, done := s.appSlug(g), s.signedAppName(g), true
 	sent, told, refused, asked := map[string]string{}, map[string]string{}, map[string]string{}, 0
 	kept := rec.Kept || sentKept(rec.Version)
-	for _, t := range g.Tools {
+	for _, t := range toldInOrder(g.Tools) {
 		// The operation is the grant's own, as the owner approved it (t.Fixed), never anything a call sent: the
 		// refresh runs beside a call, and reads only the stored grant.
 		u := kiff.Update{App: app, AppName: name, DestructiveHint: t.DestructiveHint, VendorPins: toolPins(g, t),
@@ -288,4 +288,22 @@ func (g *Grant) keepSettings() map[string]bool {
 		}
 	}
 	return changed
+}
+
+// toldInOrder is tools in the order KIFF is told them, by what a person's yes rests on: a tool that moves an amount first,
+// then any other that isn't a read, then the reads, each kind in the grant's own order. A grant told over several rounds
+// (registrationTimeout) has what a held call shows told first.
+func toldInOrder(tools []GrantedTool) []GrantedTool {
+	kind := func(t GrantedTool) int {
+		switch {
+		case movesAmount(t.ToolRequest):
+			return 0
+		case !t.ReadOnly:
+			return 1
+		}
+		return 2
+	}
+	out := slices.Clone(tools)
+	slices.SortStableFunc(out, func(a, b GrantedTool) int { return kind(a) - kind(b) })
+	return out
 }
