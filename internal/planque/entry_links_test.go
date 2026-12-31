@@ -668,3 +668,20 @@ func TestAWriteThatHoldsTheHoleIsSeen(t *testing.T) {
 		}
 	}
 }
+
+// Invariant: what stands for a link left out keeps planque's two marks, byte for byte, around its words
+// Category: exfiltration
+// Attack: a mark that changed would let a hole passed on through a write read as ordinary text
+// Refused: none; the words between the marks say only what planque knows, a link that may let its holder in
+func TestALinkLeftOutKeepsItsTwoMarks(t *testing.T) {
+	if holeOpens != "\u27e6\u2702" || holeCloses != "\u27e7" {
+		t.Fatalf("the marks are %q and %q", holeOpens, holeCloses)
+	}
+	if !strings.HasPrefix(linkLeftOut, holeOpens) || !strings.HasSuffix(linkLeftOut, holeCloses) {
+		t.Fatalf("a link left out reads %q", linkLeftOut)
+	}
+	out, cut := cutLinks("Reset it here: https://a.example/reset?token=9fK2mQ7xZ1pLwE4r")
+	if !cut || out != "Reset it here: "+linkLeftOut {
+		t.Errorf("a reset link reads %q (cut %v)", out, cut)
+	}
+}

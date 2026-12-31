@@ -157,7 +157,7 @@ func TestAListOfPaymentsOnStripesOwnPageHasNoReceipt(t *testing.T) {
 // Attack: the answer is cut short inside the value, holds a quotation mark in it, or holds a record there, and a piece stays
 // Refused: from where the value begins to where it ends, or the text does; what's beside it stays
 func TestANamedFieldGoesFromATextThatIsntJSON(t *testing.T) {
-	const hole = "⟦✂ link left out: anyone who has it could get in⟧"
+	const hole = "⟦✂ link left out: anyone who has it might get in⟧"
 	for _, c := range []struct{ said, want string }{
 		{`so {"receipt_url": "https://a.example/r/one", "id": "ch_1"} it is`, `so {"receipt_url": "` + hole + `", "id": "ch_1"} it is`},
 		{`{"id":"ch_1","receipt_url":"https://a.example/r/on`, `{"id":"ch_1","receipt_url":"` + hole},
