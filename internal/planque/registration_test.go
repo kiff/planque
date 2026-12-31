@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -782,5 +783,28 @@ func TestThePassTellsAGrantAsItStandsNotAsThePageHadIt(t *testing.T) {
 	e.s.KV = kv
 	if e.kiff.PatchTries != tries {
 		t.Fatalf("a grant disconnected since the page was read was told to KIFF %d times", e.kiff.PatchTries-tries)
+	}
+}
+
+// KIFF is told a grant's tools by what a person's yes rests on: one that moves an amount before a read, whatever the
+// grant's order, and two of a kind in the grant's own order.
+func TestAGrantsToolsAreToldWritesFirst(t *testing.T) {
+	e := newEnv(t)
+	g := e.connect()
+	ctx := context.Background()
+	slices.Reverse(g.Tools)
+	if g.Tools[0].Name != "list_charges" {
+		t.Fatalf("the grant's order: %v", g.Tools)
+	}
+	e.s.refreshRegistration(ctx, g)
+	if got := strings.Join(e.kiff.PatchOrder, ","); got != "create_refund,list_charges" {
+		t.Fatalf("told in the order %s", got)
+	}
+	both := slices.Clone(g.Tools)
+	for i := range both {
+		both[i].ReadOnly, both[i].AmountArg = false, ""
+	}
+	if got := toldInOrder(both); got[0].Name != "list_charges" || got[1].Name != "create_refund" {
+		t.Fatalf("two of a kind out of the grant's order: %s, %s", got[0].Name, got[1].Name)
 	}
 }
