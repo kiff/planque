@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,9 @@ type kiffRow struct {
 	// LinksKept are the fields of the same answer whose link is an address that asks who opens it, or a list's next page: a
 	// record's own page, which holds the record's id. In any other field, a link that holds an id of the answer goes.
 	LinksKept []string `json:"links_kept"`
+	// WhenFixed is what the row says the tool is with these values fixed (when_fixed), as KIFF's reviewer read it in the
+	// vendor's reference: less than its own class.
+	WhenFixed *LessWhen `json:"when_fixed"`
 	// onlyLooks: the table's only_looks names the tool.
 	onlyLooks bool
 	// linkGoes: the link its row says it hands out, and where, is left out of its answer here, on KIFF's list of looks or
@@ -249,3 +253,60 @@ var kiffUnless = sync.OnceValue(func() map[string][]string {
 	}
 	return out
 })
+
+// LessWhen is what KIFF's reviewed row says makes a tool less: these values fixed, the class it has then, and why, in the
+// reviewer's words from the vendor's reference.
+type LessWhen struct {
+	Fixed map[string]json.RawMessage `json:"fixed"`
+	Class string                     `json:"class"`
+	Why   string                     `json:"why"`
+}
+
+// KIFFLessWhen says, of a tool asked with fixed, which values of those KIFF's row names as making it less are unmet: neither
+// fixed at the row's value nor left where a call can name them (open), since KIFF sets such a one itself, and one cut from
+// the tool's arguments it can't. unmet is sorted, and empty for a tool whose row names none, names one no less than its own
+// class, or whose values are all met.
+func KIFFLessWhen(toolkit, slug string, fixed map[string]json.RawMessage, open func(name string) bool) (w LessWhen, unmet []string) {
+	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
+		if !strings.EqualFold(name, slug) {
+			continue
+		}
+		if r.Draft || r.WhenFixed == nil || len(r.WhenFixed.Fixed) == 0 || !lowerClass(r.WhenFixed.Class, r.Class) {
+			return LessWhen{}, nil
+		}
+		for k, v := range r.WhenFixed.Fixed {
+			if _, isFixed := fixed[k]; isFixed && sameJSONValue(fixed[k], v) || !isFixed && open(k) {
+				continue
+			}
+			unmet = append(unmet, k)
+		}
+		if len(unmet) == 0 {
+			return LessWhen{}, nil
+		}
+		slices.Sort(unmet)
+		return *r.WhenFixed, unmet
+	}
+	return LessWhen{}, nil
+}
+
+// classRank is the order of the classes that a tool is less or more by. Money stands beside it, and makes nothing less.
+var classRank = map[string]int{"read": 0, "write": 1, "delete": 2, "irreversible": 3}
+
+// lowerClass says less is below more in that order: a class that isn't in it is never lower, nor is one never more than.
+func lowerClass(less, more string) bool {
+	l, okL := classRank[less]
+	m, okM := classRank[more]
+	return okL && okM && l < m
+}
+
+// sameJSONValue says a and b are the same JSON value, however written; an absent one is no value.
+func sameJSONValue(a, b json.RawMessage) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
