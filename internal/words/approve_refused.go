@@ -8,6 +8,8 @@ package words
 // format: the vendor's name, as the person knows it.
 type Refused struct {
 	NotThis       string // the signed approval isn't this connection's request as it stands
+	UpdateApp     string // a fresh yes from an app too old to show which connections come back with it
+	ListUnread    string // which connections a fresh yes brings back couldn't be read: nothing approved, try again
 	WordsUnsigned string // tools added, signed without the words shown (an older app)
 	NoTools       string // nothing chosen yet to approve
 	WithKey       string // an API key's connection, approved with its key
@@ -35,6 +37,8 @@ func ApproveRefused(lang string) Refused {
 var refused = map[string]Refused{
 	"en": {
 		NotThis:       "This approval doesn't match what this connection asks for now, so nothing was approved. Open it again to read what it asks.",
+		UpdateApp:     "This version of tafs can't show which connections come back with this one, so nothing was approved. Update tafs, then say yes again.",
+		ListUnread:    "tafs couldn't read which connections come back with this one, so nothing was approved. Try again in a moment.",
 		WordsUnsigned: "Nothing was added: this approval didn't carry the words shown with these tools. Update tafs, then approve them again.",
 		NoTools:       "There's nothing to approve on this connection yet: no tools have been chosen for it.",
 		WithKey:       "This connection is approved with its API key, on the key's own screen. Nothing was approved here.",
@@ -48,6 +52,8 @@ var refused = map[string]Refused{
 	},
 	"de": {
 		NotThis:       "Diese Genehmigung passt nicht zu dem, was diese Verbindung jetzt anfragt, daher wurde nichts genehmigt. Öffne sie erneut, um zu lesen, was sie anfragt.",
+		UpdateApp:     "Diese Version von tafs kann nicht zeigen, welche Verbindungen mit dieser zurückkommen, daher wurde nichts genehmigt. Aktualisiere tafs und stimme dann erneut zu.",
+		ListUnread:    "tafs konnte nicht lesen, welche Verbindungen mit dieser zurückkommen, daher wurde nichts genehmigt. Versuche es gleich noch einmal.",
 		WordsUnsigned: "Nichts wurde hinzugefügt: Diese Genehmigung enthielt nicht die Worte, die mit diesen Tools angezeigt wurden. Aktualisiere tafs und genehmige sie dann erneut.",
 		NoTools:       "Bei dieser Verbindung gibt es noch nichts zu genehmigen: Es wurden noch keine Tools für sie ausgewählt.",
 		WithKey:       "Diese Verbindung wird mit ihrem API-Schlüssel genehmigt, auf dem eigenen Bildschirm des Schlüssels. Hier wurde nichts genehmigt.",
@@ -61,6 +67,8 @@ var refused = map[string]Refused{
 	},
 	"fr": {
 		NotThis:       "Cette approbation ne correspond pas à ce que cette connexion demande maintenant : rien n'a été approuvé. Rouvrez-la pour lire ce qu'elle demande.",
+		UpdateApp:     "Cette version de tafs ne peut pas montrer quelles connexions reviennent avec celle-ci : rien n'a été approuvé. Mettez tafs à jour, puis dites oui à nouveau.",
+		ListUnread:    "tafs n'a pas pu lire quelles connexions reviennent avec celle-ci : rien n'a été approuvé. Réessayez dans un instant.",
 		WordsUnsigned: "Rien n'a été ajouté : cette approbation ne portait pas les mots affichés avec ces outils. Mettez à jour tafs, puis approuvez-les à nouveau.",
 		NoTools:       "Il n'y a encore rien à approuver sur cette connexion : aucun outil n'a été choisi pour elle.",
 		WithKey:       "Cette connexion s'approuve avec sa clé d'API, sur l'écran propre à la clé. Rien n'a été approuvé ici.",
@@ -74,6 +82,8 @@ var refused = map[string]Refused{
 	},
 	"es": {
 		NotThis:       "Esta aprobación no coincide con lo que esta conexión pide ahora, así que no se aprobó nada. Ábrela de nuevo para leer lo que pide.",
+		UpdateApp:     "Esta versión de tafs no puede mostrar qué conexiones vuelven con esta, así que no se aprobó nada. Actualiza tafs y vuelve a decir que sí.",
+		ListUnread:    "tafs no pudo leer qué conexiones vuelven con esta, así que no se aprobó nada. Inténtalo de nuevo en un momento.",
 		WordsUnsigned: "No se añadió nada: esta aprobación no llevaba las palabras mostradas con estas herramientas. Actualiza tafs y vuelve a aprobarlas.",
 		NoTools:       "Todavía no hay nada que aprobar en esta conexión: no se ha elegido ninguna herramienta para ella.",
 		WithKey:       "Esta conexión se aprueba con su clave de API, en la pantalla propia de la clave. Aquí no se aprobó nada.",
@@ -87,6 +97,8 @@ var refused = map[string]Refused{
 	},
 	"it": {
 		NotThis:       "Questa approvazione non corrisponde a ciò che questo collegamento chiede ora, quindi non è stato approvato nulla. Riaprila per leggere cosa chiede.",
+		UpdateApp:     "Questa versione di tafs non può mostrare quali collegamenti tornano con questo, quindi non è stato approvato nulla. Aggiorna tafs, poi di' di nuovo sì.",
+		ListUnread:    "tafs non è riuscito a leggere quali collegamenti tornano con questo, quindi non è stato approvato nulla. Riprova tra un momento.",
 		WordsUnsigned: "Non è stato aggiunto nulla: questa approvazione non conteneva le parole mostrate con questi strumenti. Aggiorna tafs, poi approvali di nuovo.",
 		NoTools:       "Non c'è ancora nulla da approvare su questo collegamento: non è stato scelto alcuno strumento.",
 		WithKey:       "Questo collegamento si approva con la sua chiave API, nella schermata della chiave. Qui non è stato approvato nulla.",
@@ -100,6 +112,8 @@ var refused = map[string]Refused{
 	},
 	"pt": {
 		NotThis:       "Esta aprovação não corresponde ao que esta ligação pede agora, por isso nada foi aprovado. Abra-a novamente para ler o que pede.",
+		UpdateApp:     "Esta versão do tafs não consegue mostrar que ligações voltam com esta, por isso nada foi aprovado. Atualize o tafs e diga sim novamente.",
+		ListUnread:    "O tafs não conseguiu ler que ligações voltam com esta, por isso nada foi aprovado. Tente novamente daqui a pouco.",
 		WordsUnsigned: "Nada foi acrescentado: esta aprovação não trazia as palavras mostradas com estas ferramentas. Atualize o tafs e aprove-as novamente.",
 		NoTools:       "Ainda não há nada a aprovar nesta ligação: não foi escolhida nenhuma ferramenta para ela.",
 		WithKey:       "Esta ligação é aprovada com a sua chave de API, no ecrã próprio da chave. Nada foi aprovado aqui.",
@@ -113,6 +127,8 @@ var refused = map[string]Refused{
 	},
 	"nl": {
 		NotThis:       "Deze goedkeuring past niet bij wat deze koppeling nu vraagt, dus er is niets goedgekeurd. Open ze opnieuw om te lezen wat ze vraagt.",
+		UpdateApp:     "Deze versie van tafs kan niet laten zien welke verbindingen met deze terugkomen, dus er is niets goedgekeurd. Werk tafs bij en zeg dan opnieuw ja.",
+		ListUnread:    "tafs kon niet lezen welke verbindingen met deze terugkomen, dus er is niets goedgekeurd. Probeer het zo meteen opnieuw.",
 		WordsUnsigned: "Er is niets toegevoegd: deze goedkeuring bevatte niet de woorden die bij deze tools werden getoond. Werk tafs bij en keur ze daarna opnieuw goed.",
 		NoTools:       "Er is nog niets goed te keuren op deze koppeling: er zijn nog geen tools voor gekozen.",
 		WithKey:       "Deze koppeling wordt goedgekeurd met haar API-sleutel, op het eigen scherm van de sleutel. Hier is niets goedgekeurd.",
@@ -126,6 +142,8 @@ var refused = map[string]Refused{
 	},
 	"pl": {
 		NotThis:       "To zatwierdzenie nie odpowiada temu, o co to połączenie prosi teraz, więc niczego nie zatwierdzono. Otwórz je ponownie, aby przeczytać, o co prosi.",
+		UpdateApp:     "Ta wersja tafs nie może pokazać, które połączenia wrócą razem z tym, więc nic nie zostało zatwierdzone. Zaktualizuj tafs, a potem zgódź się ponownie.",
+		ListUnread:    "tafs nie mógł odczytać, które połączenia wrócą razem z tym, więc nic nie zostało zatwierdzone. Spróbuj ponownie za chwilę.",
 		WordsUnsigned: "Niczego nie dodano: to zatwierdzenie nie zawierało słów pokazanych przy tych narzędziach. Zaktualizuj tafs, a potem zatwierdź je ponownie.",
 		NoTools:       "W tym połączeniu nie ma jeszcze nic do zatwierdzenia: nie wybrano dla niego żadnych narzędzi.",
 		WithKey:       "To połączenie zatwierdza się jego kluczem API, na osobnym ekranie klucza. Tutaj niczego nie zatwierdzono.",
