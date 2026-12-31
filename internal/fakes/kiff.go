@@ -174,8 +174,9 @@ type KIFF struct {
 	// RefuseTool, by a tool's name, is the status that tool's PATCH is answered with instead, so a test can have some
 	// writes fail and others taken.
 	RefuseTool map[string]int
-	// PatchTries counts every PATCH asked, taken or refused.
+	// PatchTries counts every PATCH asked, taken or refused; PatchOrder names each one's tool, in the order asked.
 	PatchTries int
+	PatchOrder []string
 	HTTP       *http.Client
 }
 
@@ -900,6 +901,7 @@ func (k *KIFF) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k.PatchTries++
+	k.PatchOrder = append(k.PatchOrder, r.PathValue("name"))
 	if st := cmp.Or(k.RefuseTool[r.PathValue("name")], k.RefusePatch); st != 0 {
 		writeJSON(w, st, map[string]string{"error": "refused"})
 		return
