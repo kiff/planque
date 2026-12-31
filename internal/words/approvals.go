@@ -62,6 +62,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s may use websites, in a browser planque runs for it alone. Any public site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
 		TheseSitesF:     "%[1]s may use these sites, in a browser planque runs for it alone: %[2]s. No other site; nothing is kept between calls except a sign-in you make yourself.\n\n%[1]s may:\n",
+		SuggestedF:      "%s (suggested for this job, not named by you)",
 		PageHostsF:      "\nPages on these sites also load files from: %s (images, scripts, styles, fonts, media, and the page's own reads). Only files are fetched there: no page is opened there, no form is sent, and nothing is uploaded to them.\n",
 		OpensPages:      "opens pages; it fills in and sends nothing itself",
 		TitleOpen:       "Open a page",

@@ -598,13 +598,21 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		b = &BrowserRequest{}
 	}
 	var out strings.Builder
+	// A site the agent suggested is said to be one, beside its name, so the owner signs for it knowing it wasn't theirs.
+	sites := make([]string, len(b.Sites))
+	for i, site := range b.Sites {
+		sites[i] = site
+		if slices.Contains(b.Suggested, site) {
+			sites[i] = fmt.Sprintf(w.SuggestedF, site)
+		}
+	}
 	switch {
 	case b.Driver == DriverExtension:
-		fmt.Fprintf(&out, w.ChromeSitesF, tafWordsFirst(w, q), strings.Join(b.Sites, ", "), w.Name(b.ChromeName))
+		fmt.Fprintf(&out, w.ChromeSitesF, tafWordsFirst(w, q), strings.Join(sites, ", "), w.Name(b.ChromeName))
 	case len(b.Sites) == 0:
 		fmt.Fprintf(&out, w.AnySiteF, tafWordsFirst(w, q))
 	default:
-		fmt.Fprintf(&out, w.TheseSitesF, tafWordsFirst(w, q), strings.Join(b.Sites, ", "))
+		fmt.Fprintf(&out, w.TheseSitesF, tafWordsFirst(w, q), strings.Join(sites, ", "))
 	}
 	for _, t := range q.Tools {
 		how := w.Changes
