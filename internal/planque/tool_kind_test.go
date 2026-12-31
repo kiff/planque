@@ -2,7 +2,9 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/kiff/planque/internal/kiff"
@@ -115,5 +117,30 @@ func TestAVendorsOwnListSaysKIFFsClassOfATool(t *testing.T) {
 	}
 	if len(tools) != len(g.Catalog) {
 		t.Fatalf("listed %d of %d", len(tools), len(g.Catalog))
+	}
+}
+
+// Before a connection exists, a money tool's search answer says KIFF's by_itself as KIFF gave it and draws no "goes
+// ahead" from it: within_a_total holds only once a connection names a call's amount and currency, and what a person
+// signs is KIFF's own lines on the draft.
+func TestASearchBeforeAConnectionNeverSaysAMoneyToolGoesAhead(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.search = true
+	e.s.classes = classCache{}
+	e.kiff.Classes = map[string]kiff.ToolClass{
+		"DESK_DEMO_REPLY": {Class: "money", Floor: "money", ByItself: "within_a_total"},
+	}
+	st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup")
+	if st != http.StatusOK {
+		t.Fatalf("search: %d %v", st, out)
+	}
+	raw, _ := json.Marshal(out)
+	if !strings.Contains(string(raw), `"by_itself":"within_a_total"`) {
+		t.Fatalf("the money tool's by_itself isn't as KIFF gave it: %s", raw)
+	}
+	for _, said := range []string{"goes ahead", "go ahead", "by itself", "without asking"} {
+		if strings.Contains(strings.ToLower(string(raw)), said) {
+			t.Errorf("a search before any connection says %q: %s", said, raw)
+		}
 	}
 }
