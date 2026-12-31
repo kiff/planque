@@ -2118,9 +2118,13 @@ type freshMove struct {
 // CodeFreshListChanged: the connections a fresh yes brings back aren't the list it signed.
 const CodeFreshListChanged = "fresh_list_changed"
 
-// CodeFreshListUnsigned: a fresh yes that would bring back other connections names no list it was shown
-// (Server.FreshListSigned).
+// CodeFreshListUnsigned: the connections a fresh yes would bring back couldn't be read, and the yes names no list it was
+// shown (Server.FreshListSigned), so it can't be said to be this connection alone: nothing was granted, try again.
 const CodeFreshListUnsigned = "fresh_list_unsigned"
+
+// CodeFreshListNeedsUpdate: a fresh yes that would bring back other connections names no list it was shown, which only
+// an app from before the signed list sends (Server.FreshListSigned): its person updates the app, then says yes again.
+const CodeFreshListNeedsUpdate = "fresh_list_needs_update"
 
 // freshMovesSHA256 is the hash a fresh yes signs of the connections it brings back: sha256, in lowercase hex, of each one's
 // id, a tab, its taf's name and a line break, in the list's order, as UTF-8. A taf's name is a label, which holds no control
