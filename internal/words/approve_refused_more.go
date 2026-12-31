@@ -5,6 +5,8 @@ package words
 func init() {
 	refused["ar"] = Refused{
 		NotThis:       "هذه الموافقة لا تطابق ما يطلبه هذا الاتصال الآن، لذلك لم تتم الموافقة على أي شيء. افتحها مجددًا لقراءة ما يطلبه.",
+		UpdateApp:     "لا يمكن لهذا الإصدار من tafs أن يُظهر الاتصالات التي تعود مع هذا الاتصال، لذلك لم تتم الموافقة على أي شيء. حدّث tafs، ثم وافق مجددًا.",
+		ListUnread:    "لم يتمكن tafs من قراءة الاتصالات التي تعود مع هذا الاتصال، لذلك لم تتم الموافقة على أي شيء. حاول مجددًا بعد قليل.",
 		WordsUnsigned: "لم يُضف أي شيء: هذه الموافقة لم تتضمن الكلمات المعروضة مع هذه الأدوات. حدّث tafs، ثم وافق عليها مجددًا.",
 		NoTools:       "لا يوجد بعد ما يُوافق عليه في هذا الاتصال: لم تُختر له أي أدوات.",
 		WithKey:       "تتم الموافقة على هذا الاتصال بمفتاح API الخاص به، في شاشة المفتاح نفسها. لم تتم الموافقة على أي شيء هنا.",
@@ -18,6 +20,8 @@ func init() {
 	}
 	refused["az"] = Refused{
 		NotThis:       "Bu təsdiq bu qoşulmanın indi istədiyinə uyğun gəlmir, ona görə heç nə təsdiqlənmədi. Nə istədiyini oxumaq üçün onu yenidən açın.",
+		UpdateApp:     "tafs-ın bu versiyası bununla birlikdə hansı qoşulmaların geri qayıtdığını göstərə bilmir, ona görə heç nə təsdiqlənmədi. tafs-ı yeniləyin, sonra yenidən razılıq verin.",
+		ListUnread:    "tafs bununla birlikdə hansı qoşulmaların geri qayıtdığını oxuya bilmədi, ona görə heç nə təsdiqlənmədi. Bir azdan yenidən cəhd edin.",
 		WordsUnsigned: "Heç nə əlavə olunmadı: bu təsdiq bu alətlərlə göstərilən sözləri daşımırdı. tafs-ı yeniləyin, sonra onları yenidən təsdiqləyin.",
 		NoTools:       "Bu qoşulmada hələ təsdiqlənəcək heç nə yoxdur: onun üçün heç bir alət seçilməyib.",
 		WithKey:       "Bu qoşulma öz API açarı ilə, açarın öz ekranında təsdiqlənir. Burada heç nə təsdiqlənmədi.",
@@ -31,6 +35,8 @@ func init() {
 	}
 	refused["bg"] = Refused{
 		NotThis:       "Това одобрение не съвпада с това, което тази връзка иска сега, затова нищо не беше одобрено. Отворете го отново, за да прочетете какво иска.",
+		UpdateApp:     "Тази версия на tafs не може да покаже кои връзки се връщат заедно с тази, затова нищо не беше одобрено. Обновете tafs, след което се съгласете отново.",
+		ListUnread:    "tafs не успя да прочете кои връзки се връщат заедно с тази, затова нищо не беше одобрено. Опитайте отново след малко.",
 		WordsUnsigned: "Нищо не беше добавено: това одобрение не съдържаше думите, показани с тези инструменти. Обновете tafs и след това ги одобрете отново.",
 		NoTools:       "В тази връзка все още няма какво да се одобри: за нея не са избрани инструменти.",
 		WithKey:       "Тази връзка се одобрява с нейния API ключ, на собствения екран на ключа. Тук нищо не беше одобрено.",
@@ -44,6 +50,8 @@ func init() {
 	}
 	refused["bn"] = Refused{
 		NotThis:       "এই অনুমোদনটি এই সংযোগ এখন যা চাইছে তার সঙ্গে মেলে না, তাই কিছুই অনুমোদিত হয়নি। এটি কী চাইছে পড়তে আবার খুলুন।",
+		UpdateApp:     "tafs-এর এই সংস্করণ দেখাতে পারে না কোন সংযোগগুলো এটির সাথে ফিরে আসে, তাই কিছুই অনুমোদিত হয়নি। tafs আপডেট করুন, তারপর আবার হ্যাঁ বলুন।",
+		ListUnread:    "tafs পড়তে পারেনি কোন সংযোগগুলো এটির সাথে ফিরে আসে, তাই কিছুই অনুমোদিত হয়নি। একটু পরে আবার চেষ্টা করুন।",
 		WordsUnsigned: "কিছুই যোগ হয়নি: এই অনুমোদনে এই টুলগুলোর সঙ্গে দেখানো কথাগুলো ছিল না। tafs আপডেট করুন, তারপর আবার অনুমোদন দিন।",
 		NoTools:       "এই সংযোগে এখনও অনুমোদনের কিছু নেই: এর জন্য কোনো টুল বেছে নেওয়া হয়নি।",
 		WithKey:       "এই সংযোগটি এর API কী দিয়ে, কী-এর নিজস্ব স্ক্রিনে অনুমোদিত হয়। এখানে কিছুই অনুমোদিত হয়নি।",
@@ -57,6 +65,8 @@ func init() {
 	}
 	refused["ca"] = Refused{
 		NotThis:       "Aquesta aprovació no coincideix amb el que aquesta connexió demana ara, així que no s'ha aprovat res. Torna-la a obrir per llegir què demana.",
+		UpdateApp:     "Aquesta versió de tafs no pot mostrar quines connexions tornen amb aquesta, així que no s'ha aprovat res. Actualitza tafs i torna a dir que sí.",
+		ListUnread:    "tafs no ha pogut llegir quines connexions tornen amb aquesta, així que no s'ha aprovat res. Torna-ho a provar d'aquí a un moment.",
 		WordsUnsigned: "No s'ha afegit res: aquesta aprovació no portava les paraules mostrades amb aquestes eines. Actualitza tafs i torna-les a aprovar.",
 		NoTools:       "Encara no hi ha res a aprovar en aquesta connexió: no s'hi ha triat cap eina.",
 		WithKey:       "Aquesta connexió s'aprova amb la seva clau d'API, a la pantalla pròpia de la clau. Aquí no s'ha aprovat res.",
@@ -70,6 +80,8 @@ func init() {
 	}
 	refused["cs"] = Refused{
 		NotThis:       "Toto schválení neodpovídá tomu, o co toto připojení nyní žádá, takže nic nebylo schváleno. Otevřete ho znovu a přečtěte si, o co žádá.",
+		UpdateApp:     "Tato verze tafs nedokáže ukázat, která připojení se vrátí spolu s tímto, takže nebylo nic schváleno. Aktualizujte tafs a pak znovu souhlaste.",
+		ListUnread:    "tafs nedokázal přečíst, která připojení se vrátí spolu s tímto, takže nebylo nic schváleno. Zkuste to znovu za chvíli.",
 		WordsUnsigned: "Nic nebylo přidáno: toto schválení neneslo slova zobrazená u těchto nástrojů. Aktualizujte tafs a pak je schvalte znovu.",
 		NoTools:       "U tohoto připojení zatím není co schvalovat: nebyly pro něj vybrány žádné nástroje.",
 		WithKey:       "Toto připojení se schvaluje jeho klíčem API, na vlastní obrazovce klíče. Zde nebylo nic schváleno.",
@@ -83,6 +95,8 @@ func init() {
 	}
 	refused["dv"] = Refused{
 		NotThis:       "މި ހުއްދައަކީ މި ގުޅުން މިހާރު އެދޭ ކަމާ ދިމާވާ ހުއްދައެއް ނޫނެވެ. އެހެންކަމުން އެއްވެސް އެއްޗެއް ހުއްދަ ނުކުރެވުނެވެ. އެދޭ ކަންތައް ކިޔުމަށް އަލުން ހުޅުއްވާ.",
+		UpdateApp:     "tafs ގެ މި ވަރޝަނަށް މި ކަނެކްޝަނާއެކު އަނބުރާ އަންނަ ކަނެކްޝަންތައް ދައްކާކަށް ނުކުޅެދޭ، އެހެންކަމުން އެއްވެސް ކަމެއް ހުއްދަ ނުކުރެވުނު. tafs އަޕްޑޭޓްކޮށް، އަލުން އާނ ބުނޭ.",
+		ListUnread:    "މި ކަނެކްޝަނާއެކު އަނބުރާ އަންނަ ކަނެކްޝަންތައް tafs އަށް ކިޔައެއް ނުލެވުނު، އެހެންކަމުން އެއްވެސް ކަމެއް ހުއްދަ ނުކުރެވުނު. ކުޑަ ވަގުތަކުން އަލުން މަސައްކަތްކޮށްލާ.",
 		WordsUnsigned: "އެއްވެސް އެއްޗެއް އިތުރު ނުކުރެވުނެވެ: މި ހުއްދައިގައި މި ޓޫލްތަކާ އެކު ދެއްކި ބަސްތައް ނުހިމެނެއެވެ. tafs އަޕްޑޭޓް ކުރައްވާފައި، އަލުން ހުއްދަ ދެއްވާ.",
 		NoTools:       "މި ގުޅުމުގައި ހުއްދަ ދޭންޖެހޭ އެއްޗެއް އަދި ނެތެވެ: އޭގެ ބޭނުމަށް އެއްވެސް ޓޫލެއް އަދި ނުވަނީ ހޮވާފައެވެ.",
 		WithKey:       "މި ގުޅުމަށް ހުއްދަ ދެވެނީ އޭގެ API ކީއިން، ކީގެ އަމިއްލަ ސްކްރީނުންނެވެ. މިތާނގައި އެއްވެސް އެއްޗެއް ހުއްދަ ނުކުރެވުނެވެ.",
@@ -96,6 +110,8 @@ func init() {
 	}
 	refused["dz"] = Refused{
 		NotThis:       "ཆ་འཇོག་འདི་ མཐུད་འབྲེལ་འདི་གིས་ད་ལྟོ་ཞུ་མི་དང་མ་མཐུན། དེ་འབདཝ་ལས་ ཅིརུང་ཆ་འཇོག་མ་འབད། ཞུ་མི་ལྷག་ནིའི་དོན་ལུ་ ལོག་སྟེ་ཁ་ཕྱེ།",
+		UpdateApp:     "tafs ཐོན་རིམ་འདི་གིས་ མཐུད་ལམ་འདི་དང་གཅིག་ཁར་ ལོག་འོང་མི་མཐུད་ལམ་ཚུ་ སྟོན་མ་ཚུགས། དེ་འབདཝ་ལས་ ག་ནི་ཡང་ གནང་བ་མ་གྲུབ། tafs དུས་མཐུན་བཟོ་སྟེ་ ལོག་སྟེ་ ཨིན་ཟེར་ལབ།",
+		ListUnread:    "tafs གིས་ མཐུད་ལམ་འདི་དང་གཅིག་ཁར་ ལོག་འོང་མི་མཐུད་ལམ་ཚུ་ ལྷག་མ་ཚུགས། དེ་འབདཝ་ལས་ ག་ནི་ཡང་ གནང་བ་མ་གྲུབ། ཡུད་ཙམ་ཅིག་ཤུལ་ལས་ ལོག་སྟེ་ འབད་རྩོལ་བསྐྱེད།",
 		WordsUnsigned: "ཅིརུང་ཁ་མ་སྐོང་། ཆ་འཇོག་འདི་ནང་ ལག་ཆ་འདི་ཚུ་དང་གཅིག་ཁར་སྟོན་ཡོད་པའི་ཚིག་ཚུ་མ་ཚུད། tafs དུས་མཐུན་བཟོ་སྟེ་ ལོག་སྟེ་ཆ་འཇོག་འབད།",
 		NoTools:       "མཐུད་འབྲེལ་འདི་ནང་ ད་ལྟོ་ཆ་འཇོག་འབད་ནི་ཅིརུང་མེད། དེ་གི་དོན་ལུ་ ལག་ཆ་ག་ནི་ཡང་མ་གདམ།",
 		WithKey:       "མཐུད་འབྲེལ་འདི་ དེ་གི་ API ལྡེ་མིག་གིས་ ལྡེ་མིག་རང་གི་གསལ་གཞི་ནང་ཆ་འཇོག་འབདཝ་ཨིན། ནཱ་ལུ་ཅིརུང་ཆ་འཇོག་མ་འབད།",
@@ -109,6 +125,8 @@ func init() {
 	}
 	refused["el"] = Refused{
 		NotThis:       "Αυτή η έγκριση δεν ταιριάζει με όσα ζητά τώρα αυτή η σύνδεση, οπότε δεν εγκρίθηκε τίποτα. Άνοιξέ την ξανά για να διαβάσεις τι ζητά.",
+		UpdateApp:     "Αυτή η έκδοση του tafs δεν μπορεί να δείξει ποιες συνδέσεις επιστρέφουν μαζί με αυτήν, οπότε δεν εγκρίθηκε τίποτα. Ενημερώστε το tafs και πείτε ξανά ναι.",
+		ListUnread:    "Το tafs δεν μπόρεσε να διαβάσει ποιες συνδέσεις επιστρέφουν μαζί με αυτήν, οπότε δεν εγκρίθηκε τίποτα. Δοκιμάστε ξανά σε λίγο.",
 		WordsUnsigned: "Δεν προστέθηκε τίποτα: αυτή η έγκριση δεν περιείχε τις λέξεις που εμφανίστηκαν με αυτά τα εργαλεία. Ενημέρωσε το tafs και μετά ενέκρινέ τα ξανά.",
 		NoTools:       "Δεν υπάρχει ακόμη τίποτα για έγκριση σε αυτή τη σύνδεση: δεν έχουν επιλεγεί εργαλεία γι' αυτήν.",
 		WithKey:       "Αυτή η σύνδεση εγκρίνεται με το κλειδί API της, στην οθόνη του κλειδιού. Εδώ δεν εγκρίθηκε τίποτα.",
@@ -122,6 +140,8 @@ func init() {
 	}
 	refused["et"] = Refused{
 		NotThis:       "See kinnitus ei vasta sellele, mida see ühendus praegu küsib, seega midagi ei kinnitatud. Ava see uuesti, et lugeda, mida see küsib.",
+		UpdateApp:     "See tafsi versioon ei saa näidata, millised ühendused selle ühendusega tagasi tulevad, seega ei kinnitatud midagi. Uuendage tafsi ja nõustuge seejärel uuesti.",
+		ListUnread:    "tafs ei saanud lugeda, millised ühendused selle ühendusega tagasi tulevad, seega ei kinnitatud midagi. Proovige hetke pärast uuesti.",
 		WordsUnsigned: "Midagi ei lisatud: see kinnitus ei sisaldanud nende tööriistadega näidatud sõnu. Uuenda tafsi ja kinnita need siis uuesti.",
 		NoTools:       "Selles ühenduses pole veel midagi kinnitada: sellele pole ühtegi tööriista valitud.",
 		WithKey:       "See ühendus kinnitatakse tema API-võtmega, võtme enda ekraanil. Siin ei kinnitatud midagi.",
@@ -135,6 +155,8 @@ func init() {
 	}
 	refused["he"] = Refused{
 		NotThis:       "האישור הזה לא תואם את מה שהחיבור הזה מבקש עכשיו, ולכן שום דבר לא אושר. פתח אותו שוב כדי לקרוא מה הוא מבקש.",
+		UpdateApp:     "הגרסה הזו של tafs לא יכולה להציג אילו חיבורים חוזרים יחד עם החיבור הזה, ולכן שום דבר לא אושר. עדכנו את tafs ואז אשרו שוב.",
+		ListUnread:    "tafs לא הצליח לקרוא אילו חיבורים חוזרים יחד עם החיבור הזה, ולכן שום דבר לא אושר. נסו שוב בעוד רגע.",
 		WordsUnsigned: "שום דבר לא נוסף: האישור הזה לא כלל את המילים שהוצגו עם הכלים האלה. עדכן את tafs ואז אשר אותם שוב.",
 		NoTools:       "עדיין אין מה לאשר בחיבור הזה: לא נבחרו לו כלים.",
 		WithKey:       "החיבור הזה מאושר עם מפתח ה-API שלו, במסך של המפתח עצמו. שום דבר לא אושר כאן.",
@@ -148,6 +170,8 @@ func init() {
 	}
 	refused["hr"] = Refused{
 		NotThis:       "Ovo odobrenje ne odgovara onome što ova veza sada traži, pa ništa nije odobreno. Otvorite ga ponovno da pročitate što traži.",
+		UpdateApp:     "Ova verzija tafsa ne može pokazati koje se veze vraćaju zajedno s ovom, pa ništa nije odobreno. Ažurirajte tafs, a zatim ponovno pristanite.",
+		ListUnread:    "tafs nije mogao pročitati koje se veze vraćaju zajedno s ovom, pa ništa nije odobreno. Pokušajte ponovno za trenutak.",
 		WordsUnsigned: "Ništa nije dodano: ovo odobrenje nije sadržavalo riječi prikazane uz ove alate. Ažurirajte tafs, a zatim ih ponovno odobrite.",
 		NoTools:       "Na ovoj vezi još nema ničega za odobriti: za nju nisu odabrani alati.",
 		WithKey:       "Ova se veza odobrava svojim API ključem, na zasebnom zaslonu ključa. Ovdje ništa nije odobreno.",
@@ -161,6 +185,8 @@ func init() {
 	}
 	refused["hu"] = Refused{
 		NotThis:       "Ez a jóváhagyás nem egyezik azzal, amit ez a kapcsolat most kér, ezért semmi sem lett jóváhagyva. Nyisd meg újra, hogy elolvasd, mit kér.",
+		UpdateApp:     "A tafs ezen verziója nem tudja megmutatni, mely kapcsolatok térnek vissza ezzel együtt, ezért semmi sem lett jóváhagyva. Frissítse a tafs-ot, majd egyezzen bele újra.",
+		ListUnread:    "A tafs nem tudta kiolvasni, mely kapcsolatok térnek vissza ezzel együtt, ezért semmi sem lett jóváhagyva. Próbálja újra egy pillanat múlva.",
 		WordsUnsigned: "Semmi sem lett hozzáadva: ez a jóváhagyás nem tartalmazta az ezekkel az eszközökkel megjelenített szavakat. Frissítsd a tafs-t, majd hagyd jóvá őket újra.",
 		NoTools:       "Ezen a kapcsolaton még nincs mit jóváhagyni: még nem választottak hozzá eszközt.",
 		WithKey:       "Ezt a kapcsolatot az API-kulcsával lehet jóváhagyni, a kulcs saját képernyőjén. Itt semmi sem lett jóváhagyva.",
@@ -174,6 +200,8 @@ func init() {
 	}
 	refused["hy"] = Refused{
 		NotThis:       "Այս հաստատումը չի համապատասխանում այն բանին, ինչ այս կապն այժմ խնդրում է, ուստի ոչինչ չի հաստատվել։ Բացեք այն նորից՝ կարդալու համար, թե ինչ է խնդրում։",
+		UpdateApp:     "tafs-ի այս տարբերակը չի կարող ցույց տալ, թե որ կապերն են վերադառնում սրա հետ, ուստի ոչինչ չհաստատվեց։ Թարմացրեք tafs-ը, ապա նորից համաձայնեք։",
+		ListUnread:    "tafs-ը չկարողացավ կարդալ, թե որ կապերն են վերադառնում սրա հետ, ուստի ոչինչ չհաստատվեց։ Փորձեք նորից մի փոքր անց։",
 		WordsUnsigned: "Ոչինչ չի ավելացվել. այս հաստատումը չէր պարունակում այս գործիքների հետ ցուցադրված բառերը։ Թարմացրեք tafs-ը, ապա նորից հաստատեք դրանք։",
 		NoTools:       "Այս կապում դեռ հաստատելու բան չկա. դրա համար գործիքներ չեն ընտրվել։",
 		WithKey:       "Այս կապը հաստատվում է իր API բանալիով՝ բանալու սեփական էկրանին։ Այստեղ ոչինչ չի հաստատվել։",
@@ -187,6 +215,8 @@ func init() {
 	}
 	refused["id"] = Refused{
 		NotThis:       "Persetujuan ini tidak cocok dengan yang diminta koneksi ini sekarang, jadi tidak ada yang disetujui. Buka lagi untuk membaca apa yang dimintanya.",
+		UpdateApp:     "Versi tafs ini tidak dapat menunjukkan koneksi mana yang kembali bersama koneksi ini, jadi tidak ada yang disetujui. Perbarui tafs, lalu setujui lagi.",
+		ListUnread:    "tafs tidak dapat membaca koneksi mana yang kembali bersama koneksi ini, jadi tidak ada yang disetujui. Coba lagi sebentar lagi.",
 		WordsUnsigned: "Tidak ada yang ditambahkan: persetujuan ini tidak membawa kata-kata yang ditampilkan bersama alat-alat ini. Perbarui tafs, lalu setujui lagi.",
 		NoTools:       "Belum ada yang perlu disetujui di koneksi ini: belum ada alat yang dipilih untuknya.",
 		WithKey:       "Koneksi ini disetujui dengan kunci API-nya, di layar kunci itu sendiri. Tidak ada yang disetujui di sini.",
@@ -200,6 +230,8 @@ func init() {
 	}
 	refused["ja"] = Refused{
 		NotThis:       "この承認は、この接続がいま求めている内容と一致しないため、何も承認されていません。もう一度開いて、求めている内容を読んでください。",
+		UpdateApp:     "このバージョンの tafs では、この接続と一緒に戻る接続を表示できないため、何も承認されませんでした。tafs を更新してから、もう一度承認してください。",
+		ListUnread:    "この接続と一緒に戻る接続を tafs が読み取れなかったため、何も承認されませんでした。少ししてからもう一度お試しください。",
 		WordsUnsigned: "何も追加されていません。この承認には、これらのツールとともに表示された文言が含まれていませんでした。tafsを更新してから、もう一度承認してください。",
 		NoTools:       "この接続には、まだ承認するものがありません。ツールがまだ選ばれていません。",
 		WithKey:       "この接続は、APIキーの専用画面でキーを使って承認します。ここでは何も承認されていません。",
@@ -213,6 +245,8 @@ func init() {
 	}
 	refused["ka"] = Refused{
 		NotThis:       "ეს დამტკიცება არ ემთხვევა იმას, რასაც ეს კავშირი ახლა ითხოვს, ამიტომ არაფერი დამტკიცებულა. გახსენით ხელახლა, რომ წაიკითხოთ, რას ითხოვს.",
+		UpdateApp:     "tafs-ის ეს ვერსია ვერ აჩვენებს, რომელი კავშირები ბრუნდება ამასთან ერთად, ამიტომ არაფერი დამტკიცებულა. განაახლეთ tafs და შემდეგ ხელახლა დაეთანხმეთ.",
+		ListUnread:    "tafs-მა ვერ წაიკითხა, რომელი კავშირები ბრუნდება ამასთან ერთად, ამიტომ არაფერი დამტკიცებულა. სცადეთ ხელახლა ცოტა ხანში.",
 		WordsUnsigned: "არაფერი დამატებულა: ეს დამტკიცება არ შეიცავდა ამ ინსტრუმენტებთან ნაჩვენებ სიტყვებს. განაახლეთ tafs და შემდეგ ხელახლა დაამტკიცეთ ისინი.",
 		NoTools:       "ამ კავშირში ჯერ დასამტკიცებელი არაფერია: მისთვის ინსტრუმენტები არ არის არჩეული.",
 		WithKey:       "ეს კავშირი მტკიცდება მისი API გასაღებით, გასაღების საკუთარ ეკრანზე. აქ არაფერი დამტკიცებულა.",

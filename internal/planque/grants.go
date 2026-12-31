@@ -2891,11 +2891,11 @@ func (s *Server) approveGrant(w http.ResponseWriter, r *http.Request, sr signedR
 		// bring back was on a list its person had to be shown, and the yes says which by its hash. A list that can't be
 		// read can't be said to be this connection alone.
 		if req.WithSHA256 == "" && s.FreshListSigned && readErr != nil {
-			writeWorded(w, http.StatusServiceUnavailable, CodeFreshListUnsigned, "the connections this yes would bring back couldn't be read: nothing was granted; try again", said.NotThis)
+			writeWorded(w, http.StatusServiceUnavailable, CodeFreshListUnsigned, "the connections this yes would bring back couldn't be read: nothing was granted; try again", said.ListUnread)
 			return
 		}
 		if req.WithSHA256 == "" && s.FreshListSigned && len(moves) > 1 {
-			writeWorded(w, http.StatusConflict, CodeFreshListUnsigned, "this yes doesn't say which connections it brings back, and others would come back with this one: nothing was granted; update the app and say yes again", said.NotThis)
+			writeWorded(w, http.StatusConflict, CodeFreshListNeedsUpdate, "this yes doesn't say which connections it brings back, and others would come back with this one: nothing was granted; update the app and say yes again", said.UpdateApp)
 			return
 		}
 		if req.WithSHA256 != "" && freshMovesSHA256(moves) != req.WithSHA256 {
