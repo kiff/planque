@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -917,5 +918,32 @@ func TestAToolWhoseFixedValueKIFFRefusesHasItsPinsToldAlone(t *testing.T) {
 	}
 	if n != 2 || e.kiff.PatchTries-tries < 2 {
 		t.Fatalf("%d PATCHes for %s, want the whole one and the pins alone", n, read.Name)
+	}
+}
+
+// A connection connected again has the pass of this version go round once more: from the start where it was done, and once
+// more after the round under way where it isn't, its place kept; another version's pass isn't touched.
+//
+// Fails when a pass part-way through ends its round without coming back, or a done one stays done.
+func TestThePassGoesRoundAgainForAConnectionConnectedAgain(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		at, want registrationPass
+	}{
+		{"done", registrationPass{Version: kiffRegistration, Done: true, Rounds: 2, Cursor: ""}, registrationPass{Version: kiffRegistration}},
+		{"part-way", registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Rounds: 1}, registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Rounds: 1, Again: true}},
+		{"going round again", registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Again: true}, registrationPass{Version: kiffRegistration, Cursor: "GRANT#p5", Again: true}},
+		{"another version", registrationPass{Version: "app-pins-fixed-args-1", Done: true}, registrationPass{Version: "app-pins-fixed-args-1", Done: true}},
+	} {
+		if err := putDoc(ctx, e.s.KV, registrationPassItem, c.at, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+		e.s.passAgain(ctx)
+		var got registrationPass
+		if _, err := getDoc(ctx, e.s.KV, registrationPassItem.PK, registrationPassItem.SK, &got); err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v %v, want %+v", c.name, got, err, c.want)
+		}
 	}
 }

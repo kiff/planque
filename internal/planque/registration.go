@@ -61,6 +61,9 @@ type registrationRecord struct {
 	// Kept says Sent and Refused are what KIFF took and refused, whatever the stamp: every record written from stamp 6 on
 	// says it, a try that stopped halfway at an older stamp too.
 	Kept bool `json:"kept,omitempty"`
+	// Pinned is each tool whose pins KIFF took at this stamp, whole or alone: KIFF signs each of them into the permit of
+	// every call, so a fixed value one of them carries unsigned is a real mismatch (pinsTaken), and refused.
+	Pinned map[string]bool `json:"pinned,omitempty"`
 }
 
 // registrationWrites bounds how many tools this process tells KIFF at once, so a stamp moved never sends every grant's
@@ -134,6 +137,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 	}
 	app, name, done := s.appSlug(g), s.signedAppName(g), true
 	sent, told, refused, asked := map[string]string{}, map[string]string{}, map[string]string{}, 0
+	pinned := map[string]bool{}
 	kept := rec.Kept || sentKept(rec.Version)
 	for _, t := range toldInOrder(g.Tools) {
 		// The operation is the grant's own, as the owner approved it (t.Fixed), never anything a call sent: the
@@ -145,6 +149,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 		// they were is stamped with no call to KIFF, and one KIFF refused before is told again.
 		if kept && rec.Sent[t.Name] == sent[t.Name] {
 			told[t.Name] = sent[t.Name]
+			pinned[t.Name] = len(u.VendorPins) > 0
 			continue
 		}
 		// At most registrationWrites at once, in this process: a write waits here, never in KIFF, and one whose time runs
@@ -162,6 +167,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 		switch {
 		case err == nil:
 			told[t.Name] = sent[t.Name]
+			pinned[t.Name] = len(u.VendorPins) > 0
 		case errors.As(err, &a) && a.Status == http.StatusNotFound:
 			// The tool isn't connected in KIFF any more: nothing to update.
 			told[t.Name] = sent[t.Name]
@@ -207,6 +213,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 				switch {
 				case err == nil:
 					told[t.Name] = sentDigest(back)
+					pinned[t.Name] = len(back.VendorPins) > 0
 					break again
 				case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
 					s.log().WarnContext(ctx, "registration update refused in part too", slog.String("grant", g.ID), slog.String("tool", t.Name),
@@ -224,7 +231,7 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 	}
 	it := store.Item{PK: tenantPK(g.Tenant), SK: skRegistration(g.ID)}
 	now := s.now().UTC()
-	next := registrationRecord{Version: kiffRegistration, At: now.Format(time.RFC3339), Sent: told, Refused: refused, Kept: true}
+	next := registrationRecord{Version: kiffRegistration, At: now.Format(time.RFC3339), Sent: told, Refused: refused, Kept: true, Pinned: pinned}
 	if !done {
 		// A transient failure: the older version stays, with each tool KIFF took kept as told, so the next try, after
 		// registrationRetry, tells only the rest. What the older record kept is kept only where it can say what KIFF took.
@@ -321,4 +328,17 @@ func toldInOrder(tools []GrantedTool) []GrantedTool {
 	out := slices.Clone(tools)
 	slices.SortStableFunc(out, func(a, b GrantedTool) int { return kind(a) - kind(b) })
 	return out
+}
+
+// pinsTaken says whether KIFF took this tool's pins at this stamp (registrationRecord.Pinned) before the permit was signed
+// (issued), so that it signed each of them into it. A record written in the same second or later goes as not taken: KIFF
+// may have been told by this very call, after it signed the permit. false where it can't be read: a fixed value is then
+// sent as before, unsigned and logged, and never refused for what planque couldn't read.
+func (s *Server) pinsTaken(ctx context.Context, g *Grant, tool string, issued time.Time) bool {
+	var rec registrationRecord
+	if _, err := getDoc(ctx, s.KV, tenantPK(g.Tenant), skRegistration(g.ID), &rec); err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, rec.At)
+	return err == nil && rec.Version == kiffRegistration && rec.Pinned[tool] && at.Before(issued.Truncate(time.Second))
 }

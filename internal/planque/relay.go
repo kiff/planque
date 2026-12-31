@@ -543,7 +543,7 @@ func (s *Server) call(ctx context.Context, g *Grant, name string, raw json.RawMe
 	pp := argumentPins(g, tool, p)
 	s.logPinDiffs(ctx, g, tool, pp, vendorArgs)
 	// For every account: a value the connection fixes goes out only as KIFF signed it, and as its person was shown.
-	if why := fixedPinRefusal(toolPins(g, tool), pp, vendorArgs); why != "" {
+	if why := fixedPinRefusal(toolPins(g, tool), pp, vendorArgs, func() bool { return s.pinsTaken(ctx, g, tool.Name, pp.IssuedAt) }); why != "" {
 		return s.finish(ctx, claim, op, OpNotSent, refusal(CodePinMismatch, "Not sent: "+why+"."))
 	}
 	if s.enforcesPins(g.Tenant) {

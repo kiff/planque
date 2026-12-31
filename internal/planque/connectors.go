@@ -2092,6 +2092,11 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 		}
 		ids = append(ids, o.ID)
 	}
+	// The others it moved are told by the pass, round again for them, not here: the sign-in waits on no more writes to KIFF,
+	// and a call of theirs before it goes as before (pinsTaken), telling KIFF itself.
+	if len(ids) > 1 {
+		s.passAgain(ctx)
+	}
 	return ids, nil
 }
 

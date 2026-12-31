@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiff/planque/internal/fakes"
 	"github.com/kiff/planque/internal/kiff"
 	"github.com/kiff/planque/internal/permit"
 	"github.com/kiff/planque/internal/profile"
+	"github.com/kiff/planque/internal/store"
 )
 
 // Each value a grant fixes in the vendor's body is a pin KIFF signs, as the JSON it is, so a held call shows it: but those
@@ -36,29 +38,35 @@ func TestEachValueAGrantFixesIsAPinKIFFSigns(t *testing.T) {
 }
 
 // At the relay a fixed value is held to what KIFF signed, for every account: signed otherwise, sent otherwise, or not signed
-// at all, whether KIFF signed no pins or not that one, is refused, naming the path and never the value; the same number
-// written another way is the same; a tool that fixes nothing isn't held here.
+// though KIFF took the tool's pins, whether it signed no pins or not that one, is refused, naming the path and never the
+// value; one KIFF was never told goes as before; the same number written another way is the same; a tool that fixes
+// nothing isn't held here.
 func TestTheRelayRefusesAFixedValueKIFFSignedOtherwise(t *testing.T) {
 	want := []kiff.Pin{{Path: "coupon.percent_off", Value: json.RawMessage(`50`), Fixed: true}}
 	signed := permit.Permit{PinsSigned: true, Pins: map[string]any{"coupon.percent_off": json.Number("50")}}
 	cases := []struct {
-		name string
-		p    permit.Permit
-		body string
-		want string
+		name  string
+		p     permit.Permit
+		body  string
+		taken bool
+		want  string
 	}{
-		{"as signed", signed, `{"coupon":{"percent_off":50}}`, ""},
-		{"the same number written otherwise", signed, `{"coupon":{"percent_off":50.0}}`, ""},
+		{"as signed", signed, `{"coupon":{"percent_off":50}}`, true, ""},
+		{"the same number written otherwise", signed, `{"coupon":{"percent_off":50.0}}`, true, ""},
 		{"signed otherwise", permit.Permit{PinsSigned: true, Pins: map[string]any{"coupon.percent_off": json.Number("40")}},
-			`{"coupon":{"percent_off":40}}`, "coupon.percent_off: signed with another value"},
-		{"sent otherwise", signed, `{"coupon":{"percent_off":45}}`, "coupon.percent_off: the body sent doesn't carry the signed value"},
-		{"sent without it", signed, `{"coupon":{}}`, "coupon.percent_off: the body sent doesn't carry the signed value"},
-		{"not signed, among pins signed", permit.Permit{PinsSigned: true, Pins: map[string]any{}}, `{"coupon":{"percent_off":45}}`,
+			`{"coupon":{"percent_off":40}}`, true, "coupon.percent_off: signed with another value"},
+		{"sent otherwise", signed, `{"coupon":{"percent_off":45}}`, true, "coupon.percent_off: the body sent doesn't carry the signed value"},
+		{"sent without it", signed, `{"coupon":{}}`, true, "coupon.percent_off: the body sent doesn't carry the signed value"},
+		{"not signed, among pins signed", permit.Permit{PinsSigned: true, Pins: map[string]any{}}, `{"coupon":{"percent_off":45}}`, true,
 			"coupon.percent_off: not signed by KIFF"},
-		{"no pins signed", permit.Permit{}, `{"coupon":{"percent_off":50}}`, "coupon.percent_off: not signed by KIFF"},
+		{"no pins signed", permit.Permit{}, `{"coupon":{"percent_off":50}}`, true, "coupon.percent_off: not signed by KIFF"},
+		{"not signed, and KIFF never told", permit.Permit{}, `{"coupon":{"percent_off":50}}`, false, ""},
+		{"not signed among others, and KIFF never told", permit.Permit{PinsSigned: true, Pins: map[string]any{}}, `{"coupon":{"percent_off":50}}`, false, ""},
+		{"signed otherwise, KIFF's own record unread", permit.Permit{PinsSigned: true, Pins: map[string]any{"coupon.percent_off": json.Number("40")}},
+			`{"coupon":{"percent_off":40}}`, false, "coupon.percent_off: signed with another value"},
 	}
 	for _, c := range cases {
-		got := fixedPinRefusal(want, c.p, json.RawMessage(c.body))
+		got := fixedPinRefusal(want, c.p, json.RawMessage(c.body), func() bool { return c.taken })
 		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
@@ -70,10 +78,11 @@ func TestTheRelayRefusesAFixedValueKIFFSignedOtherwise(t *testing.T) {
 	}
 	// A pin the connection doesn't fix (one a call sets) isn't this check's, signed or not.
 	set := []kiff.Pin{{Path: "coupon.percent_off", Value: json.RawMessage(`50`)}}
-	if got := fixedPinRefusal(set, permit.Permit{}, json.RawMessage(`{"coupon":{"percent_off":45}}`)); got != "" {
+	never := func() bool { t.Error("asked whether KIFF took pins where no fixed value is unsigned"); return true }
+	if got := fixedPinRefusal(set, permit.Permit{}, json.RawMessage(`{"coupon":{"percent_off":45}}`), never); got != "" {
 		t.Errorf("a pin not fixed: %q", got)
 	}
-	if got := fixedPinRefusal(nil, permit.Permit{}, json.RawMessage(`{}`)); got != "" {
+	if got := fixedPinRefusal(nil, permit.Permit{}, json.RawMessage(`{}`), never); got != "" {
 		t.Errorf("no pins: %q", got)
 	}
 }
@@ -203,6 +212,26 @@ func TestAFixedObjectPlanqueWritesItsMarkerIntoGoesAsSigned(t *testing.T) {
 	if out := e.relayCall(g, "list_charges", args("op_marked"), mint("op_marked")); strings.Contains(out, CodePinMismatch) || !strings.Contains(out, "ch_customer_1") {
 		t.Fatalf("the marker inside the fixed object: %s", out)
 	}
+	// With no pins signed: refused once KIFF took the tool's pins at this stamp before the permit was signed, since it signs
+	// them into every permit then; sent as before while KIFF wasn't told them, at an older stamp, though this very call then
+	// tells KIFF, after its permit was signed, so a call never stops for what planque hadn't told.
+	bare := func(op string) string {
+		return e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "list_charges", Sub: "agt_taf", Op: op, Args: mustJSON(args(op))})
+	}
+	reg := store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}
+	if err := putDoc(t.Context(), e.s.KV, reg, registrationRecord{Version: kiffRegistration, At: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), Kept: true,
+		Pinned: map[string]bool{"list_charges": true}}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.relayCall(g, "list_charges", args("op_taken"), bare("op_taken")); !strings.Contains(out, CodePinMismatch) || !strings.Contains(out, "metadata: not signed by KIFF") {
+		t.Fatalf("unsigned, KIFF having taken the pins: %s", out)
+	}
+	if err := putDoc(t.Context(), e.s.KV, reg, registrationRecord{Version: "app-pins-fixed-args-8", Kept: true, Pinned: map[string]bool{"list_charges": true}}, store.Cond{}); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.relayCall(g, "list_charges", args("op_untold"), bare("op_untold")); strings.Contains(out, CodePinMismatch) || !strings.Contains(out, "ch_customer_1") {
+		t.Fatalf("unsigned, KIFF not told at this stamp: %s", out)
+	}
 }
 
 // A fixed object is compared with planque's own pins inside it written in as the body carries them: the marker beside the
@@ -211,10 +240,11 @@ func TestAFixedObjectHoldsWithPlanquesOwnPinsInsideItAndNothingElse(t *testing.T
 	want := []kiff.Pin{{Path: "parameters.metadata", Value: json.RawMessage(`{"source":"desk"}`), Fixed: true},
 		{Path: "parameters.metadata.kiff_op", Marker: true}}
 	signed := permit.Permit{Op: "op_1", PinsSigned: true, Pins: map[string]any{"parameters.metadata": json.RawMessage(`{"source":"desk"}`), "parameters.metadata.kiff_op": "op_1"}}
-	if got := fixedPinRefusal(want, signed, json.RawMessage(`{"parameters":{"metadata":{"source":"desk","kiff_op":"op_1"}}}`)); got != "" {
+	taken := func() bool { return true }
+	if got := fixedPinRefusal(want, signed, json.RawMessage(`{"parameters":{"metadata":{"source":"desk","kiff_op":"op_1"}}}`), taken); got != "" {
 		t.Fatalf("the marker beside it: %q", got)
 	}
-	if got := fixedPinRefusal(want, signed, json.RawMessage(`{"parameters":{"metadata":{"source":"desk","kiff_op":"op_1","coupon":"FREE"}}}`)); !strings.Contains(got, "parameters.metadata: the body sent doesn't carry the signed value") {
+	if got := fixedPinRefusal(want, signed, json.RawMessage(`{"parameters":{"metadata":{"source":"desk","kiff_op":"op_1","coupon":"FREE"}}}`), taken); !strings.Contains(got, "parameters.metadata: the body sent doesn't carry the signed value") {
 		t.Fatalf("something else added: %q", got)
 	}
 	if d := pinDiffs(want, signed, json.RawMessage(`{"parameters":{"metadata":{"source":"desk","kiff_op":"op_1"}}}`)); len(d) != 0 {

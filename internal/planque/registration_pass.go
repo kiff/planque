@@ -145,7 +145,10 @@ func (s *Server) toldAgain(ctx context.Context, g *Grant) {
 	s.passAgain(ctx)
 }
 
-// passAgain has the pass of this version go round the table once more, where it was done.
+// passAgain has the pass of this version go round the table once more: from the start where it was done, and once more after
+// the round under way where it isn't, since its place may be past the connection already. A run of the pass under way keeps
+// its own place over this one when it ends a page: then the connection's next call or read tells KIFF, as before the pass,
+// and a fixed value it carries goes as before, unsigned and logged (pinsTaken).
 func (s *Server) passAgain(ctx context.Context) {
 	var at registrationPass
 	if _, err := getDoc(ctx, s.KV, registrationPassItem.PK, registrationPassItem.SK, &at); err != nil {
@@ -154,10 +157,16 @@ func (s *Server) passAgain(ctx context.Context) {
 		}
 		return
 	}
-	if at.Version != kiffRegistration || !at.Done {
+	switch {
+	case at.Version != kiffRegistration:
 		return
+	case at.Done:
+		at = registrationPass{Version: at.Version}
+	case at.Again:
+		return
+	default:
+		at.Again = true
 	}
-	at = registrationPass{Version: at.Version}
 	if err := putDoc(context.WithoutCancel(ctx), s.KV, registrationPassItem, at, store.Cond{}); err != nil {
 		s.log().WarnContext(ctx, "registration pass: its place not kept", logerr.Err(err))
 		return
