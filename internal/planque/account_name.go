@@ -24,8 +24,10 @@ var whoAmI = map[string]struct {
 	Tools  []string
 	Fields []string
 	Mode   []string
+	// ID is the field of the account read's answer that is the vendor's own id for the account (VendorAccount).
+	ID string
 }{
-	"stripe":         {Tools: []string{"STRIPE_GET_ACCOUNT"}, Fields: []string{"display_name", "email"}, Mode: []string{"STRIPE_RETRIEVE_BALANCE"}},
+	"stripe":         {Tools: []string{"STRIPE_GET_ACCOUNT"}, Fields: []string{"display_name", "email"}, Mode: []string{"STRIPE_RETRIEVE_BALANCE"}, ID: "id"},
 	"linkedin":       {Tools: []string{"LINKEDIN_GET_MY_INFO", "LINKEDIN_WHO_AM_I"}, Fields: []string{"email", "name", "localizedFirstName localizedLastName", "given_name family_name"}},
 	"googledrive":    {Tools: []string{"GOOGLEDRIVE_GET_ABOUT"}, Fields: []string{"emailAddress", "displayName"}},
 	"googlecalendar": {Tools: []string{"GOOGLECALENDAR_GET_CURRENT_USER"}, Fields: []string{"email", "emailAddress"}},
@@ -92,6 +94,11 @@ func (s *Server) nameAccount(ctx context.Context, g *Grant) {
 		if err != nil || result.Refused || result.Unknown {
 			skip("call")
 			continue
+		}
+		if ask.ID != "" {
+			if id := accountNameIn(result.Data, []string{ask.ID}); id != "" {
+				g.Connector.VendorAccount = id
+			}
 		}
 		if name := accountNameIn(result.Data, ask.Fields); name != "" {
 			g.Connector.AccountName = name

@@ -76,6 +76,10 @@ type ConnectorState struct {
 	Revocation *connector.Revocation `json:"revocation,omitempty"`
 	// AccountName is the vendor account's name as the provider shows it.
 	AccountName string `json:"account_name,omitempty"`
+	// VendorAccount is the vendor's own id for the account, as its account read gives it (Stripe's "acct_…"), read once with
+	// the name (nameAccount): what a yes over the account binds, since two accounts can share a name. Empty where the app's
+	// read gives none.
+	VendorAccount string `json:"vendor_account,omitempty"`
 	// Granted are the scopes the vendor granted the sign-in, as the
 	// provider last reported them; empty when it doesn't.
 	Granted []string `json:"granted,omitempty"`
@@ -87,8 +91,10 @@ type ConnectorState struct {
 	// Mode is the vendor account's mode, "live" or "test", as the objects
 	// permitted calls returned said it (their "livemode"), and when: live
 	// wins, so once any live object is seen it stays live. Empty is
-	// unknown, which every reader treats as live: planque never calls the
-	// vendor outside a permit to find out.
+	// unknown, which every reader treats as live. Outside a permit planque
+	// asks the vendor only once, at a sign-in's confirm, with the app's own
+	// reviewed read for it where the sign-in covers it (readMode), as it
+	// names the account (nameAccount): never a taf's call, never on a Card.
 	Mode       string    `json:"mode,omitempty"`
 	ModeSeenAt time.Time `json:"mode_seen_at,omitzero"`
 }

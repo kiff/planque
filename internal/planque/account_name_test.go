@@ -130,6 +130,10 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 		e.s.Connectors = map[string]connector.Provider{"composio": p}
 		gr := whoGrant(e, c.toolkit, c.asked, c.got)
 		e.s.nameAccount(context.Background(), gr)
+		// Stripe's own id for the account is kept beside its name, and no other app's answer gives one.
+		if wantID := map[bool]string{true: "acct_1"}[c.toolkit == "stripe"]; gr.Connector.VendorAccount != wantID {
+			t.Errorf("%s: the vendor's id %q, want %q", c.name, gr.Connector.VendorAccount, wantID)
+		}
 		if gr.Connector.AccountName != c.want || (len(p.calls) > 0) != c.called {
 			t.Errorf("%s: named %q (want %q), asked %v (want asked %v)", c.name, gr.Connector.AccountName, c.want, p.calls, c.called)
 		}
