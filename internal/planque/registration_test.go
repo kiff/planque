@@ -947,3 +947,72 @@ func TestThePassGoesRoundAgainForAConnectionConnectedAgain(t *testing.T) {
 		}
 	}
 }
+
+// A tool KIFF answered "not yours" at stamp 8 was kept in Sent with the digest of what it didn't take. At 9 it isn't read
+// as taken: a tool that fixes a value is asked once more, and while KIFF still says 403 it isn't pinned, so its call goes as
+// before, unsigned and logged, and is never refused for pins KIFF never held.
+//
+// Fails when an older record's equal digest marks the tool's pins taken.
+func TestAToolKIFFNeverTookIsntReadAsPinnedFromAnOlderRecord(t *testing.T) {
+	e := newEnv(t)
+	e.enrol()
+	st, out := e.do("POST", "/v1/accounts/"+tenant+"/grants", map[string]any{"server": e.vendor.MCPURL(), "agent": "agt_taf",
+		"tools": []map[string]any{{"tool": "create_refund", "title": "Refund a charge", "name": "create_refund", "amount_argument": "amount", "amount_unit": "EUR", "amount_scale": 2},
+			{"tool": "list_charges", "title": "List charges", "name": "list_charges", "read_only": true,
+				"fixed_arguments": map[string]any{"metadata": map[string]any{"source": "desk"}}, "arguments": map[string]any{"customer": map[string]any{"path": "customer", "type": "string"}}}}}, nil, "k_setup")
+	if st != 201 {
+		t.Fatalf("request: %d %v", st, out)
+	}
+	id := out["id"].(string)
+	if st, out := e.approveAndSignIn(id, out["digest"].(string)); st != 200 || out["status"] != StatusConnected {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	ctx := t.Context()
+	g, err := e.s.loadGrant(ctx, tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	charges := g.Tools[slices.IndexFunc(g.Tools, func(t GrantedTool) bool { return t.Name == "list_charges" })]
+	if !fixesAValue(toolPins(g, charges)) {
+		t.Fatal("the tool fixes no value")
+	}
+	reg := store.Item{PK: tenantPK(tenant), SK: skRegistration(g.ID)}
+	older := func(v string) {
+		if err := putDoc(ctx, e.s.KV, reg, registrationRecord{Version: v}, store.Cond{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := func() (n int) {
+		for _, name := range e.kiff.PatchOrder {
+			if name == "list_charges" {
+				n++
+			}
+		}
+		return n
+	}
+	e.kiff.RefuseTool = map[string]int{"list_charges": 403}
+	// Stamp 8, KIFF saying it isn't planque's.
+	was := kiffRegistration
+	kiffRegistration = "app-pins-fixed-args-8"
+	older("app-pins-fixed-args-7")
+	e.s.refreshRegistration(ctx, g)
+	kiffRegistration = was
+	var rec registrationRecord
+	if _, err := getDoc(ctx, e.s.KV, reg.PK, reg.SK, &rec); err != nil || rec.Version != "app-pins-fixed-args-8" || rec.Sent["list_charges"] == "" {
+		t.Fatalf("at 8: %+v %v", rec, err)
+	}
+	// Stamp 9: asked once more, KIFF says 403 again, and it isn't pinned.
+	before := asked()
+	g, _ = e.s.loadGrant(ctx, tenant, id)
+	e.s.refreshRegistration(ctx, g)
+	rec = registrationRecord{}
+	if _, err := getDoc(ctx, e.s.KV, reg.PK, reg.SK, &rec); err != nil || rec.Version != kiffRegistration || rec.Pinned["list_charges"] || asked() != before+1 {
+		t.Fatalf("at 9: %+v %v, asked %d more", rec, err, asked()-before)
+	}
+	// Its call with no pins signed goes, as before.
+	args := map[string]any{"customer": "cus_1", IdempotencyArg: "op_never_taken"}
+	permit := e.kiff.Mint(fakes.Permit{Audience: g.Audience, Tenant: tenant, Tool: "list_charges", Sub: "agt_taf", Op: "op_never_taken", Args: mustJSON(args)})
+	if out := e.relayCall(g, "list_charges", args, permit); strings.Contains(out, CodePinMismatch) || !strings.Contains(out, "ch_customer_1") {
+		t.Fatalf("a call on a tool KIFF never took: %s", out)
+	}
+}

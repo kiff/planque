@@ -40,6 +40,18 @@ func sentKept(version string) bool {
 	return err == nil && strings.HasPrefix(version, "app-pins-fixed-args-") && n >= 6
 }
 
+// pinnedKept says a record at version keeps which tools KIFF took the pins of (registrationRecord.Pinned): every one from
+// stamp 9 on.
+func pinnedKept(version string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(version, "app-pins-fixed-args-"))
+	return err == nil && strings.HasPrefix(version, "app-pins-fixed-args-") && n >= 9
+}
+
+// fixesAValue says pins hold a value the grant fixes (Pin.Fixed), which a call is refused without once KIFF took it.
+func fixesAValue(pins []kiff.Pin) bool {
+	return slices.ContainsFunc(pins, func(p kiff.Pin) bool { return p.Fixed })
+}
+
 // skRegistration keeps, beside a grant, the version its tools were last
 // updated with in KIFF. It's its own item, never the grant's record, so the
 // update never races a registration that is saving the grant (KIFF probes the
@@ -147,9 +159,11 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 		sent[t.Name] = sentDigest(u)
 		// Only what differs from what KIFF took is told, where the record can say it (sentKept): a grant whose tools are as
 		// they were is stamped with no call to KIFF, and one KIFF refused before is told again.
-		if kept && rec.Sent[t.Name] == sent[t.Name] {
+		// What KIFF took of the tool's pins is known only from a record that keeps it (pinnedKept): an older one holds a 403 or
+		// a 404 in Sent too, with the digest of what KIFF didn't take, so a tool that fixes a value is asked once more there.
+		if kept && rec.Sent[t.Name] == sent[t.Name] && (pinnedKept(rec.Version) || !fixesAValue(u.VendorPins)) {
 			told[t.Name] = sent[t.Name]
-			pinned[t.Name] = len(u.VendorPins) > 0
+			pinned[t.Name] = rec.Pinned[t.Name]
 			continue
 		}
 		// At most registrationWrites at once, in this process: a write waits here, never in KIFF, and one whose time runs
