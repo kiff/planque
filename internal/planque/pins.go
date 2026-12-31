@@ -158,19 +158,21 @@ func sentBody(body json.RawMessage) map[string]any {
 	return sent
 }
 
-// fixedPinRefusal is why a call is refused, for every account, where a value the grant fixes (a pin with fixed: true) was
-// signed by KIFF at another value, or the body about to be sent doesn't carry what KIFF signed: what its person was shown
-// and KIFF permitted would then not be what goes out. A fixed value KIFF didn't sign is only logged (logPinDiffs), as any
-// pin is, until KIFF signs pins for every account. Paths only, never a value. "" when every signed one holds.
+// fixedPinRefusal is why a call is refused, for every account, where a value the grant fixes (a pin with fixed: true) isn't
+// signed by KIFF (no pins signed at all, or not that one), was signed at another value, or the body about to be sent
+// doesn't carry what KIFF signed: what its person was shown and KIFF permitted would then not be what goes out. KIFF signs
+// every fixed value it was told (passRegistrations), so one it didn't sign is one nobody was shown, and never goes. Paths
+// only, never a value. "" when the tool fixes nothing, or every fixed one holds.
 func fixedPinRefusal(want []kiff.Pin, p permit.Permit, body json.RawMessage) string {
-	if !p.PinsSigned {
-		return ""
-	}
 	sent := sentBody(body)
 	var out []string
 	for _, w := range want {
+		if !w.Fixed {
+			continue
+		}
 		signed, ok := p.Pins[w.Path]
-		if !w.Fixed || !ok {
+		if !p.PinsSigned || !ok {
+			out = append(out, w.Path+": not signed by KIFF")
 			continue
 		}
 		if !samePin(signed, w.Value) {

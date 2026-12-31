@@ -35,8 +35,9 @@ func TestEachValueAGrantFixesIsAPinKIFFSigns(t *testing.T) {
 	}
 }
 
-// At the relay a fixed value KIFF signed is held, for every account: signed otherwise, or sent otherwise, is refused, naming
-// the path and never the value; the same number written another way is the same; one KIFF didn't sign isn't refused here.
+// At the relay a fixed value is held to what KIFF signed, for every account: signed otherwise, sent otherwise, or not signed
+// at all, whether KIFF signed no pins or not that one, is refused, naming the path and never the value; the same number
+// written another way is the same; a tool that fixes nothing isn't held here.
 func TestTheRelayRefusesAFixedValueKIFFSignedOtherwise(t *testing.T) {
 	want := []kiff.Pin{{Path: "coupon.percent_off", Value: json.RawMessage(`50`), Fixed: true}}
 	signed := permit.Permit{PinsSigned: true, Pins: map[string]any{"coupon.percent_off": json.Number("50")}}
@@ -52,7 +53,9 @@ func TestTheRelayRefusesAFixedValueKIFFSignedOtherwise(t *testing.T) {
 			`{"coupon":{"percent_off":40}}`, "coupon.percent_off: signed with another value"},
 		{"sent otherwise", signed, `{"coupon":{"percent_off":45}}`, "coupon.percent_off: the body sent doesn't carry the signed value"},
 		{"sent without it", signed, `{"coupon":{}}`, "coupon.percent_off: the body sent doesn't carry the signed value"},
-		{"not signed", permit.Permit{PinsSigned: true, Pins: map[string]any{}}, `{"coupon":{"percent_off":45}}`, ""},
+		{"not signed, among pins signed", permit.Permit{PinsSigned: true, Pins: map[string]any{}}, `{"coupon":{"percent_off":45}}`,
+			"coupon.percent_off: not signed by KIFF"},
+		{"no pins signed", permit.Permit{}, `{"coupon":{"percent_off":50}}`, "coupon.percent_off: not signed by KIFF"},
 	}
 	for _, c := range cases {
 		got := fixedPinRefusal(want, c.p, json.RawMessage(c.body))
@@ -64,6 +67,14 @@ func TestTheRelayRefusesAFixedValueKIFFSignedOtherwise(t *testing.T) {
 				t.Errorf("%s: a value in %q", c.name, got)
 			}
 		}
+	}
+	// A pin the connection doesn't fix (one a call sets) isn't this check's, signed or not.
+	set := []kiff.Pin{{Path: "coupon.percent_off", Value: json.RawMessage(`50`)}}
+	if got := fixedPinRefusal(set, permit.Permit{}, json.RawMessage(`{"coupon":{"percent_off":45}}`)); got != "" {
+		t.Errorf("a pin not fixed: %q", got)
+	}
+	if got := fixedPinRefusal(nil, permit.Permit{}, json.RawMessage(`{}`)); got != "" {
+		t.Errorf("no pins: %q", got)
 	}
 }
 

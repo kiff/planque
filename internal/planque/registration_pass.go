@@ -133,3 +133,34 @@ func (s *Server) passRegistrations(ctx context.Context) {
 	s.log().InfoContext(ctx, "registration pass", slog.String("version", at.Version), slog.Int("connected", read),
 		slog.Int("left", left), slog.Bool("done", at.Done))
 }
+
+// toldAgain tells KIFF of a connection that's connected again, by a new sign-in or a new key: its tools stood as KIFF had
+// them when it was signed out, and the pass of this version may be done, coming round to no connection that's left. Told
+// now where it can be (refreshRegistration, which tells nothing when its stamp is current); where it can't, the pass goes
+// round the table again for it, so its first call isn't the first to find what KIFF doesn't know.
+func (s *Server) toldAgain(ctx context.Context, g *Grant) {
+	if !s.refreshRegistration(ctx, g) {
+		return
+	}
+	s.passAgain(ctx)
+}
+
+// passAgain has the pass of this version go round the table once more, where it was done.
+func (s *Server) passAgain(ctx context.Context) {
+	var at registrationPass
+	if _, err := getDoc(ctx, s.KV, registrationPassItem.PK, registrationPassItem.SK, &at); err != nil {
+		if !errors.Is(err, errNotFound) {
+			s.log().WarnContext(ctx, "registration pass: its place not read", logerr.Err(err))
+		}
+		return
+	}
+	if at.Version != kiffRegistration || !at.Done {
+		return
+	}
+	at = registrationPass{Version: at.Version}
+	if err := putDoc(context.WithoutCancel(ctx), s.KV, registrationPassItem, at, store.Cond{}); err != nil {
+		s.log().WarnContext(ctx, "registration pass: its place not kept", logerr.Err(err))
+		return
+	}
+	s.log().InfoContext(ctx, "registration pass: round again, for a connection connected again", slog.String("version", at.Version))
+}

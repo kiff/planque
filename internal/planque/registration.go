@@ -28,8 +28,10 @@ import (
 // is updated in place (refreshRegistration). At 6 every tool is told once again: what a record at 5 kept of what KIFF took
 // counted a tool KIFF refused, and one told nothing at stamp 4, as told (sentKept). At 7 a setting fixed at a yes or no is told
 // too, and only the tools that have one are told again. At 8 each value a grant fixes is a pin too, fixed: true (toolPins),
-// so KIFF signs it and a held call says it; only the tools that fix one are told again.
-var kiffRegistration = "app-pins-fixed-args-8"
+// so KIFF signs it and a held call says it; only the tools that fix one are told again. At 9 a tool whose update KIFF refused
+// has its pins told alone, with nothing it refused, so the values it fixes are signed (a refusal took them with it at 8); the
+// tools KIFF took at 8 are told nothing again.
+var kiffRegistration = "app-pins-fixed-args-9"
 
 // sentKept says a record's Sent and Refused are what KIFF took and what it refused for good: from stamp 6 on. Before it, Sent
 // can't say which tools KIFF holds, and a stamp moved tells each tool again.
@@ -176,31 +178,44 @@ func (s *Server) refreshRegistration(ctx context.Context, g *Grant) (left bool) 
 			// KIFF takes a setting beside those a tool keeps only where its reviewed row names it harmless at that value,
 			// and refuses the whole update otherwise. So the rest of it (the app, the vendor's hint) is told again without
 			// the yes or no, as KIFF took it before: a fact that changes later still reaches KIFF, and the refusal stands.
-			fixed, ok := t.kiffFixedJSONWithoutYesOrNo()
-			if !ok || a.Status != http.StatusConflict {
-				break
-			}
 			// What KIFF holds now isn't all the vendor gets, since planque still adds the yes or no KIFF refused: never
 			// "what a call sends is all", or KIFF would take a call as plain that isn't.
-			back := u
-			back.FixedArgs, back.VendorArgs = fixed, false
-			select {
-			case registrationWrites <- struct{}{}:
-			case <-ctx.Done():
-				done = false
-				continue
+			var tries []kiff.Update
+			if fixed, ok := t.kiffFixedJSONWithoutYesOrNo(); ok && a.Status == http.StatusConflict {
+				back := u
+				back.FixedArgs, back.VendorArgs = fixed, false
+				tries = append(tries, back)
 			}
-			asked++
-			err := s.KIFF.UpdateConnection(ctx, key, t.Name, back)
-			<-registrationWrites
-			switch {
-			case err == nil:
-				told[t.Name] = sentDigest(back)
-			case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
-				s.log().WarnContext(ctx, "registration update refused without its yes or no", slog.String("grant", g.ID), slog.String("tool", t.Name), slog.String("why", a.Msg))
-			default:
-				s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
-				done = false
+			// KIFF takes an update whole or not at all, so one part it must refuse (a fixed value it keeps as it is, an
+			// app's name that would lower the tool's class) takes the pins with it, and a value the connection fixes then
+			// goes unsigned at every call. Last, the pins alone: with no fixed arguments and no app's name, which KIFF keeps
+			// as it has them, so nothing it refused is asked again, and none of its refusals is loosened.
+			if len(u.VendorPins) > 0 {
+				tries = append(tries, kiff.Update{App: u.App, DestructiveHint: u.DestructiveHint, VendorPins: u.VendorPins})
+			}
+		again:
+			for _, back := range tries {
+				select {
+				case registrationWrites <- struct{}{}:
+				case <-ctx.Done():
+					done = false
+					break again
+				}
+				asked++
+				err := s.KIFF.UpdateConnection(ctx, key, t.Name, back)
+				<-registrationWrites
+				switch {
+				case err == nil:
+					told[t.Name] = sentDigest(back)
+					break again
+				case errors.As(err, &a) && (a.Status == http.StatusConflict || a.Status == http.StatusUnprocessableEntity):
+					s.log().WarnContext(ctx, "registration update refused in part too", slog.String("grant", g.ID), slog.String("tool", t.Name),
+						slog.Bool("pins_alone", back.FixedArgs == nil && back.AppName == ""), slog.String("why", a.Msg))
+				default:
+					s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))
+					done = false
+					break again
+				}
 			}
 		default:
 			s.log().InfoContext(ctx, "registration not updated yet", slog.String("grant", g.ID), slog.String("tool", t.Name), logerr.Err(err))

@@ -2044,6 +2044,7 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 	if err := s.saveGrant(ctx, g); err != nil {
 		return nil, err
 	}
+	s.toldAgain(ctx, g)
 	ids := []string{g.ID}
 	items, err := s.KV.Query(ctx, tenantPK(g.Tenant), "GRANT#")
 	if err != nil {
@@ -2199,7 +2200,11 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 	g.SignedOutAt, g.SignedOutCause = time.Time{}, ""
 	g.signedInAgain()
 	g.event(s.now(), "signed in again on "+g.Connector.AccountName+": connected with the same tools and Card")
-	return s.saveGrant(ctx, g)
+	if err := s.saveGrant(ctx, g); err != nil {
+		return err
+	}
+	s.toldAgain(ctx, g)
+	return nil
 }
 
 // tooLittleAccess is what a call refused for its sign-in's access says: who refused it and why, the access it lacks where
