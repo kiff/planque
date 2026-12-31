@@ -1464,6 +1464,11 @@ func signInNeed(g *Grant) string {
 type grantView struct {
 	of *Grant // the grant this row is of, from the same read
 	ID string `json:"id"`
+	// LessWhenFixed is in the answer to setting tools alone: for each of a managed app's tools that KIFF's reviewed row says is
+	// less with values its request leaves unmet (neither fixed at the row's value nor left for a call to name), those values,
+	// the class KIFF holds it to once they're met, and why. A word for whoever set them, who may set the tool again either
+	// way; never a refusal, and the tools stand as set.
+	LessWhenFixed []toolLess `json:"less_when_fixed,omitempty"`
 	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
 	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
 	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
@@ -2383,7 +2388,51 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			v.Reason = waitsForAPhone
 		}
 	}
+	v.LessWhenFixed = lessWhenFixed(g, justSet(g, adding))
 	writeJSON(w, http.StatusOK, v)
+}
+
+// toolLess is one tool of LessWhenFixed: its name as set, the provider's own for it, what KIFF's row says, the values of it
+// the request leaves unmet, and the two ways to meet each.
+type toolLess struct {
+	Tool string `json:"tool"`
+	Slug string `json:"slug"`
+	connector.LessWhen
+	Unmet []string `json:"unmet"`
+	Ways  string   `json:"ways"`
+}
+
+// lessWays says the two ways to meet a value of LessWhenFixed.
+const lessWays = "Set the tool again with each unmet value either fixed as given here, or left among the tool's arguments (KIFF then sets it itself, as given here). A value named nowhere is cut from the tool, and KIFF can't set it."
+
+// justSet are the tools a call just set: on an addition, those after the connected ones it keeps; else all of them.
+func justSet(g *Grant, adding bool) []ToolRequest {
+	if adding && len(g.Connected) <= len(g.Request.Tools) {
+		return g.Request.Tools[len(g.Connected):]
+	}
+	return g.Request.Tools
+}
+
+// lessWhenFixed is LessWhenFixed for the tools just set: each of a managed app's tools, by its definition in the request,
+// that KIFF's reviewed row says is less with values it leaves unmet. The ones set before, on an addition, are named by
+// nothing: what's said is about what was just asked.
+func lessWhenFixed(g *Grant, set []ToolRequest) []toolLess {
+	if g.Request.Connector == nil {
+		return nil
+	}
+	var out []toolLess
+	for _, t := range set {
+		i := slices.IndexFunc(g.Request.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == t.Tool })
+		if i < 0 {
+			continue
+		}
+		d := g.Request.Connector.Tools[i]
+		open := func(name string) bool { _, ok := t.settable(name); return ok }
+		if w, unmet := connector.KIFFLessWhen(d.Toolkit, d.Slug, t.Fixed, open); len(unmet) > 0 {
+			out = append(out, toolLess{Tool: t.Name, Slug: d.Slug, LessWhen: w, Unmet: unmet, Ways: lessWays})
+		}
+	}
+	return out
 }
 
 // expire ends a sign-in nobody confirmed in time: its token is revoked at
