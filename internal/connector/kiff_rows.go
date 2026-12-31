@@ -271,7 +271,7 @@ func KIFFLessWhen(toolkit, slug string, fixed map[string]json.RawMessage, open f
 		if !strings.EqualFold(name, slug) {
 			continue
 		}
-		if r.WhenFixed == nil || len(r.WhenFixed.Fixed) == 0 || r.WhenFixed.Class == r.Class {
+		if r.Draft || r.WhenFixed == nil || len(r.WhenFixed.Fixed) == 0 || !lowerClass(r.WhenFixed.Class, r.Class) {
 			return LessWhen{}, nil
 		}
 		for k, v := range r.WhenFixed.Fixed {
@@ -287,6 +287,16 @@ func KIFFLessWhen(toolkit, slug string, fixed map[string]json.RawMessage, open f
 		return *r.WhenFixed, unmet
 	}
 	return LessWhen{}, nil
+}
+
+// classRank is the order of the classes that a tool is less or more by. Money stands beside it, and makes nothing less.
+var classRank = map[string]int{"read": 0, "write": 1, "delete": 2, "irreversible": 3}
+
+// lowerClass says less is below more in that order: a class that isn't in it is never lower, nor is one never more than.
+func lowerClass(less, more string) bool {
+	l, okL := classRank[less]
+	m, okM := classRank[more]
+	return okL && okM && l < m
 }
 
 // sameJSONValue says a and b are the same JSON value, however written; an absent one is no value.

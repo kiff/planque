@@ -2388,7 +2388,7 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			v.Reason = waitsForAPhone
 		}
 	}
-	v.LessWhenFixed = lessWhenFixed(g)
+	v.LessWhenFixed = lessWhenFixed(g, justSet(g, adding))
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -2405,16 +2405,31 @@ type toolLess struct {
 // lessWays says the two ways to meet a value of LessWhenFixed.
 const lessWays = "Set the tool again with each unmet value either fixed as given here, or left among the tool's arguments (KIFF then sets it itself, as given here). A value named nowhere is cut from the tool, and KIFF can't set it."
 
-// lessWhenFixed is LessWhenFixed for g's tools: each managed app's tool KIFF's row says is less with values it leaves unmet.
-func lessWhenFixed(g *Grant) []toolLess {
+// justSet are the tools a call just set: on an addition, those after the connected ones it keeps; else all of them.
+func justSet(g *Grant, adding bool) []ToolRequest {
+	if adding && len(g.Connected) <= len(g.Request.Tools) {
+		return g.Request.Tools[len(g.Connected):]
+	}
+	return g.Request.Tools
+}
+
+// lessWhenFixed is LessWhenFixed for the tools just set: each of a managed app's tools, by its definition in the request,
+// that KIFF's reviewed row says is less with values it leaves unmet. The ones set before, on an addition, are named by
+// nothing: what's said is about what was just asked.
+func lessWhenFixed(g *Grant, set []ToolRequest) []toolLess {
+	if g.Request.Connector == nil {
+		return nil
+	}
 	var out []toolLess
-	for _, t := range g.Tools {
-		if t.Connector == nil {
+	for _, t := range set {
+		i := slices.IndexFunc(g.Request.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == t.Tool })
+		if i < 0 {
 			continue
 		}
+		d := g.Request.Connector.Tools[i]
 		open := func(name string) bool { _, ok := t.settable(name); return ok }
-		if w, unmet := connector.KIFFLessWhen(t.Connector.Toolkit, t.Connector.Slug, t.Fixed, open); len(unmet) > 0 {
-			out = append(out, toolLess{Tool: t.Name, Slug: t.Connector.Slug, LessWhen: w, Unmet: unmet, Ways: lessWays})
+		if w, unmet := connector.KIFFLessWhen(d.Toolkit, d.Slug, t.Fixed, open); len(unmet) > 0 {
+			out = append(out, toolLess{Tool: t.Name, Slug: d.Slug, LessWhen: w, Unmet: unmet, Ways: lessWays})
 		}
 	}
 	return out

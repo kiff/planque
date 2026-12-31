@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // KIFF's reviewed row says what makes a tool less: a sheet's append, a delete by itself, is a plain write with its rows
@@ -46,6 +47,33 @@ func TestKIFFsRowSaysWhatMakesAToolLess(t *testing.T) {
 		}
 		if string(w.Fixed["valueInputOption"]) != `"RAW"` || string(w.Fixed["insertDataOption"]) != `"INSERT_ROWS"` || w.Class != "write" || !strings.Contains(w.Why, "RAW") {
 			t.Errorf("%s: %+v", c.name, w)
+		}
+	}
+}
+
+// Only a reviewed row is read, and only where it says the tool is lower: a draft's when_fixed names nothing, nor does one
+// that names the row's own class, a higher one, money, or a class the order doesn't know.
+func TestOnlyAReviewedRowThatMakesAToolLowerNamesAnything(t *testing.T) {
+	table := `{"app": "acme-files", "tools": [
+		{"name": "ACME_REVIEWED_LOWER", "class": "delete", "when_fixed": {"fixed": {"mode": "append"}, "class": "write", "why": "w"}},
+		{"name": "ACME_DRAFT_LOWER", "class": "delete", "draft": true, "when_fixed": {"fixed": {"mode": "append"}, "class": "write", "why": "w"}},
+		{"name": "ACME_SAME", "class": "delete", "when_fixed": {"fixed": {"mode": "append"}, "class": "delete", "why": "w"}},
+		{"name": "ACME_HIGHER", "class": "write", "when_fixed": {"fixed": {"mode": "append"}, "class": "delete", "why": "w"}},
+		{"name": "ACME_MONEY", "class": "money", "when_fixed": {"fixed": {"mode": "append"}, "class": "write", "why": "w"}},
+		{"name": "ACME_UNKNOWN", "class": "delete", "when_fixed": {"fixed": {"mode": "append"}, "class": "gentle", "why": "w"}}
+	]}`
+	rows, err := readKiffTables(fstest.MapFS{"kiffclasses/acme-files.json": {Data: []byte(table)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := kiffRows
+	kiffRows = func() map[string]map[string]kiffRow { return rows }
+	defer func() { kiffRows = was }()
+	none := func(string) bool { return false }
+	for slug, names := range map[string]bool{"ACME_REVIEWED_LOWER": true, "ACME_DRAFT_LOWER": false, "ACME_SAME": false, "ACME_HIGHER": false,
+		"ACME_MONEY": false, "ACME_UNKNOWN": false} {
+		if _, unmet := KIFFLessWhen("acme_files", slug, nil, none); (len(unmet) > 0) != names {
+			t.Errorf("%s: unmet %v", slug, unmet)
 		}
 	}
 }
