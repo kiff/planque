@@ -4670,6 +4670,7 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 		}
 		return targets
 	}
+	wrote := time.Now()
 	for _, g := range all {
 		_, _ = s.expire(ctx, g)
 		// The backfill: a grant made before its request named its app gets
@@ -4681,6 +4682,7 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 	if err := s.dropUnnamed(ctx, tenant); err != nil {
 		s.log().InfoContext(ctx, "definitions that nobody names not taken away yet", slog.String("tenant", tenant), logerr.Err(err))
 	}
+	since(&partsOf(ctx).writes, wrote)
 	// Each row's view once every grant is read, so a row names the others on
 	// its sign-in from this one read, with no read of its own.
 	for _, g := range all {
@@ -5209,7 +5211,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		return
 	}
 	viewed := time.Now()
-	gs, err := s.grantViews(r, sr.tenant, records)
+	gs, err := s.grantViews(r.WithContext(ctx), sr.tenant, records)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -5228,7 +5230,8 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		slog.Int("shares_most", most), slog.Int("shares_named", named),
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()),
 		slog.Group("parts", slog.Int64("index_ms", parts.index.Milliseconds()), slog.Int64("records_ms", parts.records.Milliseconds()),
-			slog.Int64("decode_ms", parts.decode.Milliseconds()), slog.Int64("put_back_ms", parts.putBack.Milliseconds()), slog.Int64("views_ms", views.Milliseconds())))
+			slog.Int64("decode_ms", parts.decode.Milliseconds()), slog.Int64("put_back_ms", parts.putBack.Milliseconds()), slog.Int64("views_ms", views.Milliseconds()),
+			slog.Int64("writes_ms", parts.writes.Milliseconds()), slog.Int("saves", int(parts.saves.Load()))))
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, r, gs, q.Get("grant"), q.Get("digest"))
 		return

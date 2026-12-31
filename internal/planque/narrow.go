@@ -516,20 +516,27 @@ func shapeNames(schema json.RawMessage, rest string) bool {
 // charge's currency whatever the grant fixes, and the field an operation's
 // row holds (actHolds; OwnHold on a person's own key). A dotted pin, or any other, stays planque's alone. nil when there is none.
 func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
-	var f map[string]json.RawMessage
-	put := func(name string, pin json.RawMessage) {
+	f, _ := t.kiffFixedFrom()
+	return f
+}
+
+// kiffFixedFrom is kiffFixed, and for each value the path in t.Fixed it's held from: its own name, or for the field that
+// decides what the vendor does by itself after it (actHolds), another. One place says both, so what KIFF holds and what
+// isn't told it again as a pin (kiffHeldPaths) can't come apart.
+func (t GrantedTool) kiffFixedFrom() (f map[string]json.RawMessage, from map[string]string) {
+	put := func(name, path string, pin json.RawMessage) {
 		if f == nil {
-			f = map[string]json.RawMessage{}
+			f, from = map[string]json.RawMessage{}, map[string]string{}
 		}
-		f[name] = pin
+		f[name], from[name] = pin, path
 	}
-	hold := func(name string) { put(name, t.Fixed[name]) }
+	hold := func(name string) { put(name, name, t.Fixed[name]) }
 	if d, _, _, ok := narrowedTo(t.ToolRequest); ok && !strings.Contains(d.OpArg, ".") {
 		hold(d.OpArg)
 		// And the field that decides what the vendor does by itself after it (actHolds), as the grant holds it.
 		if h, ok := actHoldOf(t.ToolRequest); ok && sameJSON(t.Fixed[h.path], h.value) {
 			text, _ := json.Marshal(h.text)
-			put(h.name, text)
+			put(h.name, h.path, text)
 		}
 	}
 	if t.OwnCurrency != "" {
@@ -542,9 +549,9 @@ func (t GrantedTool) kiffFixed() map[string]json.RawMessage {
 	}
 	if t.OwnHold != "" {
 		text, _ := json.Marshal(string(t.Fixed[t.OwnHold]))
-		put(t.OwnHold, text)
+		put(t.OwnHold, t.OwnHold, text)
 	}
-	return f
+	return f, from
 }
 
 // plainSettings are the arguments t fixes at the top level of a managed app's tool, each at one text value or a yes or no
@@ -596,19 +603,14 @@ func (t GrantedTool) kiffFixedJSONWithoutYesOrNo() (json.RawMessage, bool) {
 	return b, true
 }
 
-// kiffHeldPaths are the paths in t.Fixed whose value KIFF holds already as the tool's fixed arguments (kiffFixed), by the
-// same name or, for the field that decides what the vendor does by itself after it (actHolds), by another: a fixed value
-// there isn't told again as a pin, so a held call never says it twice.
+// kiffHeldPaths are the paths in t.Fixed whose value KIFF holds already as the tool's fixed arguments, by the same name or
+// another (kiffFixedFrom): a fixed value there isn't told again as a pin, so a held call never says it twice.
 func (t GrantedTool) kiffHeldPaths() map[string]bool {
 	held := map[string]bool{}
-	for name := range t.kiffFixed() {
-		if _, fixed := t.Fixed[name]; fixed {
-			held[name] = true
-		}
-	}
-	if d, _, _, ok := narrowedTo(t.ToolRequest); ok && !strings.Contains(d.OpArg, ".") {
-		if h, ok := actHoldOf(t.ToolRequest); ok && sameJSON(t.Fixed[h.path], h.value) {
-			held[h.path] = true
+	_, from := t.kiffFixedFrom()
+	for _, path := range from {
+		if _, fixed := t.Fixed[path]; fixed {
+			held[path] = true
 		}
 	}
 	return held
