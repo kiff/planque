@@ -277,3 +277,34 @@ func TestAnotherPersonsYesOverALandedAccountMovesNothing(t *testing.T) {
 	}
 	stillSignedOut(t, e, was, first.ID, second.ID)
 }
+
+// The list a yes moves is worked out again at the yes: a connection that left it since the hold makes the yes over the
+// old list move nothing, and a yes over the list as it stands moves only what's on it.
+// Category: authority
+// Attack: a yes over a list that no longer holds, to move a connection that has since left it
+// Refused: 409 fresh_landed_changed, nothing moved; the yes over the list as it is moves the one left
+func TestALandedYesMovesTheListAsItStandsAtTheYes(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"id":"acct_1Synthetic0A","name":"Shop"}},"successful":true}`,
+		`{"data":{"object":"balance","livemode":true},"successful":true}`)
+	was := first.Connector.Account
+	if st, out := signInFresh(t, e, f, first); st != 200 || out["fresh_landed"] == nil {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	o, _ := e.s.loadGrant(context.Background(), tenant, second.ID)
+	o.Connector.Account = "another_account"
+	if err := e.s.saveGrant(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	both := []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}}
+	if st, out := connectLanded(e, first, phonesLanded("acct_1Synthetic0A", "live", both)); st != 409 || out["code"] != CodeFreshLandedChanged {
+		t.Fatalf("a yes over the list as it was: %d %v", st, out)
+	}
+	stillSignedOut(t, e, was, first.ID)
+	st, out := connectLanded(e, first, phonesLanded("acct_1Synthetic0A", "live", both[:1]))
+	if st != 200 || !slices.Equal(idsOf(out["grants"]), []string{first.ID}) {
+		t.Fatalf("a yes over the list as it is: %d %v", st, out)
+	}
+	if o, _ := e.s.loadGrant(context.Background(), tenant, second.ID); o.Status != StatusNeedsReconnect || o.Connector.Account != "another_account" {
+		t.Fatalf("the one that left the list moved: %s, %q", o.Status, o.Connector.Account)
+	}
+}
