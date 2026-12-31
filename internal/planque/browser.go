@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +53,11 @@ type BrowserRequest struct {
 	// Sites, when given, are the only hosts (and their subdomains) the
 	// browser opens. Empty: any public site.
 	Sites []string `json:"sites,omitempty"`
+	// Suggested are the sites, each one of Sites, that the agent setting it up suggested for the job rather than the
+	// owner named: what it knows for a carrier or shop it named, never a host spelled in what it read. The owner's card
+	// shows each as its suggestion, whole, before their yes, which makes it theirs; planque opens it as any other site.
+	// Each is a registrable domain (RegistrableDomain), so its subdomains are its owner's.
+	Suggested []string `json:"suggested,omitempty"`
 	// Currency is the only currency browse_pay pays in (ISO 4217): a
 	// checkout in another is never paid. Required when browse_pay is
 	// among the tools.
@@ -351,6 +357,29 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay, f
 		return nil, nil, nil, "browser.sites is required: a browser reaches only the sites listed"
 	}
 	b.Sites = sites
+	suggested := make([]string, 0, len(b.Suggested))
+	for _, s := range b.Suggested {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if !slices.Contains(sites, s) {
+			return nil, nil, nil, "browser.suggested: " + strconv.Quote(s) + " isn't among browser.sites: each suggested site is one of the sites, as the card shows it"
+		}
+		// What the owner signs is one owner's domain, by the Public Suffix List with its private section: never a host
+		// under it, and never a shared one (CheckSite refuses those as sites already).
+		if reg, ok := browser.RegistrableDomain(s); !ok || reg != s {
+			why := "browser.suggested: " + strconv.Quote(s) + " isn't a registrable domain: a suggested site is the domain its owner registered"
+			if ok {
+				why += ", here " + strconv.Quote(reg)
+			}
+			return nil, nil, nil, why
+		}
+		if !slices.Contains(suggested, s) {
+			suggested = append(suggested, s)
+		}
+	}
+	b.Suggested = nil
+	if len(suggested) > 0 {
+		b.Suggested = suggested
+	}
 	if len(b.Acts) > 0 && b.Driver != DriverExtension {
 		return nil, nil, nil, "browser.acts goes only with the owner's Chrome (browser.driver \"extension\")"
 	}
