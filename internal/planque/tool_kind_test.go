@@ -1,0 +1,83 @@
+package planque
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/kiff/planque/internal/kiff"
+)
+
+// The search Coach runs before any sign-in, and the grant's own list after one, say each managed tool's class, floor and
+// whether KIFF knows it, as KIFF's classing answered, and whether a call may ever run by itself only where KIFF says so:
+// so a first card can ask what the Card will hold. Both lists say the same of a tool.
+func TestBothListsSayKIFFsClassOfATool(t *testing.T) {
+	e, f := newConnectorFixture(t)
+	f.search = true
+	e.s.classes = classCache{}
+	e.kiff.Classes = map[string]kiff.ToolClass{
+		"DESK_DEMO_SEARCH": {Class: "read", Floor: "read", ByItself: "yes"},
+		"DESK_DEMO_REPLY":  {Class: "write", Floor: "write", ByItself: "within_a_count"},
+	}
+	want := map[string]map[string]any{
+		"DESK_DEMO_SEARCH": {"class": "read", "floor": "read", "by_itself": "yes"},
+		"DESK_DEMO_REPLY":  {"class": "write", "floor": "write", "by_itself": "within_a_count"},
+	}
+	said := func(where string, tools []any, slugKey string) {
+		t.Helper()
+		seen := 0
+		for _, x := range tools {
+			m, _ := x.(map[string]any)
+			w, ok := want[m[slugKey].(string)]
+			if !ok {
+				if m["class"] == nil || m["floor"] == nil || m["by_itself"] != nil {
+					t.Errorf("%s: %v, KIFF's class without by_itself, which KIFF didn't say", where, m)
+				}
+				continue
+			}
+			seen++
+			for k, v := range w {
+				if m[k] != v {
+					t.Errorf("%s: %s's %s is %v, want %v", where, m[slugKey], k, m[k], v)
+				}
+			}
+			if _, ok := m["unknown"]; ok {
+				t.Errorf("%s: %s said unknown, and KIFF knows it", where, m[slugKey])
+			}
+		}
+		if seen == 0 {
+			t.Fatalf("%s: none of the tools: %v", where, tools)
+		}
+	}
+	st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup")
+	if st != http.StatusOK {
+		t.Fatalf("search: %d %v", st, out)
+	}
+	tools, _ := out["tools"].([]any)
+	said("the search, before any sign-in", tools, "slug")
+
+	id := listConnector(t, e, f)
+	st, out = e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup")
+	if st != http.StatusOK {
+		t.Fatalf("the grant's catalog: %d %v", st, out)
+	}
+	tools, _ = out["tools"].([]any)
+	said("the grant's list, after the sign-in", tools, "slug")
+
+	// A tool KIFF doesn't know is said so, with the class KIFF closes it at.
+	e.s.classes = classCache{}
+	e.kiff.Classes = map[string]kiff.ToolClass{"DESK_DEMO_REPLY": {Class: "irreversible", Unknown: true, Floor: "irreversible"}}
+	_, out = e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=tickets", nil, nil, "k_setup")
+	tools, _ = out["tools"].([]any)
+	seen := false
+	for _, x := range tools {
+		if m, _ := x.(map[string]any); m["slug"] == "DESK_DEMO_REPLY" {
+			seen = true
+			if m["unknown"] != true || m["class"] != "irreversible" || m["read_only"] != false {
+				t.Errorf("a tool KIFF doesn't know: %v", m)
+			}
+		}
+	}
+	if !seen {
+		t.Fatalf("a tool KIFF doesn't know isn't found: %v", out)
+	}
+}

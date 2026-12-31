@@ -152,6 +152,21 @@ func classifyOf(t connector.Tool) kiff.ClassifyTool {
 		InputSchema: t.InputSchema, OutputSchema: t.Output, ReadOnlyHint: t.ReadOnly}
 }
 
+// ToolKind is KIFF's class of a tool, as its classing answered: its class, its floor (the lowest a Card may sign it at),
+// whether KIFF knows the tool at all, and whether a call of it may ever run without asking, and by what. Each is KIFF's
+// own word, and none is planque's: so the list a first card is drawn from, before any sign-in, says what the Card will.
+type ToolKind struct {
+	Class    string `json:"class,omitempty"`
+	Floor    string `json:"floor,omitempty"`
+	Unknown  bool   `json:"unknown,omitempty"`
+	ByItself string `json:"by_itself,omitempty"`
+}
+
+// toolKindOf is c as a list says it.
+func toolKindOf(c kiff.ToolClass) ToolKind {
+	return ToolKind{Class: c.Class, Floor: c.Floor, Unknown: c.Unknown, ByItself: c.ByItself}
+}
+
 // markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
 // classes it one. tools hold the provider's tags when called, and planque's
 // marks after. It answers KIFF's classes, in tools' order; false when KIFF

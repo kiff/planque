@@ -323,6 +323,8 @@ type CatalogTool struct {
 	// RunsWith is KIFF's word (kiff.ToolClass.RunsWith): asked for with these
 	// alone in its request's arguments, the tool runs without asking.
 	RunsWith []string `json:"runs_with,omitempty"`
+	// ToolKind is KIFF's class of the tool, as its classing answered when the list was read.
+	ToolKind
 	// Method and Path are an API-key grant's operation: what a call sends.
 	Method string `json:"method,omitempty"`
 	Path   string `json:"path,omitempty"`
