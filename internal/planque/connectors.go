@@ -1622,13 +1622,12 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 		}
 		return text
 	}
-	taf := tafWords(w, q)
-	text := fmt.Sprintf(w.ConnectTitledF, c.Title, taf)
+	text := fmt.Sprintf(w.ConnectTitledF, c.Title)
 	if q.Reuse != "" {
 		// Another taf's sign-in, reused: no second sign-in or key (kiff/tafs#476, gap 2),
 		// said once (14 Nov: the owner's card said "no second sign-in" twice).
 		if !reusedSaid {
-			text = fmt.Sprintf(w.ConnectReusedF, c.Title, taf)
+			text = fmt.Sprintf(w.ConnectReusedF, c.Title)
 		}
 		// Nothing more is asked of the app: the held sign-in's own tools, or a
 		// wider ask, aren't this taf's, so they're never listed as if they were.
@@ -1641,9 +1640,9 @@ func connectorTextSaid(w words.Approval, q Request, reusedSaid bool) string {
 	if q.Reuse == "" {
 		switch c.AuthScheme {
 		case "API_KEY":
-			text = fmt.Sprintf(w.EnterKeyF, c.Title, taf) + scopeWords(w, c)
+			text = fmt.Sprintf(w.EnterKeyF, c.Title) + scopeWords(w, c)
 		case "BEARER_TOKEN":
-			text = fmt.Sprintf(w.EnterTokenF, c.Title, taf) + scopeWords(w, c)
+			text = fmt.Sprintf(w.EnterTokenF, c.Title) + scopeWords(w, c)
 		}
 	}
 	if len(q.Tools) == 0 {

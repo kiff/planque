@@ -64,8 +64,12 @@ func TestASignInThatStandsIsTakenUpForATafThatWrites(t *testing.T) {
 	if f.links != links || len(f.scopedMade) != setUps {
 		t.Errorf("a sign-in page was opened, or one was set up: %d and %v", f.links, f.scopedMade)
 	}
-	if text, _ := v["text"].(string); !strings.Contains(text, "for \"Replies\" with the sign-in you already have there: no second sign-in") {
+	if text, _ := v["text"].(string); !strings.Contains(text, "with the sign-in you already have there: no second sign-in") {
 		t.Errorf("the card doesn't say which sign-in: %q", text)
+	} else if strings.Contains(text, "Replies") {
+		// The taf is named by the card around this line, from where its name lives
+		// now: a name stored here goes stale when the taf is renamed before its yes.
+		t.Errorf("the signed line names the taf: %q", text)
 	}
 }
 
