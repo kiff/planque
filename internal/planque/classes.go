@@ -64,16 +64,6 @@ func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.Classi
 	return out
 }
 
-// lookupsOf says, for each of tools, whether it's a money lookup (lookupOf).
-func (s *Server) lookupsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
-	classes, _ := s.classesOf(ctx, tenant, tools)
-	out := make([]bool, len(tools))
-	for i, c := range classes {
-		out[i] = lookupOf(tools[i], c)
-	}
-	return out
-}
-
 // lookupOf says whether t is a money lookup: a tool its vendor marks
 // read-only, declaring no amount, that KIFF classes money (floor money), such
 // as stripe_api_read pinned to GetChargesCharge, whose free parameters can
@@ -152,6 +142,21 @@ func classifyOf(t connector.Tool) kiff.ClassifyTool {
 		InputSchema: t.InputSchema, OutputSchema: t.Output, ReadOnlyHint: t.ReadOnly}
 }
 
+// ToolKind is KIFF's class of a tool, as its classing answered: its class, its floor (the lowest a Card may sign it at),
+// whether KIFF knows the tool at all, and whether a call of it may ever run without asking, and by what. Each is KIFF's
+// own word, and none is planque's: so the list a first card is drawn from, before any sign-in, says what the Card will.
+type ToolKind struct {
+	Class    string `json:"class,omitempty"`
+	Floor    string `json:"floor,omitempty"`
+	Unknown  bool   `json:"unknown,omitempty"`
+	ByItself string `json:"by_itself,omitempty"`
+}
+
+// toolKindOf is c as a list says it.
+func toolKindOf(c kiff.ToolClass) ToolKind {
+	return ToolKind{Class: c.Class, Floor: c.Floor, Unknown: c.Unknown, ByItself: c.ByItself}
+}
+
 // markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
 // classes it one. tools hold the provider's tags when called, and planque's
 // marks after. It answers KIFF's classes, in tools' order; false when KIFF
@@ -214,29 +219,46 @@ func (s *Server) mcpClassify(g *Grant, t mcpTool) kiff.ClassifyTool {
 // read, by name, as listed: a request is classed again as asked
 // (requestRead).
 func (s *Server) mcpReads(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
+	return s.mcpClasses(ctx, g, listed).reads
+}
+
+// mcpClassed is what one asking of KIFF's classes says of g's server's listed tools, by name, as listed: which are reads
+// (mcpReads), which are money lookups (mcpLookups), and each one's class (toolKindOf).
+type mcpClassed struct {
+	reads, lookups map[string]bool
+	kinds          map[string]ToolKind
+}
+
+// mcpClasses asks KIFF's classes of g's server's listed tools once, for all three: while KIFF doesn't answer, a list
+// waits out one try, not three. A tool KIFF didn't answer says no class; nor does one that takes the vendor's operation as
+// an argument (takesAnOperation), since its class is the operation's, chosen only when it's asked (requestRead), and the
+// class without one says what no call of it will be.
+func (s *Server) mcpClasses(ctx context.Context, g *Grant, listed []mcpTool) mcpClassed {
 	in := make([]kiff.ClassifyTool, len(listed))
 	for i, t := range listed {
 		in[i] = s.mcpClassify(g, t)
 	}
-	out := map[string]bool{}
-	for i, read := range s.readsOf(ctx, g.Tenant, in) {
-		out[listed[i].Name] = read
+	out := mcpClassed{reads: map[string]bool{}, lookups: map[string]bool{}, kinds: map[string]ToolKind{}}
+	classes, answered := s.classesOf(ctx, g.Tenant, in)
+	for i, c := range classes {
+		out.reads[listed[i].Name], out.lookups[listed[i].Name] = c.Reads(), lookupOf(in[i], c)
+		if answered && !takesAnOperation(listed[i].InputSchema) {
+			out.kinds[listed[i].Name] = toolKindOf(c)
+		}
 	}
 	return out
 }
 
-// mcpLookups says which of g's server's listed tools are money lookups
-// (lookupOf), by name, as listed: KIFF's classes, kept from mcpReads.
-func (s *Server) mcpLookups(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
-	in := make([]kiff.ClassifyTool, len(listed))
-	for i, t := range listed {
-		in[i] = s.mcpClassify(g, t)
+// takesAnOperation says whether a tool's input takes the vendor's operation as an argument, by the names pinnedOperation
+// reads where a grant fixes one: such a tool does whatever operation it's called with.
+func takesAnOperation(schema json.RawMessage) bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
 	}
-	out := map[string]bool{}
-	for i, lookup := range s.lookupsOf(ctx, g.Tenant, in) {
-		out[listed[i].Name] = lookup
+	if json.Unmarshal(schema, &s) != nil {
+		return false
 	}
-	return out
+	return slices.ContainsFunc([]string{stripeOperation, "operation", "operation_id"}, func(k string) bool { _, ok := s.Properties[k]; return ok })
 }
 
 // requestRead says whether KIFF lets t, as asked on g's server, be signed as

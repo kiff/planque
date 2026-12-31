@@ -45,7 +45,7 @@ func TestAMoneyLookupIsGrantedReadOnlyAndKeepsItsMoneyFloor(t *testing.T) {
 	}
 	// The catalog keeps KIFF's word: not a read, a money lookup. Asked
 	// read-only when adding tools, it's taken; as a setup read, refused.
-	cat := catalogOf(listed, e.s.mcpReads(ctx, g, listed), e.s.mcpLookups(ctx, g, listed))
+	cat := catalogOf(listed, e.s.mcpClasses(ctx, g, listed))
 	if cat[0].ReadOnly || !cat[0].MoneyLookup || cat[1].ReadOnly || cat[1].MoneyLookup {
 		t.Fatalf("catalog: %+v", cat)
 	}
@@ -80,7 +80,7 @@ func TestOnlyAMoneyFloorWithNoAmountIsALookup(t *testing.T) {
 	if _, why := granted(g, priced, listed, e.s.requestRead(ctx, g, priced, listed)); why == "" {
 		t.Error("a lookup asked with an amount was granted read-only")
 	}
-	cat := catalogOf(listed, e.s.mcpReads(ctx, g, listed), e.s.mcpLookups(ctx, g, listed))
+	cat := catalogOf(listed, e.s.mcpClasses(ctx, g, listed))
 	if cat[1].ReadOnly || cat[1].MoneyLookup {
 		t.Fatalf("an irreversible floor listed as a read or a lookup: %+v", cat[1])
 	}

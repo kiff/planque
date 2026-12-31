@@ -43,6 +43,11 @@ type ToolClass struct {
 	// where another the tool takes is what it's held for (a sheet's folder, an
 	// event's guests); none for any other tool, or from a KIFF that doesn't say.
 	RunsWith []string `json:"runs_with,omitempty"`
+	// ByItself is whether a call of the tool may ever run without asking, and by what: yes, within_a_count,
+	// within_a_total or never. Empty from a KIFF that doesn't say yet, never guessed. It's of the tool's class, not of a
+	// connection: within_a_total holds only where a connection names a call's amount and its currency, which nothing
+	// knows before one exists. What a person's own Card will do is what KIFF's lines on its draft say, never this alone.
+	ByItself string `json:"by_itself,omitempty"`
 }
 
 // Reads is whether KIFF lets the tool be signed as a read: its floor, the
