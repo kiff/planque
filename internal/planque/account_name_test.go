@@ -116,6 +116,8 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 			`{"data":{"CompanyInfo":{"CompanyName":"Sandbox Company_US_1","LegalName":"Sandbox Legal","Id":"4620816365"}}}`, []string{"com.intuit.quickbooks.accounting"}, nil, "Sandbox Company_US_1", true},
 		{"QuickBooks, payments access alone doesn't cover it", "quickbooks", tool("QUICKBOOKS_GET_COMPANY_INFO", "quickbooks", "com.intuit.quickbooks.accounting"),
 			`{"data":{"CompanyInfo":{"CompanyName":"X"}}}`, []string{"com.intuit.quickbooks.payment"}, nil, "", false},
+		{"Stripe, the dashboard's name", "stripe", tool("STRIPE_GET_ACCOUNT", "stripe"),
+			`{"data":{"id":"acct_1","email":"owner@shop.example","settings":{"dashboard":{"display_name":"Test Shop sandbox"}}}}`, []string{"read_write"}, nil, "Test Shop sandbox", true},
 		{"an answer without a name", "github", tool("GITHUB_GET_THE_AUTHENTICATED_USER", "github", "user"),
 			`{"data":{"id":7}}`, []string{"user"}, nil, "", true},
 		{"a name that is not one line is made one", "github", tool("GITHUB_GET_THE_AUTHENTICATED_USER", "github", "user"),
@@ -174,10 +176,9 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 // not the taf: the sign-in's confirm names the account when the provider shows
 // none, nothing is asked before it, and no tool of the taf runs.
 func TestTheSignInIsNamedAtConfirmAndNotBefore(t *testing.T) {
-	whoAmI["desk_demo"] = struct {
-		Tools  []string
-		Fields []string
-	}{[]string{"DESK_DEMO_GET_ME"}, []string{"login"}}
+	entry := whoAmI["github"]
+	entry.Tools, entry.Fields, entry.Mode = []string{"DESK_DEMO_GET_ME"}, []string{"login"}, nil
+	whoAmI["desk_demo"] = entry
 	t.Cleanup(func() { delete(whoAmI, "desk_demo") })
 	e, f := newConnectorFixture(t)
 	f.noName, f.who = true, true
@@ -282,5 +283,43 @@ func TestAnAccountLineCarriesNothingThatChangesHowItReads(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"data": map[string]any{"login": long}})
 	if got := accountNameIn(data, []string{"login"}); len([]rune(got)) != maxAccountName {
 		t.Errorf("a 300-character name came back with %d characters, want %d", len([]rune(got)), maxAccountName)
+	}
+}
+
+// A sign-in's mode is read when it's made, by the app's own read for it, where the app has one and the sign-in covers it: a
+// sandbox reads test and a real account live, before any taf has called; one already known isn't asked again, and an answer
+// that says neither leaves it unknown.
+func TestASignInsModeIsReadWhenItsMade(t *testing.T) {
+	balance := connector.Tool{Slug: "STRIPE_RETRIEVE_BALANCE", Toolkit: "stripe", Version: "20300101_00", Name: "balance", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}
+	for _, c := range []struct {
+		name, answer, had, want string
+		readOnly, called        bool
+	}{
+		{"a sandbox", `{"data":{"object":"balance","livemode":false,"available":[]}}`, "", "test", true, true},
+		{"a real account", `{"data":{"object":"balance","livemode":true}}`, "", "live", true, true},
+		{"known already", `{"data":{"livemode":true}}`, "test", "test", true, false},
+		{"not a read", `{"data":{"livemode":true}}`, "", "", false, false},
+		{"an answer that says neither", `{"data":{"object":"balance"}}`, "", "", true, true},
+	} {
+		e := newInProcessEnv(t)
+		b := balance
+		b.ReadOnly = c.readOnly
+		p := &whoProvider{t: t, tools: map[string]connector.Tool{b.Slug: b}, answers: map[string]string{b.Slug: c.answer}}
+		e.s.Connectors = map[string]connector.Provider{"composio": p}
+		gr := whoGrant(e, "stripe", []string{"read_write"}, nil)
+		gr.Connector.Mode = c.had
+		e.s.readMode(context.Background(), gr)
+		if gr.Connector.Mode != c.want || (len(p.calls) > 0) != c.called || c.called && gr.Connector.ModeSeenAt.IsZero() && c.want != "" {
+			t.Errorf("%s: mode %q (want %q), asked %v", c.name, gr.Connector.Mode, c.want, p.calls)
+		}
+	}
+	// An app with no read for it is never asked.
+	e := newInProcessEnv(t)
+	p := &whoProvider{t: t, tools: map[string]connector.Tool{}}
+	e.s.Connectors = map[string]connector.Provider{"composio": p}
+	gr := whoGrant(e, "github", []string{"user"}, nil)
+	e.s.readMode(context.Background(), gr)
+	if gr.Connector.Mode != "" || len(p.calls) != 0 {
+		t.Errorf("an app with no mode read: %q, %v", gr.Connector.Mode, p.calls)
 	}
 }
