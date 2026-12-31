@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 )
 
@@ -9,6 +10,10 @@ import (
 // index's query, the read of the records it names, decoding them, and the definitions put back. Counts and times alone.
 type listParts struct {
 	index, records, decode, putBack time.Duration
+	// writes is the time the list took writing records again before its rows (grantViews), and saves how many records it
+	// saved in all, side by side or not.
+	writes time.Duration
+	saves  atomic.Int32
 }
 
 type listPartsKey struct{}

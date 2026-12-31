@@ -904,6 +904,7 @@ func (s *Server) saveGrant(ctx context.Context, g *Grant) error {
 	if err := putDoc(ctx, s.KV, store.Item{PK: tenantPK(g.Tenant), SK: skGrant(g.ID), Ver: g.ver + 1, Live: liveKey(g)}, record, c); err != nil {
 		return err
 	}
+	partsOf(ctx).saves.Add(1)
 	g.ver++
 	g.inside, g.beside = false, beside
 	g.closed = closed

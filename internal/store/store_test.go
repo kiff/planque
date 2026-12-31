@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -307,6 +309,70 @@ func TestDynamoLiveKeyAndIndexQuery(t *testing.T) {
 	}
 }
 
+// A long read's hundreds are asked side by side, and its items come back in the order asked; a hundred refused whole is
+// read each by itself, and the others as they were.
+func TestDynamoReadsItsHundredsSideBySide(t *testing.T) {
+	ctx := context.Background()
+	var under, most atomic.Int32
+	var refusedFirst atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		now := under.Add(1)
+		defer under.Add(-1)
+		for m := most.Load(); now > m && !most.CompareAndSwap(m, now); m = most.Load() {
+		}
+		action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "DynamoDB_20120810.")
+		var in struct {
+			Key           map[string]attr
+			TransactItems []struct{ Get struct{ Key map[string]attr } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		one := func(key map[string]attr) map[string]any {
+			return map[string]any{"Item": encode(Item{PK: *key["pk"].S, SK: *key["sk"].S, Doc: []byte("{}")})}
+		}
+		if action == "GetItem" {
+			_ = json.NewEncoder(w).Encode(one(in.Key))
+			return
+		}
+		time.Sleep(50 * time.Millisecond) // long enough that three asked one after another never overlap
+		if refusedFirst.Load() && *in.TransactItems[0].Get.Key["sk"].S == "k000" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"__type": "com.amazonaws.dynamodb.v20120810#TransactionCanceledException"})
+			return
+		}
+		var all []map[string]any
+		for _, g := range in.TransactItems {
+			all = append(all, one(g.Get.Key))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Responses": all})
+	}))
+	defer srv.Close()
+	d := testDynamo(srv.URL)
+	var keys []string
+	for i := range 227 {
+		keys = append(keys, fmt.Sprintf("k%03d", i))
+	}
+	for _, refuse := range []bool{false, true} {
+		refusedFirst.Store(refuse)
+		most.Store(0)
+		items, err := d.GetAll(ctx, "A#t1", keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, it := range items {
+			got = append(got, it.SK)
+		}
+		if strings.Join(got, ",") != strings.Join(keys, ",") {
+			t.Fatalf("refused %v: not each, in the order asked: %d items", refuse, len(got))
+		}
+		if most.Load() < 3 {
+			t.Fatalf("refused %v: the three hundreds asked one after another (at most %d at once)", refuse, most.Load())
+		}
+	}
+}
+
 // Many items are read in one request, up to the hundred that DynamoDB takes; one that isn't there, or has expired, is left out.
 func TestDynamoReadsManyInOneRequest(t *testing.T) {
 	ctx := context.Background()
@@ -384,7 +450,7 @@ func TestDynamoReadsManyInOneRequest(t *testing.T) {
 	for i := range 101 {
 		many = append(many, "k"+strconv.Itoa(i))
 	}
-	if got := read(many...); got != strings.Join(many, ",") || strings.Join(asked, ",") != "TransactGetItems 100,TransactGetItems 1" {
+	if got := read(many...); got != strings.Join(many, ",") || strings.Join(slices.Sorted(slices.Values(asked)), ",") != "TransactGetItems 1,TransactGetItems 100" {
 		t.Fatalf("101 items by %v", asked)
 	}
 	// Refused whole, for one that's being written or for their size: each by itself, and none is lost.
