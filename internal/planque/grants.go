@@ -1465,8 +1465,9 @@ type grantView struct {
 	of *Grant // the grant this row is of, from the same read
 	ID string `json:"id"`
 	// LessWhenFixed is in the answer to setting tools alone: for each of a managed app's tools that KIFF's reviewed row says is
-	// less with values its request doesn't fix, those values, the class KIFF holds it to then, and why. A word for whoever set
-	// them, who may set the tool again with them; never a refusal, and the tools stand as set.
+	// less with values its request leaves unmet (neither fixed at the row's value nor left for a call to name), those values,
+	// the class KIFF holds it to once they're met, and why. A word for whoever set them, who may set the tool again either
+	// way; never a refusal, and the tools stand as set.
 	LessWhenFixed []toolLess `json:"less_when_fixed,omitempty"`
 	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
 	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
@@ -2391,22 +2392,29 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// toolLess is one tool of LessWhenFixed: its name as set, the provider's own for it, and what KIFF's row says.
+// toolLess is one tool of LessWhenFixed: its name as set, the provider's own for it, what KIFF's row says, the values of it
+// the request leaves unmet, and the two ways to meet each.
 type toolLess struct {
 	Tool string `json:"tool"`
 	Slug string `json:"slug"`
 	connector.LessWhen
+	Unmet []string `json:"unmet"`
+	Ways  string   `json:"ways"`
 }
 
-// lessWhenFixed is LessWhenFixed for g's tools: each managed app's tool KIFF's row says is less with values it doesn't fix.
+// lessWays says the two ways to meet a value of LessWhenFixed.
+const lessWays = "Set the tool again with each unmet value either fixed as given here, or left among the tool's arguments (KIFF then sets it itself, as given here). A value named nowhere is cut from the tool, and KIFF can't set it."
+
+// lessWhenFixed is LessWhenFixed for g's tools: each managed app's tool KIFF's row says is less with values it leaves unmet.
 func lessWhenFixed(g *Grant) []toolLess {
 	var out []toolLess
 	for _, t := range g.Tools {
 		if t.Connector == nil {
 			continue
 		}
-		if w, ok := connector.KIFFLessWhen(t.Connector.Toolkit, t.Connector.Slug, t.Fixed); ok {
-			out = append(out, toolLess{Tool: t.Name, Slug: t.Connector.Slug, LessWhen: w})
+		open := func(name string) bool { _, ok := t.settable(name); return ok }
+		if w, unmet := connector.KIFFLessWhen(t.Connector.Toolkit, t.Connector.Slug, t.Fixed, open); len(unmet) > 0 {
+			out = append(out, toolLess{Tool: t.Name, Slug: t.Connector.Slug, LessWhen: w, Unmet: unmet, Ways: lessWays})
 		}
 	}
 	return out

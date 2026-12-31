@@ -2,6 +2,7 @@ package planque
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,32 +10,47 @@ import (
 )
 
 // The answer to setting tools names, for each managed app's tool that KIFF's reviewed row says is less with values its
-// request doesn't fix, those values, the class and why, under the tool's name as set: a sheet's append asked with formulas
-// allowed. One that fixes them as the row has them, and a tool of a vendor's own server, are named by nothing. It's a word
-// in the answer, never a refusal: the tools stand as set.
+// request leaves unmet, those values, the class and why, and the two ways to meet them, under the tool's name as set: a
+// sheet's append asked with formulas allowed, and one narrowed with the setting named nowhere. One that fixes them as the
+// row has them, one asked whole (KIFF sets them itself), one that leaves the setting to the taf, and a tool of a vendor's
+// own server are named by nothing. It's a word in the answer, never a refusal: the tools stand as set.
 func TestTheAnswerToSettingToolsNamesWhatMakesOneLess(t *testing.T) {
-	sheet := func(name string, fixed map[string]string) GrantedTool {
-		f := map[string]json.RawMessage{}
+	sheet := func(name string, fixed map[string]string, args ...string) GrantedTool {
+		var f map[string]json.RawMessage
 		for k, v := range fixed {
+			if f == nil {
+				f = map[string]json.RawMessage{}
+			}
 			f[k], _ = json.Marshal(v)
 		}
-		return GrantedTool{ToolRequest: ToolRequest{Tool: "connector_x", Name: name, Fixed: f},
+		var a map[string]Argument
+		for _, n := range args {
+			if a == nil {
+				a = map[string]Argument{}
+			}
+			a[n] = Argument{Path: n, Type: "string"}
+		}
+		return GrantedTool{ToolRequest: ToolRequest{Tool: "connector_x", Name: name, Fixed: f, Arguments: a},
 			Connector: &connector.Tool{Toolkit: "googlesheets", Slug: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND"}}
 	}
 	g := &Grant{Tools: []GrantedTool{
 		sheet("add_quote_row", map[string]string{"insertDataOption": "INSERT_ROWS", "valueInputOption": "USER_ENTERED"}),
 		sheet("add_plain_row", map[string]string{"insertDataOption": "INSERT_ROWS", "valueInputOption": "RAW"}),
+		sheet("add_any_row", nil),
+		sheet("add_row_the_taf_says", map[string]string{"insertDataOption": "INSERT_ROWS"}, "valueInputOption", "values"),
+		sheet("add_row_named_nowhere", map[string]string{"insertDataOption": "INSERT_ROWS"}, "values"),
 		{ToolRequest: ToolRequest{Tool: "create_refund", Name: "create_refund"}},
 	}}
 	less := lessWhenFixed(g)
-	if len(less) != 1 || less[0].Tool != "add_quote_row" || less[0].Slug != "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND" || less[0].Class != "write" {
+	if len(less) != 2 || less[0].Tool != "add_quote_row" || less[1].Tool != "add_row_named_nowhere" || less[0].Slug != "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND" ||
+		less[0].Class != "write" || !slices.Equal(less[0].Unmet, []string{"valueInputOption"}) || !slices.Equal(less[1].Unmet, []string{"valueInputOption"}) || less[0].Ways != lessWays {
 		t.Fatalf("named %+v", less)
 	}
 	b, err := json.Marshal(grantView{ID: "grt_1", LessWhenFixed: less})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := string(b); !strings.Contains(s, `"less_when_fixed":[{"tool":"add_quote_row","slug":"GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND","fixed":{`) ||
+	if s := string(b); !strings.Contains(s, `"less_when_fixed":[{"tool":"add_quote_row","slug":"GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND","fixed":{`) || !strings.Contains(s, `"unmet":["valueInputOption"]`) ||
 		!strings.Contains(s, `"valueInputOption":"RAW"`) || !strings.Contains(s, `"class":"write"`) {
 		t.Fatalf("the answer: %s", s)
 	}

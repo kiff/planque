@@ -262,26 +262,31 @@ type LessWhen struct {
 	Why   string                     `json:"why"`
 }
 
-// KIFFLessWhen says, of a tool whose request fixes fixed, the values KIFF's row names that make it less, where the request
-// doesn't fix each of them as the row has it: what a request can fix so KIFF holds the call to less. ok is false for a tool
-// whose row names none, or names one no less than its own class, and for one whose request fixes them all.
-func KIFFLessWhen(toolkit, slug string, fixed map[string]json.RawMessage) (LessWhen, bool) {
+// KIFFLessWhen says, of a tool asked with fixed, which values of those KIFF's row names as making it less are unmet: neither
+// fixed at the row's value nor left where a call can name them (open), since KIFF sets such a one itself, and one cut from
+// the tool's arguments it can't. unmet is sorted, and empty for a tool whose row names none, names one no less than its own
+// class, or whose values are all met.
+func KIFFLessWhen(toolkit, slug string, fixed map[string]json.RawMessage, open func(name string) bool) (w LessWhen, unmet []string) {
 	for name, r := range kiffRows()[kiffToolkit(toolkit)] {
 		if !strings.EqualFold(name, slug) {
 			continue
 		}
-		w := r.WhenFixed
-		if w == nil || len(w.Fixed) == 0 || w.Class == r.Class {
-			return LessWhen{}, false
+		if r.WhenFixed == nil || len(r.WhenFixed.Fixed) == 0 || r.WhenFixed.Class == r.Class {
+			return LessWhen{}, nil
 		}
-		for k, v := range w.Fixed {
-			if !sameJSONValue(fixed[k], v) {
-				return *w, true
+		for k, v := range r.WhenFixed.Fixed {
+			if _, isFixed := fixed[k]; isFixed && sameJSONValue(fixed[k], v) || !isFixed && open(k) {
+				continue
 			}
+			unmet = append(unmet, k)
 		}
-		return LessWhen{}, false
+		if len(unmet) == 0 {
+			return LessWhen{}, nil
+		}
+		slices.Sort(unmet)
+		return *r.WhenFixed, unmet
 	}
-	return LessWhen{}, false
+	return LessWhen{}, nil
 }
 
 // sameJSONValue says a and b are the same JSON value, however written; an absent one is no value.
