@@ -1667,6 +1667,17 @@ func (g *Grant) statusSaid() string {
 
 // view is g as r's app reads it, in the language it asks in (keepLang).
 func (s *Server) view(r *http.Request, g *Grant) grantView {
+	return s.viewWith(r, g, func() []string {
+		ctx := context.Background()
+		if r != nil {
+			ctx = r.Context()
+		}
+		return s.chromeTargets(ctx, g.Tenant)
+	})
+}
+
+// viewWith is view, with the Chromes a connection could move to read by chromes: a list reads them once for all its rows.
+func (s *Server) viewWith(r *http.Request, g *Grant, chromes func() []string) grantView {
 	asked := "en"
 	if r != nil {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
@@ -1731,13 +1742,7 @@ func (s *Server) view(r *http.Request, g *Grant) grantView {
 			v.Digest, v.DigestV = d, 2
 		}
 	}
-	s.fillRow(r, g, &v, time.Time{}, false, func() []string {
-		ctx := context.Background()
-		if r != nil {
-			ctx = r.Context()
-		}
-		return s.chromeTargets(ctx, g.Tenant)
-	})
+	s.fillRow(r, g, &v, time.Time{}, false, chromes)
 	if g.statusListed() == StatusNeedsReconnect && g.Request.Connector != nil {
 		v.Reconnect = "same"
 		if freshOnly(g) {
@@ -4686,7 +4691,7 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 	// Each row's view once every grant is read, so a row names the others on
 	// its sign-in from this one read, with no read of its own.
 	for _, g := range all {
-		v := s.view(r, g)
+		v := s.viewWith(r, g, chromes)
 		if g.signingInAgain() {
 			// Signed out until the new sign-in is done, and how far that one is.
 			v.NewSignIn, v.Status, v.StatusWords = g.Status, StatusNeedsReconnect, signedOutWords(words.Approve(words.Pick("", r.Header.Get("Accept-Language"))), g)
