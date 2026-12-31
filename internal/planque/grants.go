@@ -1948,11 +1948,11 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // catalogOf is a vendor's served tools as a grant's catalog keeps them.
-func catalogOf(listed []mcpTool, reads, lookups map[string]bool, kinds map[string]ToolKind) []CatalogTool {
+func catalogOf(listed []mcpTool, c mcpClassed) []CatalogTool {
 	var out []CatalogTool
 	for _, t := range listed {
 		out = append(out, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], MoneyLookup: lookups[t.Name], Returns: returnsOf(t.OutputSchema), Method: t.Method, Path: t.Path, ToolKind: kinds[t.Name]})
+			InputSchema: t.InputSchema, ReadOnly: c.reads[t.Name], MoneyLookup: c.lookups[t.Name], Returns: returnsOf(t.OutputSchema), Method: t.Method, Path: t.Path, ToolKind: c.kinds[t.Name]})
 	}
 	return out
 }
@@ -2006,7 +2006,7 @@ func (s *Server) relistCatalog(ctx context.Context, g *Grant, access string) err
 	if err != nil {
 		return err
 	}
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed), s.mcpKinds(ctx, g, listed)), servedRule
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpClasses(ctx, g, listed)), servedRule
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
@@ -2043,7 +2043,7 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	}
 	listed = served(listed)
 	tools := make([]CatalogTool, 0, len(listed))
-	tools = append(tools, catalogOf(listed, s.mcpReads(r.Context(), g, listed), s.mcpLookups(r.Context(), g, listed), s.mcpKinds(r.Context(), g, listed))...)
+	tools = append(tools, catalogOf(listed, s.mcpClasses(r.Context(), g, listed))...)
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools})
 }
 
@@ -3722,7 +3722,7 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 		return s.failGrant(ctx, g, FailedToolNotOffered, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed), s.mcpKinds(ctx, g, listed)), servedRule
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpClasses(ctx, g, listed)), servedRule
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
 	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)

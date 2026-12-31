@@ -86,7 +86,7 @@ func TestBothListsSayKIFFsClassOfATool(t *testing.T) {
 }
 
 // A vendor's own server, listed after the sign-in, says KIFF's class of each of its tools too, as KIFF answered when it
-// was listed: the class the Card will hold, never one of planque's.
+// was listed: the class the Card will hold, never one of planque's. A tool that takes the operation says none.
 func TestAVendorsOwnListSaysKIFFsClassOfATool(t *testing.T) {
 	e := newEnv(t)
 	id := e.listedGrant()
@@ -94,7 +94,17 @@ func TestAVendorsOwnListSaysKIFFsClassOfATool(t *testing.T) {
 	if err != nil || len(g.Catalog) < 2 {
 		t.Fatalf("the fake vendor's list: %v %v", err, g.Catalog)
 	}
-	first := g.Catalog[0].Name
+	// The first listed tool that takes no operation: a tool that does take one says no class (takesAnOperation).
+	first := ""
+	for _, c := range g.Catalog {
+		if !takesAnOperation(c.InputSchema) {
+			first = c.Name
+			break
+		}
+	}
+	if first == "" {
+		t.Fatalf("the fake vendor lists no tool that takes no operation: %v", g.Catalog)
+	}
 	e.s.classes = classCache{}
 	e.kiff.Classes = map[string]kiff.ToolClass{first: {Class: "money", Floor: "money", ByItself: "within_a_total"}}
 	g.CatalogRule = "an earlier rule" // listed again on its next read
@@ -108,8 +118,9 @@ func TestAVendorsOwnListSaysKIFFsClassOfATool(t *testing.T) {
 	tools, _ := out["tools"].([]any)
 	for _, x := range tools {
 		m, _ := x.(map[string]any)
-		if m["class"] == nil || m["floor"] == nil {
-			t.Errorf("a tool listed with no class of KIFF's: %v", m)
+		schema, _ := json.Marshal(m["input_schema"])
+		if op := takesAnOperation(schema); op != (m["class"] == nil && m["floor"] == nil) {
+			t.Errorf("a tool listed with class %v, taking an operation %v: %v", m["class"], op, m)
 		}
 		if m["name"] == first && (m["class"] != "money" || m["floor"] != "money" || m["by_itself"] != "within_a_total") {
 			t.Errorf("%s isn't as KIFF classed it: %v", first, m)
@@ -141,6 +152,44 @@ func TestASearchBeforeAConnectionNeverSaysAMoneyToolGoesAhead(t *testing.T) {
 	for _, said := range []string{"goes ahead", "go ahead", "by itself", "without asking"} {
 		if strings.Contains(strings.ToLower(string(raw)), said) {
 			t.Errorf("a search before any connection says %q: %s", said, raw)
+		}
+	}
+}
+
+// A vendor's tool that takes the operation as an argument says no class in a list: its class is the operation's, chosen
+// only when it's asked, and the class KIFF gives it with none says what no call of it will be. One that takes none says
+// KIFF's class; both still say whether they're reads, as before. Each of the three names an operation is taken by counts.
+func TestAToolThatTakesAnOperationSaysNoClassInAList(t *testing.T) {
+	e := newEnv(t)
+	id := e.listedGrant()
+	g, err := e.s.loadGrant(context.Background(), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range []string{stripeOperation, "operation", "operation_id"} {
+		e.s.classes = classCache{}
+		e.kiff.Classes = map[string]kiff.ToolClass{
+			"vendor_api_read": {Class: "irreversible", Floor: "read", Unknown: true, ByItself: "never"},
+			"vendor_list":     {Class: "read", Floor: "read", ByItself: "yes"},
+		}
+		listed := []mcpTool{
+			{Name: "vendor_api_read", InputSchema: json.RawMessage(`{"type":"object","properties":{"` + arg + `":{"type":"string"},"params":{"type":"object"}}}`)},
+			{Name: "vendor_list", InputSchema: json.RawMessage(`{"type":"object","properties":{"limit":{"type":"integer"}}}`)},
+		}
+		c := e.s.mcpClasses(context.Background(), g, listed)
+		if k, ok := c.kinds["vendor_api_read"]; ok || k != (ToolKind{}) {
+			t.Errorf("%s: a tool that takes the operation says a class: %+v", arg, k)
+		}
+		if k := c.kinds["vendor_list"]; k != (ToolKind{Class: "read", Floor: "read", ByItself: "yes"}) {
+			t.Errorf("%s: a tool that takes none says %+v; want KIFF's class", arg, k)
+		}
+		if _, ok := c.reads["vendor_api_read"]; !ok || !c.reads["vendor_list"] {
+			t.Errorf("%s: reads %v; want both tools answered, the list a read", arg, c.reads)
+		}
+		cat := catalogOf(listed, c)
+		raw, _ := json.Marshal(cat)
+		if strings.Count(string(raw), `"class":`) != 1 {
+			t.Errorf("%s: the catalog says %s; want a class on the tool that takes no operation alone", arg, raw)
 		}
 	}
 }
