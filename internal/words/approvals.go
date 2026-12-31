@@ -176,6 +176,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s darf Websites nutzen, in einem Browser, den planque nur für ihn betreibt. Jede öffentliche Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
 		TheseSitesF:     "%[1]s darf diese Seiten nutzen, in einem Browser, den planque nur für ihn betreibt: %[2]s. Keine andere Seite; zwischen den Aufrufen wird nichts behalten außer einer Anmeldung, die du selbst machst.\n\n%[1]s darf:\n",
+		SuggestedF:      "%s (für diese Aufgabe vorgeschlagen, nicht von dir genannt)",
 		PageHostsF:      "\nSeiten dieser Websites laden auch Dateien von: %s (Bilder, Skripte, Stile, Schriften, Medien und die eigenen Abrufe der Seite). Dort werden nur Dateien abgerufen: Dort wird keine Seite geöffnet, kein Formular gesendet und nichts zu ihnen hochgeladen.\n",
 		OpensPages:      "öffnet Seiten; füllt selbst nichts aus und sendet selbst nichts",
 		TitleOpen:       "Eine Seite öffnen",
@@ -289,6 +290,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s pourra utiliser des sites web, dans un navigateur que planque fait tourner pour lui seul. N'importe quel site public ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
 		TheseSitesF:     "%[1]s pourra utiliser ces sites, dans un navigateur que planque fait tourner pour lui seul : %[2]s. Aucun autre site ; rien n'est gardé entre les appels, sauf une connexion que vous faites vous-même.\n\n%[1]s pourra :\n",
+		SuggestedF:      "%s (suggéré pour cette tâche, et non indiqué par vous)",
 		PageHostsF:      "\nLes pages de ces sites chargent aussi des fichiers depuis : %s (images, scripts, styles, polices, médias et les lectures propres à la page). Seuls des fichiers y sont récupérés : aucune page n'y est ouverte, aucun formulaire n'y est envoyé et rien n'y est téléversé.\n",
 		OpensPages:      "ouvre des pages ; ne remplit et n'envoie rien lui-même",
 		TitleOpen:       "Ouvrir une page",
@@ -402,6 +404,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s podrá usar sitios web, en un navegador que planque ejecuta solo para él. Cualquier sitio público; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
 		TheseSitesF:     "%[1]s podrá usar estos sitios, en un navegador que planque ejecuta solo para él: %[2]s. Ningún otro sitio; no se guarda nada entre llamadas, salvo un inicio de sesión que hagas tú.\n\n%[1]s podrá:\n",
+		SuggestedF:      "%s (sugerido para esta tarea, no indicado por ti)",
 		PageHostsF:      "\nLas páginas de estos sitios también cargan archivos desde: %s (imágenes, scripts, estilos, fuentes, medios y las lecturas propias de la página). Allí solo se obtienen archivos: no se abre ninguna página allí, no se envía ningún formulario y no se les sube nada.\n",
 		OpensPages:      "abre páginas; no rellena ni envía nada por sí mismo",
 		TitleOpen:       "Abrir una página",
@@ -515,6 +518,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s potrà usare siti web, in un browser che planque esegue solo per lui. Qualsiasi sito pubblico; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
 		TheseSitesF:     "%[1]s potrà usare questi siti, in un browser che planque esegue solo per lui: %[2]s. Nessun altro sito; tra una chiamata e l'altra non si conserva nulla, tranne un accesso che fai tu.\n\n%[1]s potrà:\n",
+		SuggestedF:      "%s (suggerito per questo lavoro, non indicato da te)",
 		PageHostsF:      "\nLe pagine di questi siti caricano anche file da: %s (immagini, script, stili, caratteri, media e le letture proprie della pagina). Da lì si prendono solo file: lì non si apre nessuna pagina, non si invia alcun modulo e non si carica nulla su di loro.\n",
 		OpensPages:      "apre pagine; non compila né invia nulla da sé",
 		TitleOpen:       "Aprire una pagina",
@@ -628,6 +632,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s poderá usar sites, num navegador que planque executa só para ele. Qualquer site público; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
 		TheseSitesF:     "%[1]s poderá usar estes sites, num navegador que planque executa só para ele: %[2]s. Nenhum outro site; nada é guardado entre chamadas, exceto um início de sessão que faça você mesmo.\n\n%[1]s poderá:\n",
+		SuggestedF:      "%s (sugerido para esta tarefa, não indicado por você)",
 		PageHostsF:      "\nAs páginas destes sites também carregam ficheiros de: %s (imagens, scripts, estilos, tipos de letra, multimédia e as leituras da própria página). Só se obtêm ficheiros aí: nenhuma página é aberta aí, nenhum formulário é enviado e nada é carregado para lá.\n",
 		OpensPages:      "abre páginas; não preenche nem envia nada por si",
 		TitleOpen:       "Abrir uma página",
@@ -741,6 +746,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s mag websites gebruiken, in een browser die planque alleen ervoor draait. Elke openbare site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
 		TheseSitesF:     "%[1]s mag deze sites gebruiken, in een browser die planque alleen ervoor draait: %[2]s. Geen andere site; tussen aanroepen wordt niets bewaard behalve een inlog die je zelf doet.\n\n%[1]s mag:\n",
+		SuggestedF:      "%s (voorgesteld voor deze taak, niet door jou genoemd)",
 		PageHostsF:      "\nPagina's van deze sites laden ook bestanden van: %s (afbeeldingen, scripts, stijlen, lettertypen, media en de eigen opvragingen van de pagina). Daar worden alleen bestanden opgehaald: er wordt daar geen pagina geopend, geen formulier verstuurd en niets naartoe geüpload.\n",
 		OpensPages:      "opent pagina's; vult zelf niets in en verstuurt zelf niets",
 		TitleOpen:       "Een pagina openen",
@@ -854,6 +860,7 @@ var approvals = map[string]Approval{
 
 		AnySiteF:        "%[1]s może korzystać ze stron internetowych, w przeglądarce, którą planque uruchamia tylko dla niego. Dowolna publiczna strona; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
 		TheseSitesF:     "%[1]s może korzystać z tych stron, w przeglądarce, którą planque uruchamia tylko dla niego: %[2]s. Żadnej innej strony; między wywołaniami nic nie jest zachowywane poza logowaniem, które zrobisz sam.\n\n%[1]s może:\n",
+		SuggestedF:      "%s (propozycja do tego zadania, nie wskazana przez ciebie)",
 		PageHostsF:      "\nStrony tych witryn wczytują też pliki z: %s (obrazy, skrypty, style, czcionki, multimedia i własne odczyty strony). Stamtąd pobierane są tylko pliki: żadna strona nie jest tam otwierana, żaden formularz nie jest wysyłany i nic nie jest tam przesyłane.\n",
 		OpensPages:      "otwiera strony; sam niczego nie wypełnia ani nie wysyła",
 		TitleOpen:       "Otwórz stronę",
