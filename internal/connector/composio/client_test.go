@@ -494,7 +494,10 @@ func TestCatalogSaysHowEachAppIsSetUpAndWhenARegionWasNotRead(t *testing.T) {
 				`{"slug":"mail","name":"Mail","composio_managed_auth_schemes":["OAUTH2"],"auth_schemes":["OAUTH2","API_KEY"]},` +
 				`{"slug":"keyed","name":"Keyed","auth_schemes":["API_KEY"]},` +
 				`{"slug":"open","name":"Open","no_auth":true},` +
-				`{"slug":"own","name":"Own app","auth_schemes":["OAUTH2"]}`
+				`{"slug":"own","name":"Own app","auth_schemes":["OAUTH2"]},` +
+				// No sign-in of the provider's own, and OAuth2 listed before a key it takes: set up on the owner's pick,
+				// with their key, as an app with a key alone is.
+				`{"slug":"keyorown","name":"Key or own","auth_schemes":["OAUTH2","API_KEY"]}`
 			next := ""
 			if r.URL.Query().Get("search") == "endless" {
 				next = fmt.Sprintf(`,"next_cursor":"p%d"`, pages)
@@ -514,10 +517,10 @@ func TestCatalogSaysHowEachAppIsSetUpAndWhenARegionWasNotRead(t *testing.T) {
 		t.Fatalf("first page: %+v err=%v", first, err)
 	}
 	all, err := c.Catalog(context.Background(), "app", "")
-	if err != nil || len(all.Items) != 5 || all.Partial {
+	if err != nil || len(all.Items) != 6 || all.Partial {
 		t.Fatalf("search: %+v err=%v", all, err)
 	}
-	want := map[string][2]string{"desk": {connector.SetupReady, "OAUTH2"}, "mail": {connector.SetupOnDemand, "OAUTH2"}, "keyed": {connector.SetupOnDemand, "API_KEY"}, "open": {connector.SetupOnDemand, "NO_AUTH"}, "own": {connector.SetupNeedsSetup, "OAUTH2"}}
+	want := map[string][2]string{"desk": {connector.SetupReady, "OAUTH2"}, "mail": {connector.SetupOnDemand, "OAUTH2"}, "keyed": {connector.SetupOnDemand, "API_KEY"}, "open": {connector.SetupOnDemand, "NO_AUTH"}, "own": {connector.SetupNeedsSetup, "OAUTH2"}, "keyorown": {connector.SetupOnDemand, "API_KEY"}}
 	for _, a := range all.Items {
 		if w := want[a.Slug]; a.Setup != w[0] || a.AuthScheme != w[1] || (a.Setup == connector.SetupReady) != (a.AuthConfig != "") {
 			t.Errorf("%s: setup %q scheme %q config %q", a.Slug, a.Setup, a.AuthScheme, a.AuthConfig)

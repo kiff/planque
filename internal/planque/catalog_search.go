@@ -3,6 +3,7 @@ package planque
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sort"
@@ -255,8 +256,12 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errNoKIFFClasses)
 		return
 	}
+	notHere := map[string]bool{}
 	for _, t := range found.Tools {
 		app, ok := found.Apps[t.Toolkit]
+		if ok && provedKey(t.Toolkit) != stripeToolkit && !s.managedAllowed(tenant, t.Toolkit) {
+			notHere[t.Toolkit] = true
+		}
 		// The managed connector's Stripe isn't offered: planque's direct entry
 		// is. Nor is an app this account can't connect
 		// through it (managedAllowed: not on the published list, or reached
@@ -281,6 +286,15 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 	}
 	tools, more := capFound(tools)
 	answer["tools"], answer["more"] = tools, more+found.More
+	// What Coach is told of each app it found, and how many apps it isn't told of since this account can't connect them,
+	// so a "can't be connected" said to a person can be read again later. No account, and none of the search's words.
+	states := map[string]string{}
+	for _, t := range tools {
+		if t.App != "" {
+			states[t.App] = t.AppState
+		}
+	}
+	s.log().InfoContext(r.Context(), "a search of the catalog", slog.Any("apps", states), slog.Int("not_connectable_here", len(notHere)))
 	writeJSON(w, http.StatusOK, withClosed(answer, closed))
 }
 

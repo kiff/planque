@@ -2,7 +2,9 @@ package planque
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
@@ -371,5 +373,51 @@ func TestASearchInAnAppThatMatchesNothingSaysTheAppIsThere(t *testing.T) {
 	e.s.ProofTestTenants = map[string]bool{tenant: true}
 	if out := search("q=share&apps=stripe"); out["unmatched"] != nil {
 		t.Fatalf("a test account's search for Stripe: %v", out)
+	}
+}
+
+// oneToSetUp finds, beside fakeCatalogProvider's apps, one that only an operator's own developer app could sign in to,
+// and one that nobody connects through the provider.
+type oneToSetUp struct{ fakeCatalogProvider }
+
+func (p oneToSetUp) Search(ctx context.Context, q string, apps []string, cursor string) (connector.Search, error) {
+	found, err := p.fakeCatalogProvider.Search(ctx, q, apps, cursor)
+	found.Tools = append(found.Tools, connector.Tool{Slug: "OWN_LIST", Toolkit: "own_app", Name: "List"})
+	found.Apps["own_app"] = connector.App{Slug: "own_app", Name: "Own app", Setup: connector.SetupNeedsSetup}
+	// And one this account can't connect through the provider: somebody's own money, which nothing opens.
+	found.Tools = append(found.Tools, connector.Tool{Slug: "PLAID_LIST", Toolkit: "plaid", Name: "List"})
+	found.Apps["plaid"] = connector.App{Slug: "plaid", Name: "Plaid", Setup: connector.SetupOnDemand}
+	return found, err
+}
+
+// A search of the catalog says, in planque's log, what Coach was told of each app it found, so a person told an app
+// "can't be connected" can be answered later by what planque said; the line names no account and none of the words.
+func TestASearchOfTheCatalogSaysEachAppsStateInTheLog(t *testing.T) {
+	e := newInProcessEnv(t)
+	e.enrol()
+	e.s.Connectors = map[string]connector.Provider{"fake": oneToSetUp{}}
+	var l logLines
+	e.s.Logger = slog.New(slog.NewJSONHandler(&l, nil))
+	if st, out := e.do("GET", "/v1/accounts/"+tenant+"/catalog/tools?q=secretword", nil, nil, "k_setup"); st != 200 {
+		t.Fatalf("search: %d %v", st, out)
+	}
+	var line string
+	for _, b := range strings.Split(l.String(), "\n") {
+		if strings.Contains(b, `"msg":"a search of the catalog"`) {
+			line = b
+		}
+	}
+	var m struct {
+		Apps    map[string]string `json:"apps"`
+		NotHere *int              `json:"not_connectable_here"`
+	}
+	if line == "" || json.Unmarshal([]byte(line), &m) != nil {
+		t.Fatalf("no line for the search: %s", l.String())
+	}
+	if m.Apps["desk_demo"] != "available" || m.Apps["own_app"] != "needs_setup" || m.Apps["plaid"] != "" || m.NotHere == nil || *m.NotHere != 1 {
+		t.Fatalf("the search's line: %s", line)
+	}
+	if strings.Contains(line, tenant) || strings.Contains(line, "secretword") {
+		t.Fatalf("the search's line names the account or the search's words: %s", line)
 	}
 }
