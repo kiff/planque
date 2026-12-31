@@ -157,6 +157,7 @@ func init() {
 		ReviewedFromF:       "\nApstiprinātās darbības ir pārbaudītās definīcijas no %s.",
 		AnySiteF:            "%[1]s drīkst izmantot vietnes pārlūkā, ko planque palaiž tikai tam. Jebkura publiska vietne; starp izsaukumiem netiek saglabāts nekas, izņemot pierakstīšanos, ko veic pats.\n\n%[1]s drīkst:\n",
 		TheseSitesF:         "%[1]s drīkst izmantot šīs vietnes pārlūkā, ko planque palaiž tikai tam: %[2]s. Neviena cita vietne; starp izsaukumiem netiek saglabāts nekas, izņemot pierakstīšanos, ko veic pats.\n\n%[1]s drīkst:\n",
+		SuggestedF:          "%s (ieteikta šim darbam, nevis tevis norādīta)",
 		PageHostsF:          "\nŠo vietņu lapas ielādē failus arī no: %s (attēli, skripti, stili, fonti, multivide un pašas lapas pieprasījumi). No turienes tiek ņemti tikai faili: tur netiek atvērta neviena lapa, netiek nosūtīta neviena veidlapa, un uz tām nekas netiek augšupielādēts.\n",
 		OpensPages:          "atver lapas; pats neko neaizpilda un nesūta",
 		TitleOpen:           "Atvērt lapu",

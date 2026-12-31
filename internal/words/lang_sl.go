@@ -157,6 +157,7 @@ func init() {
 		ReviewedFromF:       "\nOdobrene operacije so pregledane definicije iz %s.",
 		AnySiteF:            "%[1]s sme uporabljati spletna mesta, v brskalniku, ki ga planque zažene samo zanj. Katero koli javno mesto; med klici se nič ne ohrani, razen prijave, ki jo opravite sami.\n\n%[1]s sme:\n",
 		TheseSitesF:         "%[1]s sme uporabljati ta spletna mesta, v brskalniku, ki ga planque zažene samo zanj: %[2]s. Nobeno drugo mesto; med klici se nič ne ohrani, razen prijave, ki jo opravite sami.\n\n%[1]s sme:\n",
+		SuggestedF:          "%s (predlagano za to opravilo, niste ga navedli vi)",
 		PageHostsF:          "\nStrani teh spletnih mest nalagajo datoteke tudi z: %s (slike, skripti, slogi, pisave, mediji in lastna branja strani). Od tam se pridobijo samo datoteke: tam se ne odpre nobena stran, ne pošlje se noben obrazec in nanje se nič ne naloži.\n",
 		OpensPages:          "odpira strani; sam ničesar ne izpolni in ne pošlje",
 		TitleOpen:           "Odpri stran",
