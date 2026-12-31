@@ -130,8 +130,13 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 		e.s.Connectors = map[string]connector.Provider{"composio": p}
 		gr := whoGrant(e, c.toolkit, c.asked, c.got)
 		e.s.nameAccount(context.Background(), gr)
-		// Stripe's own id for the account is kept beside its name, and no other app's answer gives one.
-		if wantID := map[bool]string{true: "acct_1"}[c.toolkit == "stripe"]; gr.Connector.VendorAccount != wantID {
+		// The account's own id or login is kept beside its name, where the app's read gives one: Stripe's id, a login for the
+		// others, and none for an app whose read gives only a display name.
+		var wantID string
+		if f := whoAmI[c.toolkit].ID; f != "" && c.called {
+			wantID = accountNameIn(json.RawMessage(c.answer), []string{f})
+		}
+		if c.toolkit == "stripe" && c.called && wantID != "acct_1" || gr.Connector.VendorAccount != wantID {
 			t.Errorf("%s: the vendor's id %q, want %q", c.name, gr.Connector.VendorAccount, wantID)
 		}
 		if gr.Connector.AccountName != c.want || (len(p.calls) > 0) != c.called {
@@ -171,8 +176,23 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 	gr := whoGrant(e, "github", []string{"user"}, nil)
 	gr.Connector.AccountName = "Demo Shop"
 	e.s.nameAccount(context.Background(), gr)
-	if gr.Connector.AccountName != "Demo Shop" || len(p.calls) != 0 {
-		t.Errorf("a name the provider showed was asked again or replaced: %q, %v", gr.Connector.AccountName, p.calls)
+	// A name the provider showed stays: the app's read is asked once for the login alone, and never replaces it.
+	if gr.Connector.AccountName != "Demo Shop" || gr.Connector.VendorAccount != "other" || len(p.calls) != 1 {
+		t.Errorf("a name the provider showed was replaced, or the login not read once: %q, %q, %v", gr.Connector.AccountName, gr.Connector.VendorAccount, p.calls)
+	}
+	// With the login kept too, nothing is asked again.
+	e.s.nameAccount(context.Background(), gr)
+	if len(p.calls) != 1 {
+		t.Errorf("asked again with the name and login kept: %v", p.calls)
+	}
+	// An app whose read gives only a display name keeps the provider's name and asks nothing.
+	q := &whoProvider{t: t, tools: map[string]connector.Tool{"QUICKBOOKS_GET_COMPANY_INFO": {Slug: "QUICKBOOKS_GET_COMPANY_INFO", Toolkit: "quickbooks", Version: "20300101_00", Name: "company", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}}}
+	e.s.Connectors = map[string]connector.Provider{"composio": q}
+	qb := whoGrant(e, "quickbooks", nil, nil)
+	qb.Connector.AccountName = "Demo Books"
+	e.s.nameAccount(context.Background(), qb)
+	if qb.Connector.AccountName != "Demo Books" || qb.Connector.VendorAccount != "" || len(q.calls) != 0 {
+		t.Errorf("a display-name app: %q, %q, %v", qb.Connector.AccountName, qb.Connector.VendorAccount, q.calls)
 	}
 }
 

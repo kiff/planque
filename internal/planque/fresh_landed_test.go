@@ -30,18 +30,14 @@ func TestTheLandedHashIsTheSharedFiles(t *testing.T) {
 			ListSHA256                  string `json:"list_sha256"`
 		}
 	}
-	if err := json.Unmarshal(raw, &file); err != nil || len(file.Cases) < 4 {
+	if err := json.Unmarshal(raw, &file); err != nil || len(file.Cases) < 5 {
 		t.Fatalf("%d cases, %v", len(file.Cases), err)
 	}
 	for _, c := range file.Cases {
-		mode := c.Mode
-		if mode == "unread" {
-			mode = "" // as planque keeps a mode it couldn't read
-		}
 		if freshMovesSHA256(c.Moves) != c.ListSHA256 {
 			t.Errorf("%s: the list's hash isn't fresh-moves.json's", c.Name)
 		}
-		if got := landedSHA256(c.Account, mode, c.Moves); got != c.SHA256 {
+		if got := landedSHA256(c.Account, c.Mode, c.Moves); got != c.SHA256 {
 			t.Errorf("%s: %s, the file says %s", c.Name, got, c.SHA256)
 		}
 	}
@@ -63,12 +59,12 @@ func phonesLanded(account, mode string, moves []freshMove) string {
 // app's account read gives who, and its balance read gives balance, each an answer as the provider sends it.
 func landedFixture(t *testing.T, who, balance string) (*env, *connectorFixture, *Grant, *Grant) {
 	t.Helper()
-	whoAmI["desk_demo"] = struct {
-		Tools  []string
-		Fields []string
-		Mode   []string
-		ID     string
-	}{Tools: []string{"DESK_DEMO_GET_ME"}, Fields: []string{"name"}, Mode: []string{"DESK_DEMO_GET_BALANCE"}, ID: "id"}
+	entry := whoAmI["stripe"]
+	entry.Tools, entry.Fields, entry.ID, entry.Mode = []string{"DESK_DEMO_GET_ME"}, []string{"name"}, "id", nil
+	if balance != "" {
+		entry.Mode = []string{"DESK_DEMO_GET_BALANCE"}
+	}
+	whoAmI["desk_demo"] = entry
 	t.Cleanup(func() { delete(whoAmI, "desk_demo") })
 	e, f := newConnectorFixture(t)
 	e.tafName = "Refund requests"
@@ -266,12 +262,23 @@ func TestAnotherPersonsYesOverALandedAccountMovesNothing(t *testing.T) {
 	if st, out := signInFresh(t, e, f, first); st != 200 || out["fresh_landed"] == nil {
 		t.Fatalf("confirm: %d %v", st, out)
 	}
+	right := phonesLanded("acct_1Synthetic0A", "live", []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}})
+	// A device that signs for nobody in particular is nobody's yes.
+	d := e.kiff.Devices["dev_phone"]
+	who := d.Subject
+	d.Subject = ""
+	e.kiff.Devices["dev_phone"] = d
+	if st, out := connectLanded(e, first, right); st != 403 || out["code"] != CodeNotTheirSignIn {
+		t.Fatalf("a yes signed for no person: %d %v", st, out)
+	}
+	stillSignedOut(t, e, was, first.ID, second.ID)
+	d.Subject = who
+	e.kiff.Devices["dev_phone"] = d
 	g, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
 	g.SignedInBy = "somebody_else"
 	if err := e.s.saveGrant(context.Background(), g); err != nil {
 		t.Fatal(err)
 	}
-	right := phonesLanded("acct_1Synthetic0A", "live", []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}})
 	if st, out := connectLanded(e, first, right); st != 403 || out["code"] != CodeNotTheirSignIn || out["said"] == nil && out["words"] == nil {
 		t.Fatalf("another person's yes: %d %v", st, out)
 	}
@@ -300,11 +307,58 @@ func TestALandedYesMovesTheListAsItStandsAtTheYes(t *testing.T) {
 		t.Fatalf("a yes over the list as it was: %d %v", st, out)
 	}
 	stillSignedOut(t, e, was, first.ID)
+	// What its person reads is the list as it stands, with the hash the yes is checked against.
+	e.kiff.Keys["k_person"] = kiff.Me{TenantID: tenant, Subject: first.signedInBy()}
+	_, own := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+first.ID, nil, nil, "k_person")
+	served, _ := own["fresh_landed"].(map[string]any)
+	if served == nil || served["landed_sha256"] != phonesLanded("acct_1Synthetic0A", "live", both[:1]) || len(served["list"].([]any)) != 1 {
+		t.Fatalf("read by its person after the list moved: %v", served)
+	}
 	st, out := connectLanded(e, first, phonesLanded("acct_1Synthetic0A", "live", both[:1]))
 	if st != 200 || !slices.Equal(idsOf(out["grants"]), []string{first.ID}) {
 		t.Fatalf("a yes over the list as it is: %d %v", st, out)
 	}
 	if o, _ := e.s.loadGrant(context.Background(), tenant, second.ID); o.Status != StatusNeedsReconnect || o.Connector.Account != "another_account" {
 		t.Fatalf("the one that left the list moved: %s, %q", o.Status, o.Connector.Account)
+	}
+}
+
+// An app without modes is bound by its login, where its read gives no id, and its mode is named "none", never unread.
+func TestAFreshSignInOfAnAppWithoutModesIsBoundByItsLogin(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"id":"someone@example.com","name":"Someone"}},"successful":true}`, "")
+	st, out := signInFresh(t, e, f, first)
+	landed, _ := out["fresh_landed"].(map[string]any)
+	if st != 200 || landed == nil || landed["mode"] != "none" || landed["vendor_account"] != "someone@example.com" {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	right := phonesLanded("someone@example.com", "none", []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}})
+	if st, out := connectLanded(e, first, right); st != 200 || len(idsOf(out["grants"])) != 2 {
+		t.Fatalf("the yes over its login: %d %v", st, out)
+	}
+}
+
+// A held sign-in that was ended since, its connection disconnected, moves nothing on a yes, the right hash or not.
+// Category: authority
+// Attack: a yes kept back and sent after the connection it would bring back was ended
+// Refused: 409 fresh_landed_none, nothing connected
+func TestALandedYesAfterItsConnectionEndedMovesNothing(t *testing.T) {
+	e, f, first, second := landedFixture(t, `{"data":{"response":{"id":"acct_1Synthetic0A","name":"Shop"}},"successful":true}`,
+		`{"data":{"object":"balance","livemode":true},"successful":true}`)
+	if st, out := signInFresh(t, e, f, first); st != 200 || out["fresh_landed"] == nil {
+		t.Fatalf("confirm: %d %v", st, out)
+	}
+	g, _ := e.s.loadGrant(context.Background(), tenant, first.ID)
+	g.Status = StatusDisconnected
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	right := phonesLanded("acct_1Synthetic0A", "live", []freshMove{{ID: first.ID, Taf: "Refund requests"}, {ID: second.ID, Taf: "Win-back offers"}})
+	if st, out := connectLanded(e, first, right); st != 409 || out["code"] != CodeFreshLandedNone {
+		t.Fatalf("a yes after its connection ended: %d %v", st, out)
+	}
+	for _, id := range []string{first.ID, second.ID} {
+		if g, _ := e.s.loadGrant(context.Background(), tenant, id); g.Status == StatusConnected {
+			t.Fatalf("%s connected", id)
+		}
 	}
 }

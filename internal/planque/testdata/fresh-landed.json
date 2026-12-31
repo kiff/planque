@@ -1,5 +1,5 @@
 {
- "about": "The account a held fresh sign-in landed on, as planque serves it (fresh_landed) and a phone draws it, and the hash its person's yes over it signs (landed_sha256): sha256 in lowercase hex of the JCS bytes (RFC 8785) of one object, {\"account\": the vendor's own id for the account, \"list\": the hash of the connections it moves (fresh-moves.json), \"mode\": \"live\", \"test\" or \"unread\"}. The account's name is shown and never hashed, since two accounts can share one. planque and every phone that draws it read this file, byte for byte.",
+ "about": "The account a held fresh sign-in landed on, as planque serves it (fresh_landed) and a phone draws it, and the hash its person's yes over it signs (landed_sha256): sha256 in lowercase hex of the JCS bytes (RFC 8785) of one object, {\"account\": the vendor's own id for the account, or its login where the app's read gives no id, \"list\": the hash of the connections it moves (fresh-moves.json), \"mode\": \"live\" or \"test\", \"unread\" for an app with modes that didn't say, \"none\" for an app without}. A display name is shown and never hashed, since two accounts can share one. planque and every phone that draws it read this file, byte for byte.",
  "cases": [
   {
    "name": "one connection, a test account",
@@ -60,6 +60,19 @@
    ],
    "list_sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30",
    "sha256": "84e5acaeb5a97274cbed3e2c8bddfbcd875c13f82ec62ff4a07dd7108c56d977"
+  },
+  {
+   "name": "an app without modes, bound by its login",
+   "account": "someone@example.com",
+   "mode": "none",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    }
+   ],
+   "list_sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30",
+   "sha256": "fced12e2d55f4b39543db2eec49bee57c10d15e55065cbecb61c6ba03388e544"
   }
  ]
 }

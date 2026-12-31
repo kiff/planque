@@ -1884,7 +1884,7 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 		v.FreshMoves = s.freshMovesFor(r.Context(), g)
 		v.FreshMovesSHA256 = freshMovesSHA256(v.FreshMoves)
 		if g.FreshLanded != nil {
-			v.FreshLanded = g.FreshLanded.view()
+			v.FreshLanded = s.landedView(r.Context(), g)
 		}
 	}
 	writeJSON(w, http.StatusOK, v)

@@ -24,19 +24,21 @@ var whoAmI = map[string]struct {
 	Tools  []string
 	Fields []string
 	Mode   []string
-	// ID is the field of the account read's answer that is the vendor's own id for the account (VendorAccount).
+	// ID is the field of the account read's answer that tells the account apart, one account's alone: the vendor's own id
+	// for it, or its login (an address, a username), never a display name, which two accounts can share (VendorAccount).
+	// An app with none in its read can't have a sign-in bound to its account by a yes.
 	ID string
 }{
 	"stripe":         {Tools: []string{"STRIPE_GET_ACCOUNT"}, Fields: []string{"display_name", "email"}, Mode: []string{"STRIPE_RETRIEVE_BALANCE"}, ID: "id"},
-	"linkedin":       {Tools: []string{"LINKEDIN_GET_MY_INFO", "LINKEDIN_WHO_AM_I"}, Fields: []string{"email", "name", "localizedFirstName localizedLastName", "given_name family_name"}},
-	"googledrive":    {Tools: []string{"GOOGLEDRIVE_GET_ABOUT"}, Fields: []string{"emailAddress", "displayName"}},
-	"googlecalendar": {Tools: []string{"GOOGLECALENDAR_GET_CURRENT_USER"}, Fields: []string{"email", "emailAddress"}},
-	"outlook":        {Tools: []string{"OUTLOOK_GET_PROFILE"}, Fields: []string{"mail", "userPrincipalName", "displayName"}},
-	"github":         {Tools: []string{"GITHUB_GET_THE_AUTHENTICATED_USER"}, Fields: []string{"login"}},
-	"typeform":       {Tools: []string{"TYPEFORM_GET_ABOUT_ME"}, Fields: []string{"email", "alias"}},
-	"asana":          {Tools: []string{"ASANA_GET_CURRENT_USER"}, Fields: []string{"email", "name"}},
-	"airtable":       {Tools: []string{"AIRTABLE_GET_USER_INFO"}, Fields: []string{"email"}},
-	"calendly":       {Tools: []string{"CALENDLY_GET_USER"}, Fields: []string{"email", "name"}},
+	"linkedin":       {Tools: []string{"LINKEDIN_GET_MY_INFO", "LINKEDIN_WHO_AM_I"}, Fields: []string{"email", "name", "localizedFirstName localizedLastName", "given_name family_name"}, ID: "email"},
+	"googledrive":    {Tools: []string{"GOOGLEDRIVE_GET_ABOUT"}, Fields: []string{"emailAddress", "displayName"}, ID: "emailAddress"},
+	"googlecalendar": {Tools: []string{"GOOGLECALENDAR_GET_CURRENT_USER"}, Fields: []string{"email", "emailAddress"}, ID: "email"},
+	"outlook":        {Tools: []string{"OUTLOOK_GET_PROFILE"}, Fields: []string{"mail", "userPrincipalName", "displayName"}, ID: "userPrincipalName"},
+	"github":         {Tools: []string{"GITHUB_GET_THE_AUTHENTICATED_USER"}, Fields: []string{"login"}, ID: "login"},
+	"typeform":       {Tools: []string{"TYPEFORM_GET_ABOUT_ME"}, Fields: []string{"email", "alias"}, ID: "email"},
+	"asana":          {Tools: []string{"ASANA_GET_CURRENT_USER"}, Fields: []string{"email", "name"}, ID: "email"},
+	"airtable":       {Tools: []string{"AIRTABLE_GET_USER_INFO"}, Fields: []string{"email"}, ID: "email"},
+	"calendly":       {Tools: []string{"CALENDLY_GET_USER"}, Fields: []string{"email", "name"}, ID: "email"},
 	"quickbooks":     {Tools: []string{"QUICKBOOKS_GET_COMPANY_INFO"}, Fields: []string{"CompanyName", "LegalName"}},
 }
 
@@ -228,3 +230,7 @@ func (s *Server) readMode(ctx context.Context, g *Grant) {
 		}
 	}
 }
+
+// hasModes says the app's accounts work in test or live mode (its who-am-I entry reads the mode): a sign-in of it is bound
+// by its account's id and its mode together, never by a name.
+func hasModes(toolkit string) bool { return len(whoAmI[strings.ToLower(toolkit)].Mode) > 0 }

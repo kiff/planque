@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,7 +31,8 @@ const (
 type freshLanded struct {
 	// VendorAccount is the vendor's own id for the account the sign-in landed on (ConnectorState.VendorAccount).
 	VendorAccount string `json:"vendor_account,omitempty"`
-	// Mode is its mode as read at confirm, "live" or "test"; empty where it couldn't be read, never taken as test.
+	// Mode is its mode as the yes names it (landedMode): "live" or "test" as read at confirm, "unread" where an app with
+	// modes didn't say, never taken as test, and "none" for an app without modes.
 	Mode string `json:"mode,omitempty"`
 	// Name is the account's name, for its person to read on the yes: never logged.
 	Name string `json:"name,omitempty"`
@@ -40,19 +42,23 @@ type freshLanded struct {
 	Until time.Time `json:"until"`
 }
 
-// landedMode is a mode as the yes names it: one that couldn't be read is a value of its own, never left out.
-func landedMode(mode string) string {
-	if mode == "" {
+// landedMode is a mode as the yes names it: for an app with modes, one that couldn't be read is a value of its own, never
+// left out and never test; an app without modes has "none".
+func landedMode(mode string, modes bool) string {
+	switch {
+	case !modes:
+		return "none"
+	case mode == "":
 		return "unread"
 	}
 	return mode
 }
 
 // landedSHA256 is the hash a yes over the account a fresh sign-in landed on names: sha256, lowercase hex, of the JCS bytes
-// of {"account": the vendor's id, "list": the list's hash (freshMovesSHA256), "mode": its mode (landedMode)}. Every phone
-// works it out from what it drew (testdata/fresh-landed.json).
+// of {"account": the vendor's id or login (VendorAccount), "list": the list's hash (freshMovesSHA256), "mode": its mode as
+// the yes names it (landedMode)}. Every phone works it out from what it drew (testdata/fresh-landed.json).
 func landedSHA256(account, mode string, list []freshMove) string {
-	b, err := json.Marshal(map[string]string{"account": account, "list": freshMovesSHA256(list), "mode": landedMode(mode)})
+	b, err := json.Marshal(map[string]string{"account": account, "list": freshMovesSHA256(list), "mode": mode})
 	if err != nil {
 		return ""
 	}
@@ -64,17 +70,35 @@ func landedSHA256(account, mode string, list []freshMove) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// landedView is the account a held fresh sign-in landed on, as its person's own session reads it on the grant.
+// landedView is the account a held fresh sign-in landed on, as its person's own session reads it on the grant, with the
+// list its yes moves as it stands now and the hash over them. A list that can't be read now is served with no hash: the
+// yes can't be given over it, and the app says try again.
 type landedView struct {
-	AccountName   string    `json:"account_name,omitempty"`
-	VendorAccount string    `json:"vendor_account,omitempty"`
-	Mode          string    `json:"mode"`
-	LandedSHA256  string    `json:"landed_sha256"`
-	Until         time.Time `json:"until"`
+	AccountName   string      `json:"account_name,omitempty"`
+	VendorAccount string      `json:"vendor_account,omitempty"`
+	Mode          string      `json:"mode"`
+	List          []freshMove `json:"list"`
+	LandedSHA256  string      `json:"landed_sha256,omitempty"`
+	Until         time.Time   `json:"until"`
 }
 
-func (l *freshLanded) view() *landedView {
-	return &landedView{AccountName: l.Name, VendorAccount: l.VendorAccount, Mode: landedMode(l.Mode), LandedSHA256: landedSHA256(l.VendorAccount, l.Mode, l.List), Until: l.Until}
+// landedNow is what a held fresh sign-in's yes moves as it stands now: the connections that still move (freshMovesRead),
+// of those its hold was given for. The view and the yes both go by it, so what's served is what's checked.
+func (s *Server) landedNow(ctx context.Context, g *Grant) ([]freshMove, error) {
+	moves, err := s.freshMovesRead(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	return onList(moves, g.FreshLanded.List), nil
+}
+
+func (s *Server) landedView(ctx context.Context, g *Grant) *landedView {
+	l := g.FreshLanded
+	v := &landedView{AccountName: l.Name, VendorAccount: l.VendorAccount, Mode: l.Mode, List: l.List, Until: l.Until}
+	if moves, err := s.landedNow(ctx, g); err == nil {
+		v.List, v.LandedSHA256 = moves, landedSHA256(l.VendorAccount, l.Mode, moves)
+	}
+	return v
 }
 
 // onList keeps of moves those the list names, in moves' order.
@@ -85,8 +109,8 @@ func onList(moves, list []freshMove) []freshMove {
 }
 
 // holdFresh holds a fresh sign-in at its confirm: the account it landed on is kept with the list its first yes named, and
-// nothing moves. One whose app's read gave no id of the vendor's for the account can't be bound by a yes, since a name
-// can be two accounts', so it moves nothing at all: its person connects the app again plainly.
+// nothing moves. One whose app's read gave neither the vendor's id for the account nor its login can't be bound by a yes,
+// since a display name can be two accounts', so it moves nothing at all: its person connects the app again plainly.
 func (s *Server) holdFresh(w http.ResponseWriter, r *http.Request, g *Grant) {
 	ctx := r.Context()
 	moves, err := s.freshMovesRead(ctx, g)
@@ -106,7 +130,8 @@ func (s *Server) holdFresh(w http.ResponseWriter, r *http.Request, g *Grant) {
 		writeCoded(w, http.StatusConflict, CodeFreshLandedUnnamed, "the account this sign-in landed on can't be named, so nothing was moved: connect the app again")
 		return
 	}
-	g.FreshLanded = &freshLanded{VendorAccount: g.Connector.VendorAccount, Mode: g.Connector.Mode, Name: g.Connector.AccountName, List: moves, Until: s.now().Add(freshLandedWait)}
+	g.FreshLanded = &freshLanded{VendorAccount: g.Connector.VendorAccount, Mode: landedMode(g.Connector.Mode, hasModes(g.Request.Connector.Toolkit)),
+		Name: g.Connector.AccountName, List: moves, Until: s.now().Add(freshLandedWait)}
 	// The hold ends as a sign-in not confirmed in time does: by then the sweep ends the new sign-in (endNewSignIn), and
 	// the connection waits signed out as it was. No code goes with it, so no confirm can take it up again.
 	g.ConfirmBy = g.FreshLanded.Until
@@ -116,7 +141,7 @@ func (s *Server) holdFresh(w http.ResponseWriter, r *http.Request, g *Grant) {
 		return
 	}
 	v := s.view(r, g)
-	v.FreshLanded = g.FreshLanded.view()
+	v.FreshLanded = s.landedView(ctx, g)
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -149,10 +174,11 @@ func (s *Server) connectLanded(w http.ResponseWriter, r *http.Request, sr signed
 	}
 	lang, _ := speech(r, g)
 	switch {
-	case g.FreshLanded == nil:
+	case g.FreshLanded == nil || g.Status != StatusSignedIn || !g.Reconnect || g.FreshFrom == "":
+		// Only a fresh sign-in held as it was: one ended, disconnected or signed out since moves nothing.
 		writeCoded(w, http.StatusConflict, CodeFreshLandedNone, "no sign-in of this connection waits for a yes over its account")
 		return
-	case g.isSomebodyElses(sr.approval.Subject):
+	case sr.approval.Subject == "" || sr.approval.Subject != g.signedInBy():
 		// Only the person whose connection it is moves it, as with its first yes.
 		writeWorded(w, http.StatusForbidden, CodeNotTheirSignIn, errNotTheirSignIn.Error(), words.NotYourSignInIn(lang))
 		return
@@ -174,12 +200,11 @@ func (s *Server) connectLanded(w http.ResponseWriter, r *http.Request, sr signed
 		writeCoded(w, http.StatusGone, CodeFreshLandedExpired, "the yes came after its sign-in stopped waiting: nothing was moved; sign in again")
 		return
 	}
-	moves, err := s.freshMovesRead(r.Context(), g)
+	moves, err := s.landedNow(r.Context(), g)
 	if err != nil {
 		writeCoded(w, http.StatusServiceUnavailable, CodeFreshListUnsigned, "the connections this yes would bring back couldn't be read: nothing was moved; try again")
 		return
 	}
-	moves = onList(moves, g.FreshLanded.List)
 	if req.LandedSHA256 == "" || landedSHA256(g.FreshLanded.VendorAccount, g.FreshLanded.Mode, moves) != req.LandedSHA256 {
 		writeCoded(w, http.StatusConflict, CodeFreshLandedChanged, "the account, its mode or the connections this yes names aren't the ones it landed on now: nothing was moved")
 		return
