@@ -1,6 +1,7 @@
 package planque
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -79,5 +80,40 @@ func TestBothListsSayKIFFsClassOfATool(t *testing.T) {
 	}
 	if !seen {
 		t.Fatalf("a tool KIFF doesn't know isn't found: %v", out)
+	}
+}
+
+// A vendor's own server, listed after the sign-in, says KIFF's class of each of its tools too, as KIFF answered when it
+// was listed: the class the Card will hold, never one of planque's.
+func TestAVendorsOwnListSaysKIFFsClassOfATool(t *testing.T) {
+	e := newEnv(t)
+	id := e.listedGrant()
+	g, err := e.s.loadGrant(context.Background(), tenant, id)
+	if err != nil || len(g.Catalog) < 2 {
+		t.Fatalf("the fake vendor's list: %v %v", err, g.Catalog)
+	}
+	first := g.Catalog[0].Name
+	e.s.classes = classCache{}
+	e.kiff.Classes = map[string]kiff.ToolClass{first: {Class: "money", Floor: "money", ByItself: "within_a_total"}}
+	g.CatalogRule = "an earlier rule" // listed again on its next read
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	st, out := e.do("GET", "/v1/accounts/"+tenant+"/grants/"+id+"/catalog", nil, nil, "k_setup")
+	if st != http.StatusOK {
+		t.Fatalf("the grant's catalog: %d %v", st, out)
+	}
+	tools, _ := out["tools"].([]any)
+	for _, x := range tools {
+		m, _ := x.(map[string]any)
+		if m["class"] == nil || m["floor"] == nil {
+			t.Errorf("a tool listed with no class of KIFF's: %v", m)
+		}
+		if m["name"] == first && (m["class"] != "money" || m["floor"] != "money" || m["by_itself"] != "within_a_total") {
+			t.Errorf("%s isn't as KIFF classed it: %v", first, m)
+		}
+	}
+	if len(tools) != len(g.Catalog) {
+		t.Fatalf("listed %d of %d", len(tools), len(g.Catalog))
 	}
 }

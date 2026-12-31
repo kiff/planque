@@ -25,7 +25,9 @@ type foundTool struct {
 	Description string `json:"description,omitempty"`
 	ReadOnly    bool   `json:"read_only"`
 	// ToolKind is KIFF's class of a managed tool, as its classing answered before any sign-in: what a first card can ask
-	// about. None for a vendor's own sign-in found as the app, which lists its tools once connected.
+	// about. None for a reviewed entry's tool, nor a vendor's own sign-in found as the app: planque holds no definition of
+	// those that KIFF classes from until the vendor lists them, once connected, and a class read from a name alone could
+	// differ from the one after. Never guessed.
 	ToolKind
 	// SignIn marks planque's own sign-in entry for a vendor (stripe):
 	// it has no tools until the owner signs in, so it's found as the app

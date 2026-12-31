@@ -240,6 +240,22 @@ func (s *Server) mcpReads(ctx context.Context, g *Grant, listed []mcpTool) map[s
 	return out
 }
 
+// mcpKinds is KIFF's class of each of g's server's listed tools, by name, as listed (toolKindOf): KIFF's classes, kept from
+// mcpReads, so the list after a sign-in says what the Card will. One KIFF didn't answer says nothing.
+func (s *Server) mcpKinds(ctx context.Context, g *Grant, listed []mcpTool) map[string]ToolKind {
+	in := make([]kiff.ClassifyTool, len(listed))
+	for i, t := range listed {
+		in[i] = s.mcpClassify(g, t)
+	}
+	out := map[string]ToolKind{}
+	if classes, answered := s.classesOf(ctx, g.Tenant, in); answered {
+		for i, c := range classes {
+			out[listed[i].Name] = toolKindOf(c)
+		}
+	}
+	return out
+}
+
 // mcpLookups says which of g's server's listed tools are money lookups
 // (lookupOf), by name, as listed: KIFF's classes, kept from mcpReads.
 func (s *Server) mcpLookups(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
