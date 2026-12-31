@@ -73,6 +73,7 @@ type Approval struct {
 	// A browser.
 	AnySiteF    string // the taf, opening a sentence
 	TheseSitesF string // the taf, opening a sentence, then the sites
+	SuggestedF  string // one of the sites, which the agent setting the taf up suggested rather than the owner named: the site
 	PageHostsF  string // the hosts the sites' pages load their assets from (a line of its own, after TheseSitesF)
 	OpensPages  string // browse_open: it opens pages, so never "reads only"
 	// A browser tool's title, planque's own, in the owner's language: the

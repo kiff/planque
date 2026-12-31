@@ -17,13 +17,17 @@ func TestASuggestedSiteIsKeptAsOneOfTheSites(t *testing.T) {
 	if s, _ := b["suggested"].([]any); len(s) != 1 || s[0] != "track.example" {
 		t.Errorf("suggested: %v", b)
 	}
+	// The owner's words, which their device signs, say which site was suggested, and leave the one they named as it is.
+	if text, _ := out["text"].(string); !strings.Contains(text, "shop.example, track.example (suggested for this job, not named by you)") {
+		t.Errorf("the owner's words don't mark the suggested site:\n%s", text)
+	}
 	// One the owner named alone carries no mark.
 	st, out = e.ask(map[string]any{"browser": map[string]any{"sites": []string{"shop.example"}}, "tools": []map[string]any{{"tool": "browse_open", "title": "Browse open", "read_only": true}}})
 	if st != 201 {
 		t.Fatalf("named: %d %v", st, out)
 	}
-	if b := out["request"].(map[string]any)["browser"].(map[string]any); b["suggested"] != nil {
-		t.Errorf("a named site is marked: %v", b)
+	if b := out["request"].(map[string]any)["browser"].(map[string]any); b["suggested"] != nil || strings.Contains(out["text"].(string), "suggested") {
+		t.Errorf("a named site is marked: %v", out)
 	}
 	// A suggestion is one owner's registrable domain, by the Public Suffix List and its private section: a host under
 	// one is refused with the domain to suggest, and a person's own page on a shared host stands for itself alone.
