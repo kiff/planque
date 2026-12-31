@@ -18,9 +18,10 @@ import (
 	"unicode"
 )
 
-// linkLeftOut stands in free text for a link that lets its holder in, so the taf knows one was there and
-// never what it was.
-const linkLeftOut = holeOpens + " link left out: anyone who has it could get in" + holeCloses
+// linkLeftOut stands in free text for a link that may let its holder in, so the taf knows one was there and
+// never what it was. It says only what planque knows: the link's shape was judged, never what it opens. It says nothing of
+// the values around it, which stay as the answer gave them.
+const linkLeftOut = holeOpens + " link left out: anyone who has it might get in" + holeCloses
 
 // holeOpens and holeCloses mark planque's words where a link was, in any language: nobody writes these two characters
 // together (mathematics has "⟦" alone), so a write that holds them holds the hole.

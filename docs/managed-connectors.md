@@ -526,7 +526,7 @@ KIFF's mark, and KIFF is told it writes.
 **A link that lets its holder in is left out of what a taf looks up or reads** (`internal/planque/entry_links.go`), on each
 way an app answers: a managed app, a vendor's own server, an API with a key. A mail, a
 note or an event can hold one: a password reset, "sign in with this link", a signed file, a meeting's password. It's left out
-of the answer, and the taf reads "⟦✂ link left out: anyone who has it could get in⟧" in its place. It's read
+of the answer, and the taf reads "⟦✂ link left out: anyone who has it might get in⟧" in its place. It's read
 from the link's shape, for every app and in every language, never from a word around it, the app's name or what somebody
 called a parameter:
 
