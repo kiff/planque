@@ -2100,7 +2100,8 @@ func (s *Server) freshConnector(r *http.Request, g *Grant) ([]string, error) {
 			continue
 		}
 		o.Connector = &ConnectorState{User: g.Connector.User, Session: g.Connector.Session, Account: g.Connector.Account, Tools: o.Connector.Tools,
-			AccountName: g.Connector.AccountName, Granted: g.Connector.Granted, Mode: g.Connector.Mode, ModeSeenAt: g.Connector.ModeSeenAt}
+			AccountName: g.Connector.AccountName, VendorAccount: g.Connector.VendorAccount, Granted: g.Connector.Granted, Mode: g.Connector.Mode,
+			ModeSeenAt: g.Connector.ModeSeenAt}
 		o.Request.Connector.Account = g.Connector.Account
 		if o.Digest, err = digest(o.Request); err != nil {
 			s.log().WarnContext(ctx, "fresh sign-in: a connection wasn't moved", slog.String("grant", o.ID), logerr.Err(err))

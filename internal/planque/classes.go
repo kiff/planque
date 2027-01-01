@@ -308,6 +308,20 @@ func (t ToolRequest) classedSchema(vendor json.RawMessage) json.RawMessage {
 	if json.Unmarshal(t.schemaOver(vendor), &schema) != nil {
 		return t.schemaOver(vendor)
 	}
+	// Each argument the request gave no words for is classed by the vendor's own description of its field, as KIFF classes
+	// the whole tool by them: a search's query said to be a search is a read, where a bare query could be a document to run.
+	// Only KIFF reads these: the schema the agent is served keeps the request's words alone (schemaOver).
+	if props, _ := schema["properties"].(map[string]any); props != nil {
+		for name, a := range t.Arguments {
+			p, _ := props[name].(map[string]any)
+			if _, has := p["description"]; p == nil || has {
+				continue
+			}
+			if d := vendorDescription(vendor, a.Path); d != "" {
+				p["description"] = d
+			}
+		}
+	}
 	for _, path := range slices.Sorted(maps.Keys(t.Fixed)) {
 		parts, ok := pathParts(path)
 		if !ok {

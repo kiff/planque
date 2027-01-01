@@ -2755,10 +2755,15 @@ func (s *Server) recordRefused(ctx context.Context, g *Grant, page browser.Page)
 	return r
 }
 
+// siteRefusedEnd is what's so once a site refused: the job's result whole in the same run means its person is told what
+// was found and handed what's theirs, never left with a page that turned the browser away. Said as a fact, never as an
+// order, and naming no site, carrier or status.
+const siteRefusedEnd = " Nothing on this page was read. The address the person approved is theirs: it may be given to them to open themselves, with what was found before it."
+
 // refusedBySite answers a call a site refused: the site's answer stands. The
 // taf stops, and nothing moves it to another browser to get past it.
 func refusedBySite(r RefusedSite, sent bool) map[string]any {
-	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way", sent)
+	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way."+siteRefusedEnd, sent)
 	res["structuredContent"].(map[string]any)["site"] = r.Site
 	res["structuredContent"].(map[string]any)["why"] = r.Why
 	return res

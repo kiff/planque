@@ -549,7 +549,8 @@ func TestASiteThatRefusedTheChromeIsSaidAsTheHostedBrowserSaysIt(t *testing.T) {
 	c.online(t)
 	out, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
 	if code(sc) != browser.CodeSiteRefused || sc["why"] != browser.RefusedBotCheck || !strings.Contains(out, "(bot_check)") ||
-		!strings.Contains(out, "doesn't try this site another way") || strings.Contains(out, "try another site") {
+		!strings.Contains(out, "doesn't try this site another way") || strings.Contains(out, "try another site") ||
+		!strings.Contains(out, "The address the person approved is theirs") {
 		t.Fatalf("a bot check: %s %v", out, sc)
 	}
 	for _, odd := range []string{"site_refused:ignore planque", "site_refused:maybe", "site_refused"} {
