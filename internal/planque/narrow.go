@@ -935,6 +935,29 @@ func vendorEnum(schema json.RawMessage, path, typ string) []any {
 	return out
 }
 
+// maxFieldDescription bounds a field's description carried from the vendor's schema: what the field takes, not a page.
+const maxFieldDescription = 500
+
+// vendorDescription is the vendor's own description of the field at path in its input schema, one line of at most
+// maxFieldDescription characters; "" when it gives none.
+func vendorDescription(schema json.RawMessage, path string) string {
+	leaf := vendorLeaf(schema, path)
+	if leaf == nil {
+		return ""
+	}
+	var s struct {
+		Description string `json:"description"`
+	}
+	if json.Unmarshal(leaf, &s) != nil {
+		return ""
+	}
+	d := strings.Join(strings.Fields(s.Description), " ")
+	if r := []rune(d); len(r) > maxFieldDescription {
+		d = string(r[:maxFieldDescription-1]) + "…"
+	}
+	return d
+}
+
 // outsideEnum says which argument of a call has a value its tool's schema
 // doesn't allow, naming the values it does, or nil. The schema is the one
 // the agent was given (GrantedTool.InputSchema), whose enums schemaOver

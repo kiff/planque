@@ -192,3 +192,46 @@ func refusedBy(t *testing.T, raw json.RawMessage) (by, code string, sent bool) {
 	}
 	return r.Structured.RefusedBy, r.Structured.Code, r.Structured.Sent
 }
+
+// A narrowed argument is classed by the vendor's own words for the field where the request gave none, as KIFF classes the
+// whole tool (a mail search's query, said to be a search, is a read; a bare query could be a document to run), and the
+// agent is never served them: its schema keeps the request's words alone. The request's own words win, in its
+// description or in an array's or object's own schema; a vendor's are made one bounded line; none on either side leaves
+// none.
+func TestANarrowedArgumentKeepsTheVendorsWordsWhereTheRequestGivesNone(t *testing.T) {
+	vendor := json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Gmail search query,\n  e.g. from:shop newer_than:7d"},"page":{"type":"integer"}}}`)
+	read := func(tr ToolRequest, over json.RawMessage) map[string]any {
+		var s struct {
+			Properties map[string]map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(tr.classedSchema(over), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s.Properties["query"]
+	}
+	bare := ToolRequest{Tool: "GMAIL_FETCH_EMAILS", Arguments: map[string]Argument{"query": {Path: "query", Type: "string"}}}
+	if got := read(bare, vendor)["description"]; got != "Gmail search query, e.g. from:shop newer_than:7d" {
+		t.Fatalf("the vendor's words, as KIFF classes it: %v", got)
+	}
+	if got := read(bare, nil)["description"]; got != nil {
+		t.Fatalf("no vendor schema, yet described: %v", got)
+	}
+	said := bare
+	said.Arguments = map[string]Argument{"query": {Path: "query", Type: "string", Description: "Words to look for in the order mails"}}
+	if got := read(said, vendor)["description"]; got != "Words to look for in the order mails" {
+		t.Fatalf("the request's own words: %v", got)
+	}
+	long := json.RawMessage(`{"properties":{"query":{"type":"string","description":"` + strings.Repeat("x", maxFieldDescription+10) + `"}}}`)
+	if got, _ := read(bare, long)["description"].(string); len([]rune(got)) != maxFieldDescription {
+		t.Fatalf("a long description kept at %d characters", len([]rune(got)))
+	}
+	// The agent's schema never carries the vendor's words: only KIFF classes by them.
+	if served := string(bare.schemaOver(vendor)); strings.Contains(served, "Gmail search query") {
+		t.Fatalf("the agent is served the vendor's words: %s", served)
+	}
+	// An object argument whose own schema describes it keeps that description.
+	obj := ToolRequest{Tool: "T", Arguments: map[string]Argument{"query": {Path: "query", Type: "object", Schema: json.RawMessage(`{"type":"object","description":"Only the shipping address","properties":{}}`)}}}
+	if got := read(obj, vendor)["description"]; got != "Only the shipping address" {
+		t.Fatalf("an object's own description: %v", got)
+	}
+}
