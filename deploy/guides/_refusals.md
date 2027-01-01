@@ -29,9 +29,7 @@ title):
   table below). Nothing to undo.
 - **"Refused by the site: …":** a website turned the taf's browser away.
   The site got that page's address and nothing more, and nothing of the
-  page was read. Don't try that site
-  another way. Tell the owner plainly that the site refused, and where the
-  answer ends with an address, give it to them as it is.
+  page was read. Tell the owner plainly that the site refused.
 - **"{app} refused it (it answered 403): …"** (or {app}'s address in place of
   its name, "refused it (403)" or "returned an error"): {app} itself refused
   the call, with its status and its own reason. The table above says what
