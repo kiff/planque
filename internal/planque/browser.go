@@ -2770,7 +2770,7 @@ func siteRefusedEnd(address string) string {
 
 // lookAddress is the address a refused call hands back to its person, told as every answer tells an address (toldURL): a
 // masked part stays masked, and what the taf sent is kept as it wrote it. It is the one a look at a page (browse_open, browse_read)
-// was asked to open, which its person read and approved. A step, a send, a checkout or a pay hands back none, since its
+// was asked to open, whether or not its person was asked first. A step, a send, a checkout or a pay hands back none, since its
 // page's link can carry a session or a payment's reference: it says it was refused, and its person starts it again through
 // its own held step. Only a call that sent nothing to the site reaches it: a refused step after others ran passes none.
 func lookAddress(tool, url string) string {
