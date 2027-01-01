@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +53,11 @@ type BrowserRequest struct {
 	// Sites, when given, are the only hosts (and their subdomains) the
 	// browser opens. Empty: any public site.
 	Sites []string `json:"sites,omitempty"`
+	// Suggested are the sites, each one of Sites, that the agent setting it up suggested for the job rather than the
+	// owner named: what it knows for a carrier or shop it named, never a host spelled in what it read. The owner's card
+	// shows each as its suggestion, whole, before their yes, which makes it theirs; planque opens it as any other site.
+	// Each is a registrable domain (RegistrableDomain), so its subdomains are its owner's.
+	Suggested []string `json:"suggested,omitempty"`
 	// Currency is the only currency browse_pay pays in (ISO 4217): a
 	// checkout in another is never paid. Required when browse_pay is
 	// among the tools.
@@ -351,6 +357,29 @@ func browserAsk(b *BrowserRequest, asked []ToolRequest, hand, hostedHand, pay, f
 		return nil, nil, nil, "browser.sites is required: a browser reaches only the sites listed"
 	}
 	b.Sites = sites
+	suggested := make([]string, 0, len(b.Suggested))
+	for _, s := range b.Suggested {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if !slices.Contains(sites, s) {
+			return nil, nil, nil, "browser.suggested: " + strconv.Quote(s) + " isn't among browser.sites: each suggested site is one of the sites, as the card shows it"
+		}
+		// What the owner signs is one owner's domain, by the Public Suffix List with its private section: never a host
+		// under it, and never a shared one (CheckSite refuses those as sites already).
+		if reg, ok := browser.RegistrableDomain(s); !ok || reg != s {
+			why := "browser.suggested: " + strconv.Quote(s) + " isn't a registrable domain: a suggested site is the domain its owner registered"
+			if ok {
+				why += ", here " + strconv.Quote(reg)
+			}
+			return nil, nil, nil, why
+		}
+		if !slices.Contains(suggested, s) {
+			suggested = append(suggested, s)
+		}
+	}
+	b.Suggested = nil
+	if len(suggested) > 0 {
+		b.Suggested = suggested
+	}
 	if len(b.Acts) > 0 && b.Driver != DriverExtension {
 		return nil, nil, nil, "browser.acts goes only with the owner's Chrome (browser.driver \"extension\")"
 	}
@@ -569,13 +598,21 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 		b = &BrowserRequest{}
 	}
 	var out strings.Builder
+	// A site the agent suggested is said to be one, beside its name, so the owner signs for it knowing it wasn't theirs.
+	sites := make([]string, len(b.Sites))
+	for i, site := range b.Sites {
+		sites[i] = site
+		if slices.Contains(b.Suggested, site) {
+			sites[i] = fmt.Sprintf(w.SuggestedF, site)
+		}
+	}
 	switch {
 	case b.Driver == DriverExtension:
-		fmt.Fprintf(&out, w.ChromeSitesF, w.ThisTafFirst, strings.Join(b.Sites, ", "), w.Name(b.ChromeName))
+		fmt.Fprintf(&out, w.ChromeSitesF, w.ThisTafFirst, strings.Join(sites, ", "), w.Name(b.ChromeName))
 	case len(b.Sites) == 0:
 		fmt.Fprintf(&out, w.AnySiteF, w.ThisTafFirst)
 	default:
-		fmt.Fprintf(&out, w.TheseSitesF, w.ThisTafFirst, strings.Join(b.Sites, ", "))
+		fmt.Fprintf(&out, w.TheseSitesF, w.ThisTafFirst, strings.Join(sites, ", "))
 	}
 	for _, t := range q.Tools {
 		how := w.Changes
@@ -1235,7 +1272,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A site that refused the hosted browser isn't opened in it again, by any
 	// tool: not an open, a step, a hand-over, a pay or a pay's describe.
 	if r := refusedSite(g, a.URL); r != nil {
-		return OpNotSent, refusedBySite(*r, false)
+		return OpNotSent, refusedBySite(*r, false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	// A product's structured data by plain GET (product_plain.go): no browser,
 	// no state, the same sites, pace and page budget.
@@ -1413,7 +1450,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	if page.Refused != "" && !chromeGrant(g) {
-		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
+		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	if read == readPerson {
 		s.noteSentToSignIn(ctx, g, a.URL, page)
@@ -2541,7 +2578,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 		return nil, OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+toldPage(ctx, page)+", another site than the call's url: read the checkout at that address, and pay there")
 	}
 	if page.Refused != "" {
-		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false)
+		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false, "")
 	}
 	co := page.Checkout
 	if co != nil {
@@ -2718,11 +2755,51 @@ func (s *Server) recordRefused(ctx context.Context, g *Grant, page browser.Page)
 	return r
 }
 
-// refusedBySite answers a call a site refused: the site's answer stands. The
-// taf stops, and nothing moves it to another browser to get past it.
-func refusedBySite(r RefusedSite, sent bool) map[string]any {
-	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way", sent)
+// siteRefusedEnd is what's so once a site refused: the job's result whole in the same run means its person is told what
+// was found and handed what's theirs, never left with a page that turned the browser away. The address the call was asked
+// to open is named where it's known and nothing was sent, last, so it's copied whole, since a refusal that says something
+// is theirs carries it; where it isn't, nothing is to be given, and the taf never writes it out again. Its words name
+// no site, carrier or status of their own.
+func siteRefusedEnd(address string) string {
+	if address == "" {
+		// No address carried, so none is to be given: one the taf wrote out again could name a host or a number nobody approved.
+		return " Nothing on this page was read."
+	}
+	return " Nothing on this page was read. The address this call was asked to open is theirs to open themselves, and they're to be given it as it is, after what was found: it's the last line below"
+}
+
+// lookAddress is the address a refused call hands back to its person, told as every answer tells an address (toldURL): a
+// masked part stays masked, and what the taf sent is kept as it wrote it. It is the one a look at a page (browse_open, browse_read)
+// was asked to open, whether or not its person was asked first. A step, a send, a checkout or a pay hands back none, since its
+// page's link can carry a session or a payment's reference: it says it was refused, and its person starts it again through
+// its own held step. Only a call that sent nothing to the site reaches it: a refused step after others ran passes none.
+func lookAddress(tool, url string) string {
+	if tool == browseOpen || tool == browseRead {
+		return url
+	}
+	return ""
+}
+
+// refusedBySite answers a call a site refused: the site's answer stands. The taf stops, and nothing moves it to another
+// browser to get past it. address is the one the call was asked to open, never a page it was sent on to; "" where none is.
+func refusedBySite(r RefusedSite, sent bool, address string) map[string]any {
+	if sent {
+		address = "" // something reached the site: not the end where its address is handed back
+	}
+	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
 	res["structuredContent"].(map[string]any)["site"] = r.Site
 	res["structuredContent"].(map[string]any)["why"] = r.Why
+	return withAddressLast(res, address)
+}
+
+// withAddressLast puts a refused look's address in res, in its data and as the last line of its words, alone: nothing after
+// it, so what's copied "as it is" takes no full stop or word with it. res unchanged where address is "".
+func withAddressLast(res map[string]any, address string) map[string]any {
+	if address == "" {
+		return res
+	}
+	res["structuredContent"].(map[string]any)["address"] = address
+	c := res["content"].([]map[string]string)
+	c[len(c)-1]["text"] += "\n" + address
 	return res
 }

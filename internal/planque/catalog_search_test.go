@@ -73,6 +73,13 @@ func TestTheToolSearchFindsReviewedEntries(t *testing.T) {
 	if st != 200 || reviewed(tools) != 8 || reviewed(tools[:8]) != 8 {
 		t.Fatalf("by the app's name: %d %v", st, out)
 	}
+	// A reviewed entry's tool says no class before the sign-in: planque holds only its name until its vendor lists it,
+	// and a class read from a name could differ from KIFF's after. It's never guessed.
+	for _, x := range tools[:8] {
+		if x["class"] != nil || x["floor"] != nil || x["unknown"] != nil || x["by_itself"] != nil {
+			t.Errorf("a reviewed entry's tool says a class before the sign-in: %v", x)
+		}
+	}
 	for _, x := range tools[:8] {
 		adds := x["slug"] == "addPerson" || x["slug"] == "addActivity"
 		if x["entry"] != "pipedrive-key@2" || !strings.HasPrefix(x["app_title"].(string), "Pipedrive") || x["app_state"] != "available" || x["read_only"] != !adds || x["slug"] == "" || x["name"] == "" {

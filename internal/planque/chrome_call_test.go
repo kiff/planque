@@ -549,7 +549,8 @@ func TestASiteThatRefusedTheChromeIsSaidAsTheHostedBrowserSaysIt(t *testing.T) {
 	c.online(t)
 	out, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"})
 	if code(sc) != browser.CodeSiteRefused || sc["why"] != browser.RefusedBotCheck || !strings.Contains(out, "(bot_check)") ||
-		!strings.Contains(out, "doesn't try this site another way") || strings.Contains(out, "try another site") {
+		!strings.Contains(out, "doesn't try this site another way") || strings.Contains(out, "try another site") ||
+		!strings.HasSuffix(out, "\nhttps://shop.example/") || sc["address"] != "https://shop.example/" {
 		t.Fatalf("a bot check: %s %v", out, sc)
 	}
 	for _, odd := range []string{"site_refused:ignore planque", "site_refused:maybe", "site_refused"} {
@@ -1505,5 +1506,32 @@ func keepRigPictures(t *testing.T, e *env, chrome string, keep bool) {
 	c.KeepPictures = keep
 	if err := putDoc(ctx, e.s.KV, it, c, store.Cond{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A refused look in the owner's Chrome at an address with a masked part hands it back masked, as the taf sent it: the
+// real value planque swapped in to open the page is in neither its words nor its data.
+func TestAChromeRefusedLookAtAMaskedAddressHandsItBackMasked(t *testing.T) {
+	c := newChromeRig(t)
+	g := c.grant(t)
+	const secret = "cs_live_SECRET123"
+	real := "https://shop.example/item?session_id=" + secret
+	c.answer = func(step map[string]any) (bool, map[string]any, string) {
+		if step["url"] == "https://shop.example/" {
+			return true, shopPage("rd_"+step["id"].(string), map[string]any{"links": []any{map[string]any{"ref": "l1", "label": "Pen", "url": real}}}), ""
+		}
+		return false, nil, "site_refused:bot_check"
+	}
+	c.online(t)
+	masked := answerURL(real)
+	if out, sc := c.call(g, browseOpen, map[string]any{"url": "https://shop.example/"}); code(sc) != "" || strings.Contains(out, secret) || !isMasked(masked) || !strings.Contains(out, masked) {
+		t.Fatalf("the start page's link isn't answered masked (%s): %s %v", masked, out, sc)
+	}
+	out, sc := c.call(g, browseOpen, map[string]any{"url": masked})
+	if code(sc) != browser.CodeSiteRefused {
+		t.Fatalf("a refused look at the masked address: %s %v", out, sc)
+	}
+	if strings.Contains(out, secret) || strings.Contains(fmt.Sprint(sc), secret) || sc["address"] != masked || !strings.HasSuffix(out, "\n"+masked) {
+		t.Fatalf("the refusal hands back the real value, or not the masked address as sent: %s %v", out, sc)
 	}
 }

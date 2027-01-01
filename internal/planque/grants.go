@@ -1447,6 +1447,11 @@ func signInNeed(g *Grant) string {
 type grantView struct {
 	of *Grant // the grant this row is of, from the same read
 	ID string `json:"id"`
+	// LessWhenFixed is in the answer to setting tools alone: for each of a managed app's tools that KIFF's reviewed row says is
+	// less with values its request leaves unmet (neither fixed at the row's value nor left for a call to name), those values,
+	// the class KIFF holds it to once they're met, and why. A word for whoever set them, who may set the tool again either
+	// way; never a refusal, and the tools stand as set.
+	LessWhenFixed []toolLess `json:"less_when_fixed,omitempty"`
 	// JobConnection is this connection as its taf's draft in KIFF names it, whole and unchanged, for the draft's one
 	// approval to connect it (job_yes.go). Absent unless it's signed in and waits only for that.
 	JobConnection *kiff.JobConnection `json:"job_connection,omitempty"`
@@ -1600,6 +1605,8 @@ type grantView struct {
 	// FreshMovesSHA256 is FreshMoves' hash (freshMovesSHA256), beside it: for the computer's ask, which carries it and no
 	// name, and for tests. A phone works the hash out itself, from the list it drew, and never repeats this one.
 	FreshMovesSHA256 string `json:"fresh_moves_sha256,omitempty"`
+	// FreshLanded, read alone by its person's own session: the account a held fresh sign-in landed on, for their yes over it.
+	FreshLanded *landedView `json:"fresh_landed,omitempty"`
 	// Grants, in a fresh sign-in's confirm: the connections it connected
 	// again, this one first.
 	Grants  []string           `json:"grants,omitempty"`
@@ -1860,6 +1867,11 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 		v.FreshMoves = s.freshMovesFor(r.Context(), g)
 		v.FreshMovesSHA256 = freshMovesSHA256(v.FreshMoves)
 	}
+	// A sign-in held for its person's yes over the account it landed on, fresh or again on its own account, is read by
+	// that person's own session alone.
+	if g.FreshLanded != nil && !me.APIKey && me.AgentID == "" {
+		v.FreshLanded = s.landedView(r.Context(), g)
+	}
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -1926,11 +1938,11 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // catalogOf is a vendor's served tools as a grant's catalog keeps them.
-func catalogOf(listed []mcpTool, reads, lookups map[string]bool) []CatalogTool {
+func catalogOf(listed []mcpTool, c mcpClassed) []CatalogTool {
 	var out []CatalogTool
 	for _, t := range listed {
 		out = append(out, CatalogTool{Name: t.Name, Title: label(t.Label()), Description: t.Description,
-			InputSchema: t.InputSchema, ReadOnly: reads[t.Name], MoneyLookup: lookups[t.Name], Returns: returnsOf(t.OutputSchema), Method: t.Method, Path: t.Path})
+			InputSchema: t.InputSchema, ReadOnly: c.reads[t.Name], MoneyLookup: c.lookups[t.Name], Returns: returnsOf(t.OutputSchema), Method: t.Method, Path: t.Path, ToolKind: c.kinds[t.Name]})
 	}
 	return out
 }
@@ -1984,7 +1996,7 @@ func (s *Server) relistCatalog(ctx context.Context, g *Grant, access string) err
 	if err != nil {
 		return err
 	}
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), servedRule
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpClasses(ctx, g, listed)), servedRule
 	if err := s.saveGrant(ctx, g); err != nil {
 		s.log().InfoContext(ctx, "catalog listed again, not kept", slog.String("grant", g.ID), logerr.Attr("error", err))
 	}
@@ -2021,7 +2033,7 @@ func (s *Server) liveCatalog(w http.ResponseWriter, r *http.Request, g *Grant) {
 	}
 	listed = served(listed)
 	tools := make([]CatalogTool, 0, len(listed))
-	tools = append(tools, catalogOf(listed, s.mcpReads(r.Context(), g, listed), s.mcpLookups(r.Context(), g, listed))...)
+	tools = append(tools, catalogOf(listed, s.mcpClasses(r.Context(), g, listed))...)
 	writeJSON(w, http.StatusOK, map[string]any{"grant": g.ID, "server": g.Request.Server, "account": g.Account, "tools": tools})
 }
 
@@ -2366,7 +2378,51 @@ func (s *Server) setTools(w http.ResponseWriter, r *http.Request) {
 			v.Reason = waitsForAPhone
 		}
 	}
+	v.LessWhenFixed = lessWhenFixed(g, justSet(g, adding))
 	writeJSON(w, http.StatusOK, v)
+}
+
+// toolLess is one tool of LessWhenFixed: its name as set, the provider's own for it, what KIFF's row says, the values of it
+// the request leaves unmet, and the two ways to meet each.
+type toolLess struct {
+	Tool string `json:"tool"`
+	Slug string `json:"slug"`
+	connector.LessWhen
+	Unmet []string `json:"unmet"`
+	Ways  string   `json:"ways"`
+}
+
+// lessWays says the two ways to meet a value of LessWhenFixed.
+const lessWays = "Set the tool again with each unmet value either fixed as given here, or left among the tool's arguments (KIFF then sets it itself, as given here). A value named nowhere is cut from the tool, and KIFF can't set it."
+
+// justSet are the tools a call just set: on an addition, those after the connected ones it keeps; else all of them.
+func justSet(g *Grant, adding bool) []ToolRequest {
+	if adding && len(g.Connected) <= len(g.Request.Tools) {
+		return g.Request.Tools[len(g.Connected):]
+	}
+	return g.Request.Tools
+}
+
+// lessWhenFixed is LessWhenFixed for the tools just set: each of a managed app's tools, by its definition in the request,
+// that KIFF's reviewed row says is less with values it leaves unmet. The ones set before, on an addition, are named by
+// nothing: what's said is about what was just asked.
+func lessWhenFixed(g *Grant, set []ToolRequest) []toolLess {
+	if g.Request.Connector == nil {
+		return nil
+	}
+	var out []toolLess
+	for _, t := range set {
+		i := slices.IndexFunc(g.Request.Connector.Tools, func(d connector.Tool) bool { return d.Alias() == t.Tool })
+		if i < 0 {
+			continue
+		}
+		d := g.Request.Connector.Tools[i]
+		open := func(name string) bool { _, ok := t.settable(name); return ok }
+		if w, unmet := connector.KIFFLessWhen(d.Toolkit, d.Slug, t.Fixed, open); len(unmet) > 0 {
+			out = append(out, toolLess{Tool: t.Name, Slug: d.Slug, LessWhen: w, Unmet: unmet, Ways: lessWays})
+		}
+	}
+	return out
 }
 
 // expire ends a sign-in nobody confirmed in time: its token is revoked at
@@ -3389,6 +3445,12 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		}
 		g.SignedIn, g.SignedInBy = true, sr.approval.Subject
 		s.nameAccount(r.Context(), g)
+		s.readMode(r.Context(), g)
+		if g.Reconnect && g.FreshFrom != "" && s.FreshLanded {
+			// A fresh sign-in keeps no account it had: held for its person's yes over the one it landed on.
+			s.holdFresh(w, r, g)
+			return
+		}
 		if g.Reconnect && g.FreshFrom != "" {
 			// A fresh sign-in: not held to the old account, which the
 			// signed-out connections on it share, so they come back with this one.
@@ -3404,7 +3466,12 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		}
 		if g.Reconnect {
 			// Signed in again: the same grant, connected with what it had.
-			if err := s.reconnectConnector(r, g); err != nil {
+			if err := s.reconnectConnector(r, g); errors.Is(err, errHeldForYes) {
+				v := s.view(r, g)
+				v.FreshLanded = s.landedView(r.Context(), g)
+				writeJSON(w, http.StatusOK, v)
+				return
+			} else if err != nil {
 				s.fail(w, r, err)
 				return
 			}
@@ -3656,7 +3723,7 @@ func (s *Server) list(ctx context.Context, g *Grant, access string) error {
 		return s.failGrant(ctx, g, FailedToolNotOffered, noneServed(serverOf(g), all))
 	}
 	g.VendorName = s.serverVendorName(g, server)
-	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), servedRule
+	g.Catalog, g.CatalogRule = catalogOf(listed, s.mcpClasses(ctx, g, listed)), servedRule
 	g.Status, g.HeldUntil = StatusListed, s.now().Add(holdTTL).UTC()
 	g.event(s.now(), fmt.Sprintf("listed %d tools at %s; waiting for the tools the taf needs", len(g.Catalog), serverOf(g)))
 	return s.saveGrant(ctx, g)

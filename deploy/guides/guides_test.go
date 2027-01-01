@@ -75,3 +75,19 @@ func TestEveryGuideEndsWithWhatAFailedCallReturns(t *testing.T) {
 		t.Errorf("the shared table's codes count as reads: %v", got)
 	}
 }
+
+// Stripe's guide says where a cancel is seen while the subscription can still be kept: an agent that lists the cancelled
+// alone finds only the ended, and makes an offer that nobody can take.
+func TestStripesGuideTellsACancelFromAnEnd(t *testing.T) {
+	text, _, ok := Adapted("stripe")
+	_, part, found := strings.Cut(text, "## Cancelled subscriptions")
+	if !ok || !found {
+		t.Fatal("Stripe's guide says nothing of a cancelled subscription")
+	}
+	part, _, _ = strings.Cut(part, "\n## ")
+	for _, want := range []string{"`cancel_at_period_end`", "`canceled_at`", "lists only the ended", "`GetEvents`", "`customer.subscription.updated`", "`customer.subscription.deleted`"} {
+		if !strings.Contains(part, want) {
+			t.Errorf("the part on a cancelled subscription doesn't name %s:\n%s", want, part)
+		}
+	}
+}

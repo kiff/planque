@@ -24,6 +24,11 @@ type foundTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	ReadOnly    bool   `json:"read_only"`
+	// ToolKind is KIFF's class of a managed tool, as its classing answered before any sign-in: what a first card can ask
+	// about. None for a reviewed entry's tool, nor a vendor's own sign-in found as the app: planque holds no definition of
+	// those that KIFF classes from until the vendor lists them, once connected, and a class read from a name alone could
+	// differ from the one after. Never guessed.
+	ToolKind
 	// SignIn marks planque's own sign-in entry for a vendor (stripe):
 	// it has no tools until the owner signs in, so it's found as the app
 	// itself, with no slug, and asked for by its entry with no tools.
@@ -252,12 +257,13 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Read-only only where KIFF classes it a read (markReads); no managed tool offered without its answer.
-	if _, answered := s.markReads(r.Context(), tenant, found.Tools); !answered {
+	classes, answered := s.markReads(r.Context(), tenant, found.Tools)
+	if !answered {
 		s.fail(w, r, errNoKIFFClasses)
 		return
 	}
 	notHere := map[string]bool{}
-	for _, t := range found.Tools {
+	for i, t := range found.Tools {
 		app, ok := found.Apps[t.Toolkit]
 		if ok && provedKey(t.Toolkit) != stripeToolkit && !s.managedAllowed(tenant, t.Toolkit) {
 			notHere[t.Toolkit] = true
@@ -272,7 +278,7 @@ func (s *Server) searchTools(w http.ResponseWriter, r *http.Request) {
 		}
 		entry := "connector:" + providerID + ":" + t.Toolkit
 		tools = append(tools, foundTool{Entry: entry, App: t.Toolkit, AppTitle: label(app.Name), AppState: appState(app),
-			Slug: t.Slug, Name: label(t.Name), Description: t.Description, ReadOnly: t.ReadOnly})
+			Slug: t.Slug, Name: label(t.Name), Description: t.Description, ReadOnly: t.ReadOnly, ToolKind: toolKindOf(classes[i])})
 	}
 	// A reviewed entry found by a tool's words alone comes after the provider's apps.
 	tools = append(tools, byTool...)

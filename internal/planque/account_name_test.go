@@ -116,6 +116,8 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 			`{"data":{"CompanyInfo":{"CompanyName":"Sandbox Company_US_1","LegalName":"Sandbox Legal","Id":"4620816365"}}}`, []string{"com.intuit.quickbooks.accounting"}, nil, "Sandbox Company_US_1", true},
 		{"QuickBooks, payments access alone doesn't cover it", "quickbooks", tool("QUICKBOOKS_GET_COMPANY_INFO", "quickbooks", "com.intuit.quickbooks.accounting"),
 			`{"data":{"CompanyInfo":{"CompanyName":"X"}}}`, []string{"com.intuit.quickbooks.payment"}, nil, "", false},
+		{"Stripe, the dashboard's name", "stripe", tool("STRIPE_GET_ACCOUNT", "stripe"),
+			`{"data":{"id":"acct_1","email":"owner@shop.example","settings":{"dashboard":{"display_name":"Test Shop sandbox"}}}}`, []string{"read_write"}, nil, "Test Shop sandbox", true},
 		{"an answer without a name", "github", tool("GITHUB_GET_THE_AUTHENTICATED_USER", "github", "user"),
 			`{"data":{"id":7}}`, []string{"user"}, nil, "", true},
 		{"a name that is not one line is made one", "github", tool("GITHUB_GET_THE_AUTHENTICATED_USER", "github", "user"),
@@ -128,6 +130,15 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 		e.s.Connectors = map[string]connector.Provider{"composio": p}
 		gr := whoGrant(e, c.toolkit, c.asked, c.got)
 		e.s.nameAccount(context.Background(), gr)
+		// The account's own id or login is kept beside its name, where the app's read gives one: Stripe's id, a login for the
+		// others, and none for an app whose read gives only a display name.
+		var wantID string
+		if f := whoAmI[c.toolkit].ID; f != "" && c.called {
+			wantID = accountNameIn(json.RawMessage(c.answer), []string{f})
+		}
+		if c.toolkit == "stripe" && c.called && wantID != "acct_1" || gr.Connector.VendorAccount != wantID {
+			t.Errorf("%s: the vendor's id %q, want %q", c.name, gr.Connector.VendorAccount, wantID)
+		}
 		if gr.Connector.AccountName != c.want || (len(p.calls) > 0) != c.called {
 			t.Errorf("%s: named %q (want %q), asked %v (want asked %v)", c.name, gr.Connector.AccountName, c.want, p.calls, c.called)
 		}
@@ -165,8 +176,23 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 	gr := whoGrant(e, "github", []string{"user"}, nil)
 	gr.Connector.AccountName = "Demo Shop"
 	e.s.nameAccount(context.Background(), gr)
-	if gr.Connector.AccountName != "Demo Shop" || len(p.calls) != 0 {
-		t.Errorf("a name the provider showed was asked again or replaced: %q, %v", gr.Connector.AccountName, p.calls)
+	// A name the provider showed stays: the app's read is asked once for the login alone, and never replaces it.
+	if gr.Connector.AccountName != "Demo Shop" || gr.Connector.VendorAccount != "other" || len(p.calls) != 1 {
+		t.Errorf("a name the provider showed was replaced, or the login not read once: %q, %q, %v", gr.Connector.AccountName, gr.Connector.VendorAccount, p.calls)
+	}
+	// With the login kept too, nothing is asked again.
+	e.s.nameAccount(context.Background(), gr)
+	if len(p.calls) != 1 {
+		t.Errorf("asked again with the name and login kept: %v", p.calls)
+	}
+	// An app whose read gives only a display name keeps the provider's name and asks nothing.
+	q := &whoProvider{t: t, tools: map[string]connector.Tool{"QUICKBOOKS_GET_COMPANY_INFO": {Slug: "QUICKBOOKS_GET_COMPANY_INFO", Toolkit: "quickbooks", Version: "20300101_00", Name: "company", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}}}
+	e.s.Connectors = map[string]connector.Provider{"composio": q}
+	qb := whoGrant(e, "quickbooks", nil, nil)
+	qb.Connector.AccountName = "Demo Books"
+	e.s.nameAccount(context.Background(), qb)
+	if qb.Connector.AccountName != "Demo Books" || qb.Connector.VendorAccount != "" || len(q.calls) != 0 {
+		t.Errorf("a display-name app: %q, %q, %v", qb.Connector.AccountName, qb.Connector.VendorAccount, q.calls)
 	}
 }
 
@@ -174,10 +200,9 @@ func TestTheAccountIsNamedByTheAppsOwnWhoAmI(t *testing.T) {
 // not the taf: the sign-in's confirm names the account when the provider shows
 // none, nothing is asked before it, and no tool of the taf runs.
 func TestTheSignInIsNamedAtConfirmAndNotBefore(t *testing.T) {
-	whoAmI["desk_demo"] = struct {
-		Tools  []string
-		Fields []string
-	}{[]string{"DESK_DEMO_GET_ME"}, []string{"login"}}
+	entry := whoAmI["github"]
+	entry.Tools, entry.Fields, entry.Mode = []string{"DESK_DEMO_GET_ME"}, []string{"login"}, nil
+	whoAmI["desk_demo"] = entry
 	t.Cleanup(func() { delete(whoAmI, "desk_demo") })
 	e, f := newConnectorFixture(t)
 	f.noName, f.who = true, true
@@ -282,5 +307,43 @@ func TestAnAccountLineCarriesNothingThatChangesHowItReads(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"data": map[string]any{"login": long}})
 	if got := accountNameIn(data, []string{"login"}); len([]rune(got)) != maxAccountName {
 		t.Errorf("a 300-character name came back with %d characters, want %d", len([]rune(got)), maxAccountName)
+	}
+}
+
+// A sign-in's mode is read when it's made, by the app's own read for it, where the app has one and the sign-in covers it: a
+// sandbox reads test and a real account live, before any taf has called; one already known isn't asked again, and an answer
+// that says neither leaves it unknown.
+func TestASignInsModeIsReadWhenItsMade(t *testing.T) {
+	balance := connector.Tool{Slug: "STRIPE_RETRIEVE_BALANCE", Toolkit: "stripe", Version: "20300101_00", Name: "balance", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}
+	for _, c := range []struct {
+		name, answer, had, want string
+		readOnly, called        bool
+	}{
+		{"a sandbox", `{"data":{"object":"balance","livemode":false,"available":[]}}`, "", "test", true, true},
+		{"a real account", `{"data":{"object":"balance","livemode":true}}`, "", "live", true, true},
+		{"known already", `{"data":{"livemode":true}}`, "test", "test", true, false},
+		{"not a read", `{"data":{"livemode":true}}`, "", "", false, false},
+		{"an answer that says neither", `{"data":{"object":"balance"}}`, "", "", true, true},
+	} {
+		e := newInProcessEnv(t)
+		b := balance
+		b.ReadOnly = c.readOnly
+		p := &whoProvider{t: t, tools: map[string]connector.Tool{b.Slug: b}, answers: map[string]string{b.Slug: c.answer}}
+		e.s.Connectors = map[string]connector.Provider{"composio": p}
+		gr := whoGrant(e, "stripe", []string{"read_write"}, nil)
+		gr.Connector.Mode = c.had
+		e.s.readMode(context.Background(), gr)
+		if gr.Connector.Mode != c.want || (len(p.calls) > 0) != c.called || c.called && gr.Connector.ModeSeenAt.IsZero() && c.want != "" {
+			t.Errorf("%s: mode %q (want %q), asked %v", c.name, gr.Connector.Mode, c.want, p.calls)
+		}
+	}
+	// An app with no read for it is never asked.
+	e := newInProcessEnv(t)
+	p := &whoProvider{t: t, tools: map[string]connector.Tool{}}
+	e.s.Connectors = map[string]connector.Provider{"composio": p}
+	gr := whoGrant(e, "github", []string{"user"}, nil)
+	e.s.readMode(context.Background(), gr)
+	if gr.Connector.Mode != "" || len(p.calls) != 0 {
+		t.Errorf("an app with no mode read: %q, %v", gr.Connector.Mode, p.calls)
 	}
 }

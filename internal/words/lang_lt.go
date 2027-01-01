@@ -157,6 +157,7 @@ func init() {
 		ReviewedFromF:       "\nPatvirtintos operacijos yra peržiūrėti apibrėžimai iš %s.",
 		AnySiteF:            "%[1]s gali naudoti svetaines naršyklėje, kurią planque paleidžia tik jam. Bet kuri vieša svetainė; tarp iškvietimų niekas neišsaugoma, išskyrus prisijungimą, kurį atliekate patys.\n\n%[1]s gali:\n",
 		TheseSitesF:         "%[1]s gali naudoti šias svetaines naršyklėje, kurią planque paleidžia tik jam: %[2]s. Jokios kitos svetainės; tarp iškvietimų niekas neišsaugoma, išskyrus prisijungimą, kurį atliekate patys.\n\n%[1]s gali:\n",
+		SuggestedF:          "%s (pasiūlyta šiam darbui, ne jūsų nurodyta)",
 		PageHostsF:          "\nŠių svetainių puslapiai failus įkelia ir iš: %s (paveikslėliai, scenarijai, stiliai, šriftai, medija ir paties puslapio užklausos). Iš ten imami tik failai: ten neatidaromas joks puslapis, nesiunčiama jokia forma ir į juos nieko neįkeliama.\n",
 		OpensPages:          "atidaro puslapius; pats nieko nepildo ir nesiunčia",
 		TitleOpen:           "Atidaryti puslapį",

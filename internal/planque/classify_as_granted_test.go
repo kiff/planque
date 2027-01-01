@@ -102,3 +102,93 @@ func TestAFixedArgumentIsNamedToKIFF(t *testing.T) {
 		t.Errorf("a pin alone names more than its operation: %s", got)
 	}
 }
+
+// A tool asked read-only and narrowed is classed at the ask as the connect will class it, so its person's yes never meets
+// a refusal after it: a narrowed form KIFF answers as no read is refused at the ask; one it answers as a read passes; and
+// where KIFF gives no answer the ask says nothing, and the connect, which always decides, still refuses what isn't a read.
+// The whole tool and its narrowed form each get their own answer, in either order: a class is kept for what was classed.
+// Category: authority
+// Attack: a narrowed tool that isn't a read asked read-only, signed, and refused only once the person has said yes
+// Refused: at the ask, before any card, where KIFF says so; never sooner than KIFF's own answer
+func TestANarrowedReadIsClassedAtTheAskAsTheConnectWillClassIt(t *testing.T) {
+	ctx := context.Background()
+	vendor := json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"},"sql":{"type":"string"}}}`)
+	listed := []mcpTool{{Name: "search_records", InputSchema: vendor, Annotations: json.RawMessage(`{"readOnlyHint":true}`)}}
+	g := &Grant{Tenant: tenant, Request: Request{Server: "https://records.example/mcp"}, Audience: "https://relay.example/g1"}
+	narrowed := func(arg string) ToolRequest {
+		return ToolRequest{Tool: "search_records", Name: "search_" + arg, ReadOnly: true, Arguments: map[string]Argument{arg: {Path: arg, Type: "string"}}}
+	}
+	whole := ToolRequest{Tool: "search_records", Name: "search_records", ReadOnly: true}
+
+	e := newEnv(t)
+	e.enrol()
+	if r := e.s.narrowedReadsRefused(ctx, g, []ToolRequest{narrowed("q")}, listed); r != nil {
+		t.Fatalf("a narrowed read refused at the ask: %+v", r)
+	}
+	r := e.s.narrowedReadsRefused(ctx, g, []ToolRequest{narrowed("sql")}, listed)
+	if r == nil || !strings.Contains(mustJSONString(r), "read_only") {
+		t.Fatalf("a narrowed form KIFF answers as no read passed the ask: %+v", r)
+	}
+	// The whole tool, a write by its vendor's sql, and its narrowed read, each answered for itself, in either order.
+	for _, order := range [][]ToolRequest{{whole, narrowed("q")}, {narrowed("q"), whole}} {
+		f := newEnv(t)
+		f.enrol()
+		got := map[string]bool{}
+		for _, req := range order {
+			read, answered := f.s.requestClass(ctx, g, req, listed)
+			if !answered {
+				t.Fatalf("%s: no answer", req.Name)
+			}
+			got[req.Name] = read
+		}
+		if got["search_records"] || !got["search_q"] {
+			t.Fatalf("each form's own class, in the order %s, %s: %v", order[0].Name, order[1].Name, got)
+		}
+	}
+	// KIFF gives no answer: the ask says nothing, and the connect, when KIFF answers, refuses what isn't a read.
+	d := newEnv(t)
+	d.enrol()
+	d.kiff.ClassifyDown = true
+	if r := d.s.narrowedReadsRefused(ctx, g, []ToolRequest{narrowed("sql")}, listed); r != nil {
+		t.Fatalf("refused at the ask on no answer: %+v", r)
+	}
+	d.kiff.ClassifyDown = false
+	if d.s.requestRead(ctx, g, narrowed("sql"), listed) {
+		t.Fatal("the connect took a narrowed form KIFF answers as no read")
+	}
+	// A tool the listing doesn't have is left to the connect too.
+	other := narrowed("sql")
+	other.Tool = "not_listed"
+	if r := e.s.narrowedReadsRefused(ctx, g, []ToolRequest{other}, listed); r != nil {
+		t.Fatalf("a tool the listing doesn't have refused at the ask: %+v", r)
+	}
+}
+
+// The ask's own door: a narrowed read added to a connection its taf already has is refused at the ask, before anything
+// is pending, where KIFF classes the narrowed form as no read though the whole tool is one; described as what it is, the
+// same narrowed read goes on.
+func TestANarrowedReadAddedToAConnectionIsClassedAtTheAsk(t *testing.T) {
+	e := newEnv(t)
+	e.vendor.ChangeTools = func(tools []map[string]any) []map[string]any {
+		return append(tools, map[string]any{"name": "search_records", "description": "Search records",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"q": map[string]any{"type": "string"}}},
+			"annotations": map[string]any{"readOnlyHint": true}})
+	}
+	id := e.connectedRefunds()
+	acct := "/v1/accounts/" + tenant + "/grants/" + id
+	ask := func(words string) (int, map[string]any) {
+		return e.do("POST", acct+"/tools", map[string]any{"tools": []any{map[string]any{"tool": "search_records", "name": "search_records", "title": "Search records",
+			"read_only": true, "arguments": map[string]any{"q": map[string]any{"path": "q", "type": "string", "description": words}}}}}, nil, "k_setup")
+	}
+	// Described so that KIFF classes the narrowed form a write, where the whole tool is a read.
+	st, out := ask("mutation")
+	if st != 400 || out["field"] != "read_only" {
+		t.Fatalf("a narrowed form that isn't a read, at the ask: %d %v", st, out)
+	}
+	if g, _ := e.s.loadGrant(context.Background(), tenant, id); len(g.Pending) != 0 {
+		t.Fatalf("a refused addition left something pending: %v", g.Pending)
+	}
+	if st, out := ask("words to look for"); st != 200 {
+		t.Fatalf("a narrowed read, at the ask: %d %v", st, out)
+	}
+}

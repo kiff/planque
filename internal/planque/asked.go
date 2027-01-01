@@ -90,6 +90,8 @@ func (s *Server) refused(ctx context.Context, q askedTools) (*toolRefusal, error
 	byApp.add(q.unlisted())
 	if q.classed {
 		byApp.add(byApp.beside(readOnlyCheck(q.on, q.ofApp(q.tools), q.listed)))
+		// A narrowed read, classed now as the connect will class it: refused here, or left to the connect.
+		byApp.add(byApp.beside(s.narrowedReadCheck(ctx, q.on, q.ofApp(q.tools))))
 	}
 	if !q.fieldsLater {
 		held := q.tools

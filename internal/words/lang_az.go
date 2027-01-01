@@ -157,6 +157,7 @@ func init() {
 		ReviewedFromF:       "\nTəsdiq edilən əməliyyatlar %s ünvanından yoxlanılmış təriflərdir.",
 		AnySiteF:            "%[1]s yalnız onun üçün planque-in işlətdiyi brauzerdə veb saytlardan istifadə edə bilər. İstənilən açıq sayt; çağırışlar arasında özünüzün etdiyiniz giriş istisna olmaqla, heç nə saxlanılmır.\n\n%[1]s bunları edə bilər:\n",
 		TheseSitesF:         "%[1]s yalnız onun üçün planque-in işlətdiyi brauzerdə bu saytlardan istifadə edə bilər: %[2]s. Başqa sayt yoxdur; çağırışlar arasında özünüzün etdiyiniz giriş istisna olmaqla, heç nə saxlanılmır.\n\n%[1]s bunları edə bilər:\n",
+		SuggestedF:          "%s (bu iş üçün təklif olunub, onu siz göstərməmisiniz)",
 		PageHostsF:          "\nBu saytların səhifələri faylları həm də buradan yükləyir: %s (şəkillər, skriptlər, üslublar, şriftlər, media və səhifənin öz sorğuları). Oradan yalnız fayllar götürülür: orada heç bir səhifə açılmır, heç bir forma göndərilmir və onlara heç nə yüklənmir.\n",
 		OpensPages:          "səhifələri açır; özü heç nə doldurmur və göndərmir",
 		TitleOpen:           "Səhifə açmaq",

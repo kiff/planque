@@ -64,16 +64,6 @@ func (s *Server) readsOf(ctx context.Context, tenant string, tools []kiff.Classi
 	return out
 }
 
-// lookupsOf says, for each of tools, whether it's a money lookup (lookupOf).
-func (s *Server) lookupsOf(ctx context.Context, tenant string, tools []kiff.ClassifyTool) []bool {
-	classes, _ := s.classesOf(ctx, tenant, tools)
-	out := make([]bool, len(tools))
-	for i, c := range classes {
-		out[i] = lookupOf(tools[i], c)
-	}
-	return out
-}
-
 // lookupOf says whether t is a money lookup: a tool its vendor marks
 // read-only, declaring no amount, that KIFF classes money (floor money), such
 // as stripe_api_read pinned to GetChargesCharge, whose free parameters can
@@ -152,6 +142,21 @@ func classifyOf(t connector.Tool) kiff.ClassifyTool {
 		InputSchema: t.InputSchema, OutputSchema: t.Output, ReadOnlyHint: t.ReadOnly}
 }
 
+// ToolKind is KIFF's class of a tool, as its classing answered: its class, its floor (the lowest a Card may sign it at),
+// whether KIFF knows the tool at all, and whether a call of it may ever run without asking, and by what. Each is KIFF's
+// own word, and none is planque's: so the list a first card is drawn from, before any sign-in, says what the Card will.
+type ToolKind struct {
+	Class    string `json:"class,omitempty"`
+	Floor    string `json:"floor,omitempty"`
+	Unknown  bool   `json:"unknown,omitempty"`
+	ByItself string `json:"by_itself,omitempty"`
+}
+
+// toolKindOf is c as a list says it.
+func toolKindOf(c kiff.ToolClass) ToolKind {
+	return ToolKind{Class: c.Class, Floor: c.Floor, Unknown: c.Unknown, ByItself: c.ByItself}
+}
+
 // markReads sets each tool's ReadOnly to KIFF's word: a read only where KIFF
 // classes it one. tools hold the provider's tags when called, and planque's
 // marks after. It answers KIFF's classes, in tools' order; false when KIFF
@@ -214,29 +219,46 @@ func (s *Server) mcpClassify(g *Grant, t mcpTool) kiff.ClassifyTool {
 // read, by name, as listed: a request is classed again as asked
 // (requestRead).
 func (s *Server) mcpReads(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
+	return s.mcpClasses(ctx, g, listed).reads
+}
+
+// mcpClassed is what one asking of KIFF's classes says of g's server's listed tools, by name, as listed: which are reads
+// (mcpReads), which are money lookups (mcpLookups), and each one's class (toolKindOf).
+type mcpClassed struct {
+	reads, lookups map[string]bool
+	kinds          map[string]ToolKind
+}
+
+// mcpClasses asks KIFF's classes of g's server's listed tools once, for all three: while KIFF doesn't answer, a list
+// waits out one try, not three. A tool KIFF didn't answer says no class; nor does one that takes the vendor's operation as
+// an argument (takesAnOperation), since its class is the operation's, chosen only when it's asked (requestRead), and the
+// class without one says what no call of it will be.
+func (s *Server) mcpClasses(ctx context.Context, g *Grant, listed []mcpTool) mcpClassed {
 	in := make([]kiff.ClassifyTool, len(listed))
 	for i, t := range listed {
 		in[i] = s.mcpClassify(g, t)
 	}
-	out := map[string]bool{}
-	for i, read := range s.readsOf(ctx, g.Tenant, in) {
-		out[listed[i].Name] = read
+	out := mcpClassed{reads: map[string]bool{}, lookups: map[string]bool{}, kinds: map[string]ToolKind{}}
+	classes, answered := s.classesOf(ctx, g.Tenant, in)
+	for i, c := range classes {
+		out.reads[listed[i].Name], out.lookups[listed[i].Name] = c.Reads(), lookupOf(in[i], c)
+		if answered && !takesAnOperation(listed[i].InputSchema) {
+			out.kinds[listed[i].Name] = toolKindOf(c)
+		}
 	}
 	return out
 }
 
-// mcpLookups says which of g's server's listed tools are money lookups
-// (lookupOf), by name, as listed: KIFF's classes, kept from mcpReads.
-func (s *Server) mcpLookups(ctx context.Context, g *Grant, listed []mcpTool) map[string]bool {
-	in := make([]kiff.ClassifyTool, len(listed))
-	for i, t := range listed {
-		in[i] = s.mcpClassify(g, t)
+// takesAnOperation says whether a tool's input takes the vendor's operation as an argument, by the names pinnedOperation
+// reads where a grant fixes one: such a tool does whatever operation it's called with.
+func takesAnOperation(schema json.RawMessage) bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
 	}
-	out := map[string]bool{}
-	for i, lookup := range s.lookupsOf(ctx, g.Tenant, in) {
-		out[listed[i].Name] = lookup
+	if json.Unmarshal(schema, &s) != nil {
+		return false
 	}
-	return out
+	return slices.ContainsFunc([]string{stripeOperation, "operation", "operation_id"}, func(k string) bool { _, ok := s.Properties[k]; return ok })
 }
 
 // requestRead says whether KIFF lets t, as asked on g's server, be signed as
@@ -244,9 +266,16 @@ func (s *Server) mcpLookups(ctx context.Context, g *Grant, listed []mcpTool) map
 // setup read: with the operation it pins and any amount it declares, which KIFF
 // reads too. A tool the server doesn't list isn't one.
 func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) bool {
+	read, _ := s.requestClass(ctx, g, t, listed)
+	return read
+}
+
+// requestClass is requestRead with whether KIFF answered: false where the tool isn't listed or KIFF gave no class, so a
+// caller that only refuses sooner (narrowedReadCheck) leaves those to the connect, which decides.
+func (s *Server) requestClass(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) (read, answered bool) {
 	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
 	if i < 0 {
-		return false
+		return false, false
 	}
 	c := s.mcpClassify(g, listed[i])
 	// A narrowed tool is classed as the grant serves it: the arguments it names, nothing else
@@ -259,9 +288,9 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
 	c.Calls = vendorCallOf(g, t, listed[i].Method, listed[i].Path)
-	classes, _ := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
+	classes, ok := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
 	class := classes[0]
-	return class.Reads() || !t.SetupReads && lookupOf(c, class)
+	return class.Reads() || !t.SetupReads && lookupOf(c, class), ok
 }
 
 // pinnedOperation is the operation t pins on a broad tool, as KIFF reads it
@@ -285,6 +314,20 @@ func (t ToolRequest) classedSchema(vendor json.RawMessage) json.RawMessage {
 	var schema map[string]any
 	if json.Unmarshal(t.schemaOver(vendor), &schema) != nil {
 		return t.schemaOver(vendor)
+	}
+	// Each argument the request gave no words for is classed by the vendor's own description of its field, as KIFF classes
+	// the whole tool by them: a search's query said to be a search is a read, where a bare query could be a document to run.
+	// Only KIFF reads these: the schema the agent is served keeps the request's words alone (schemaOver).
+	if props, _ := schema["properties"].(map[string]any); props != nil {
+		for name, a := range t.Arguments {
+			p, _ := props[name].(map[string]any)
+			if _, has := p["description"]; p == nil || has {
+				continue
+			}
+			if d := vendorDescription(vendor, a.Path); d != "" {
+				p["description"] = d
+			}
+		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(t.Fixed)) {
 		parts, ok := pathParts(path)
@@ -313,4 +356,37 @@ func (t ToolRequest) classedSchema(vendor json.RawMessage) json.RawMessage {
 	}
 	b, _ := json.Marshal(schema)
 	return b
+}
+
+// narrowedReadCheck refuses, at the ask, a tool asked read-only and narrowed that KIFF classes as no read in the very form
+// the connect will class (requestClass, over the sign-in's own listing), so its person's yes never meets that refusal after
+// it. It only refuses sooner: where the listing can't be read or KIFF gives no answer, it says nothing, and the connect,
+// which always decides, decides.
+func (s *Server) narrowedReadCheck(ctx context.Context, g *Grant, tools []ToolRequest) *toolRefusal {
+	var narrowed []ToolRequest
+	for _, t := range tools {
+		if t.ReadOnly && t.narrowed() {
+			narrowed = append(narrowed, t)
+		}
+	}
+	if g == nil || len(narrowed) == 0 {
+		return nil
+	}
+	listed, _, why := s.signedInTools(ctx, g)
+	if why != "" {
+		return nil
+	}
+	return s.narrowedReadsRefused(ctx, g, narrowed, listed)
+}
+
+// narrowedReadsRefused is narrowedReadCheck over a listing already read: each of tools KIFF answers as no read, in the
+// form the connect classes, is refused; one it gives no answer for, or that isn't listed, is left to the connect.
+func (s *Server) narrowedReadsRefused(ctx context.Context, g *Grant, tools []ToolRequest, listed []mcpTool) *toolRefusal {
+	var refused faults
+	for _, t := range tools {
+		if read, answered := s.requestClass(ctx, g, t, listed); answered && !read {
+			refused.add(&toolRefusal{Tool: refTool(t), Field: "read_only", Msg: notReadOnly(g, t.Tool)})
+		}
+	}
+	return refused.refusal()
 }

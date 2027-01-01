@@ -17,20 +17,29 @@ import (
 // asked; the rest keep the name the provider shows, if it shows one. A tool is
 // asked only when the sign-in's scopes cover it: nothing is ever asked for to
 // get a name.
+//
+// Mode names, where the app has one, the read whose answer says whether the account works in test or live mode
+// (modeOf, its "livemode"), so a sign-in's mode is known when it's made and not only once a taf has called.
 var whoAmI = map[string]struct {
 	Tools  []string
 	Fields []string
+	Mode   []string
+	// ID is the field of the account read's answer that tells the account apart, one account's alone: the vendor's own id
+	// for it, or its login (an address, a username), never a display name, which two accounts can share (VendorAccount).
+	// An app with none in its read can't have a sign-in bound to its account by a yes.
+	ID string
 }{
-	"linkedin":       {[]string{"LINKEDIN_GET_MY_INFO", "LINKEDIN_WHO_AM_I"}, []string{"email", "name", "localizedFirstName localizedLastName", "given_name family_name"}},
-	"googledrive":    {[]string{"GOOGLEDRIVE_GET_ABOUT"}, []string{"emailAddress", "displayName"}},
-	"googlecalendar": {[]string{"GOOGLECALENDAR_GET_CURRENT_USER"}, []string{"email", "emailAddress"}},
-	"outlook":        {[]string{"OUTLOOK_GET_PROFILE"}, []string{"mail", "userPrincipalName", "displayName"}},
-	"github":         {[]string{"GITHUB_GET_THE_AUTHENTICATED_USER"}, []string{"login"}},
-	"typeform":       {[]string{"TYPEFORM_GET_ABOUT_ME"}, []string{"email", "alias"}},
-	"asana":          {[]string{"ASANA_GET_CURRENT_USER"}, []string{"email", "name"}},
-	"airtable":       {[]string{"AIRTABLE_GET_USER_INFO"}, []string{"email"}},
-	"calendly":       {[]string{"CALENDLY_GET_USER"}, []string{"email", "name"}},
-	"quickbooks":     {[]string{"QUICKBOOKS_GET_COMPANY_INFO"}, []string{"CompanyName", "LegalName"}},
+	"stripe":         {Tools: []string{"STRIPE_GET_ACCOUNT"}, Fields: []string{"display_name", "email"}, Mode: []string{"STRIPE_RETRIEVE_BALANCE"}, ID: "id"},
+	"linkedin":       {Tools: []string{"LINKEDIN_GET_MY_INFO", "LINKEDIN_WHO_AM_I"}, Fields: []string{"email", "name", "localizedFirstName localizedLastName", "given_name family_name"}, ID: "email"},
+	"googledrive":    {Tools: []string{"GOOGLEDRIVE_GET_ABOUT"}, Fields: []string{"emailAddress", "displayName"}, ID: "emailAddress"},
+	"googlecalendar": {Tools: []string{"GOOGLECALENDAR_GET_CURRENT_USER"}, Fields: []string{"email", "emailAddress"}, ID: "email"},
+	"outlook":        {Tools: []string{"OUTLOOK_GET_PROFILE"}, Fields: []string{"mail", "userPrincipalName", "displayName"}, ID: "userPrincipalName"},
+	"github":         {Tools: []string{"GITHUB_GET_THE_AUTHENTICATED_USER"}, Fields: []string{"login"}, ID: "login"},
+	"typeform":       {Tools: []string{"TYPEFORM_GET_ABOUT_ME"}, Fields: []string{"email", "alias"}, ID: "email"},
+	"asana":          {Tools: []string{"ASANA_GET_CURRENT_USER"}, Fields: []string{"email", "name"}, ID: "email"},
+	"airtable":       {Tools: []string{"AIRTABLE_GET_USER_INFO"}, Fields: []string{"email"}, ID: "email"},
+	"calendly":       {Tools: []string{"CALENDLY_GET_USER"}, Fields: []string{"email", "name"}, ID: "email"},
+	"quickbooks":     {Tools: []string{"QUICKBOOKS_GET_COMPANY_INFO"}, Fields: []string{"CompanyName", "LegalName"}},
 }
 
 // whoAmITimeout bounds the read: it runs inside the sign-in's confirm, on the
@@ -49,12 +58,14 @@ const maxAccountName = 120
 // unknown, an answer without a name) leaves the name empty: the sign-in is
 // confirmed as before, and the reason is logged by app, never the answer.
 func (s *Server) nameAccount(ctx context.Context, g *Grant) {
-	if g.Connector == nil || g.Request.Connector == nil || g.Connector.AccountName != "" || g.Connector.Account == "" {
+	if g.Connector == nil || g.Request.Connector == nil || g.Connector.Account == "" {
 		return
 	}
 	toolkit := strings.ToLower(g.Request.Connector.Toolkit)
 	ask, ok := whoAmI[toolkit]
-	if !ok {
+	// Read once the name is missing, or the vendor's own id where the app's read gives one and it isn't kept yet: a yes
+	// over the account binds that id, whatever name the provider shows.
+	if !ok || g.Connector.AccountName != "" && (ask.ID == "" || g.Connector.VendorAccount != "") {
 		return
 	}
 	skip := func(why string) {
@@ -87,6 +98,14 @@ func (s *Server) nameAccount(ctx context.Context, g *Grant) {
 		if err != nil || result.Refused || result.Unknown {
 			skip("call")
 			continue
+		}
+		if ask.ID != "" {
+			if id := accountNameIn(result.Data, []string{ask.ID}); id != "" {
+				g.Connector.VendorAccount = id
+			}
+		}
+		if g.Connector.AccountName != "" {
+			return
 		}
 		if name := accountNameIn(result.Data, ask.Fields); name != "" {
 			g.Connector.AccountName = name
@@ -171,3 +190,47 @@ func safeLine(s string) string {
 	}
 	return s
 }
+
+// readMode keeps on g whether its sign-in works in test or live mode, read once with the app's own read for it (whoAmI's
+// Mode), after the owner's approval and sign-in, where the mode isn't known yet. Like nameAccount it is planque's call,
+// never a taf's: never counted against a Card, never shown as an action, never widening the sign-in, and run only where the
+// provider tags it read-only and the sign-in covers it. Any failure leaves the mode as it was.
+func (s *Server) readMode(ctx context.Context, g *Grant) {
+	if g.Connector == nil || g.Request.Connector == nil || g.Connector.Mode != "" || g.Connector.Account == "" {
+		return
+	}
+	toolkit := strings.ToLower(g.Request.Connector.Toolkit)
+	ask, ok := whoAmI[toolkit]
+	if !ok || len(ask.Mode) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, whoAmITimeout)
+	defer cancel()
+	p, err := s.provider(g)
+	if err != nil {
+		return
+	}
+	defs, err := s.providerDefinitions(ctx, g.Tenant, g.Request.Connector.Provider, g.Request.Connector.Toolkit, ask.Mode)
+	if err != nil {
+		return
+	}
+	granted := grantedScopes(g)
+	for _, slug := range ask.Mode {
+		t, ok := defs[slug]
+		if !ok || !t.ReadOnly || !t.Covered(granted) {
+			continue
+		}
+		result, err := p.Execute(ctx, s.connectorIdentity(g), g.Connector.Account, t, json.RawMessage(`{}`), func() bool { return ctx.Err() == nil })
+		if err != nil || result.Refused || result.Unknown {
+			continue
+		}
+		if mode := modeOf(result.Data); mode != "" {
+			g.Connector.Mode, g.Connector.ModeSeenAt = mode, s.now()
+			return
+		}
+	}
+}
+
+// hasModes says the app's accounts work in test or live mode (its who-am-I entry reads the mode): a sign-in of it is bound
+// by its account's id and its mode together, never by a name.
+func hasModes(toolkit string) bool { return len(whoAmI[strings.ToLower(toolkit)].Mode) > 0 }

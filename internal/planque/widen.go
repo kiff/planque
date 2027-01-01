@@ -154,7 +154,7 @@ func (s *Server) listedNow(ctx context.Context, g *Grant) ([]CatalogTool, error)
 	if err != nil {
 		return nil, err
 	}
-	return catalogOf(listed, s.mcpReads(ctx, g, listed), s.mcpLookups(ctx, g, listed)), nil
+	return catalogOf(listed, s.mcpClasses(ctx, g, listed)), nil
 }
 
 // widenAPI is the description g's operations are held to, with those tools need and it lacks: a big API's holds only the

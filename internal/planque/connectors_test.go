@@ -35,6 +35,8 @@ import (
 // The real adapter and real planque/KIFF handlers run in process. Only the
 // upstream service is synthetic; assertions inspect the outgoing wire request.
 // whoTool is desk_demo's "who am I" read, as the provider lists it.
+const balanceTool = `{"slug":"DESK_DEMO_GET_BALANCE","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Get the balance","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{}}}`
+
 const whoTool = `{"slug":"DESK_DEMO_GET_ME","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Get my profile","tags":["readOnlyHint"],"input_parameters":{"type":"object","properties":{}}}`
 
 type connectorFixture struct {
@@ -94,6 +96,9 @@ type connectorFixture struct {
 	// who adds DESK_DEMO_GET_ME, the app's "who am I" read; whoCalls counts the reads planque made of it after a sign-in.
 	who      bool
 	whoCalls int
+	// whoBody, when set, is the answer of DESK_DEMO_GET_ME in place of the usual one; balanceBody adds
+	// DESK_DEMO_GET_BALANCE, a read whose answer says the account's mode, and is its answer.
+	whoBody, balanceBody string
 	// setUps are the apps whose sign-in planque asked the provider to set up, in order.
 	setUps  []string
 	sent    map[string]json.RawMessage
@@ -313,6 +318,13 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	case path == "/tools/execute/DESK_DEMO_GET_ME" && f.who:
 		f.whoCalls++
 		body = `{"data":{"response":{"login":"carolina-test"}},"successful":true}`
+		if f.whoBody != "" {
+			body = f.whoBody
+		}
+	case path == "/tools/DESK_DEMO_GET_BALANCE" && f.balanceBody != "":
+		body = balanceTool
+	case path == "/tools/execute/DESK_DEMO_GET_BALANCE" && f.balanceBody != "":
+		body = f.balanceBody
 	case path == "/tools" || strings.HasPrefix(path, "/tools/") && !strings.HasPrefix(path, "/tools/execute/"):
 		schema := `{"type":"object","properties":{"ticket":{"type":"string"},"text":{"type":"string"}},"required":["ticket","text"],"additionalProperties":false}`
 		if f.changed {
@@ -333,6 +345,9 @@ func (f *connectorFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		if f.who {
 			items += "," + whoTool
+		}
+		if f.balanceBody != "" {
+			items += "," + balanceTool
 		}
 		if f.mails {
 			items += `,{"slug":"OUTLOOK_SEND_EMAIL","toolkit":{"slug":"desk_demo"},"version":"20261101_00","name":"Send an email","input_parameters":{"type":"object","properties":{"to":{"type":"string"},"cc_emails":{"type":"array","items":{"type":"string"}},"bcc_emails":{"type":"array","items":{"type":"string"}},"reply_to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"}}}}`
