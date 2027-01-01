@@ -20,13 +20,16 @@ where it's read (Word and Excel up to 2 MB), or the job goes on with the
 file's name and date. A Google Doc or a Google Sheet isn't a file here: its
 own app reads its text.
 
-**Five kinds of answer, told apart by their first words** (the app's name
+**Six kinds of answer, told apart by their first words** (the app's name
 in them is the catalog's, which may differ a little from this guide's
 title):
 
 - **"Not sent: …" or "Refused by planque: …":** planque stopped the call, and
   nothing reached {app}. The answer's `code`, when it has one, says why (the
   table below). Nothing to undo.
+- **"Refused by the site: …":** a website turned the taf's browser away.
+  The site got that page's address and nothing more, and nothing of the
+  page was read. Tell the owner plainly that the site refused.
 - **"{app} refused it (it answered 403): …"** (or {app}'s address in place of
   its name, "refused it (403)" or "returned an error"): {app} itself refused
   the call, with its status and its own reason. The table above says what

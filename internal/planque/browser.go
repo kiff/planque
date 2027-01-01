@@ -1272,7 +1272,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A site that refused the hosted browser isn't opened in it again, by any
 	// tool: not an open, a step, a hand-over, a pay or a pay's describe.
 	if r := refusedSite(g, a.URL); r != nil {
-		return OpNotSent, refusedBySite(*r, false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
+		return OpNotSent, refusedBySite(*r, false, false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	// A product's structured data by plain GET (product_plain.go): no browser,
 	// no state, the same sites, pace and page budget.
@@ -1450,7 +1450,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	if page.Refused != "" && !chromeGrant(g) {
-		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
+		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), true, false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	if read == readPerson {
 		s.noteSentToSignIn(ctx, g, a.URL, page)
@@ -2578,7 +2578,7 @@ func (s *Server) openCheckout(ctx context.Context, g *Grant, p permit.Permit, u 
 		return nil, OpNotSent, s.otherSite(ctx, g, sess, page, "the checkout is at "+toldPage(ctx, page)+", another site than the call's url: read the checkout at that address, and pay there")
 	}
 	if page.Refused != "" {
-		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false, "")
+		return nil, OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), true, false, "")
 	}
 	co := page.Checkout
 	if co != nil {
@@ -2768,6 +2768,21 @@ func siteRefusedEnd(address string) string {
 	return " Nothing on this page was read. The address this call was asked to open is theirs to open themselves, and they're to be given it as it is, after what was found: it's the last line below"
 }
 
+// siteRefusal is a call the site itself refused, told as the site's and never as planque's: the site got the call's
+// request, so what was sent is said as it is, a step's before it where some ran, and the call's own request where none did.
+// words say who refused and why; the end, and the address where one is handed back, follow them.
+func siteRefusal(words string, sent bool, address string) map[string]any {
+	text := "Refused by the site: " + words
+	if sent {
+		text += " The steps before it ran; nothing more did."
+	} else {
+		text += " The site got this page's address and nothing more."
+	}
+	r := toolResult(text+siteRefusedEnd(address), true)
+	r["structuredContent"] = map[string]any{"refused_by": "connection", "code": browser.CodeSiteRefused, "sent": sent}
+	return r
+}
+
 // lookAddress is the address a refused call hands back to its person, told as every answer tells an address (toldURL): a
 // masked part stays masked, and what the taf sent is kept as it wrote it. It is the one a look at a page (browse_open, browse_read)
 // was asked to open, whether or not its person was asked first. A step, a send, a checkout or a pay hands back none, since its
@@ -2782,11 +2797,18 @@ func lookAddress(tool, url string) string {
 
 // refusedBySite answers a call a site refused: the site's answer stands. The taf stops, and nothing moves it to another
 // browser to get past it. address is the one the call was asked to open, never a page it was sent on to; "" where none is.
-func refusedBySite(r RefusedSite, sent bool, address string) map[string]any {
+// reached: the site refused this very call, so it got the call's request; otherwise planque stopped it before anything was
+// sent, for the site's refusal of an earlier call.
+func refusedBySite(r RefusedSite, reached, sent bool, address string) map[string]any {
 	if sent {
 		address = "" // something reached the site: not the end where its address is handed back
 	}
-	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
+	var res map[string]any
+	if reached {
+		res = siteRefusal(r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way.", sent, address)
+	} else {
+		res = browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
+	}
 	res["structuredContent"].(map[string]any)["site"] = r.Site
 	res["structuredContent"].(map[string]any)["why"] = r.Why
 	return withAddressLast(res, address)
