@@ -676,7 +676,7 @@ func (s *Server) purchasePay(ctx context.Context, g *Grant, p permit.Permit, a b
 	pa := a.Purchase
 	// A site that refused the hosted browser is never paid at, whoever calls.
 	if r := refusedSite(g, a.URL); r != nil {
-		return OpNotSent, refusedBySite(*r, false)
+		return OpNotSent, refusedBySite(*r, false, "")
 	}
 	switch {
 	case !p.PaysACase():

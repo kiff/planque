@@ -30,9 +30,11 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 	if code(sc) != browser.CodeSiteRefused || sc["why"] != browser.RefusedCaptcha || !strings.Contains(out, "refused automated browsing") {
 		t.Fatalf("a captcha: %s", out)
 	}
-	// What's so is said, so the job ends whole: nothing was read, and the address the person approved is theirs to open.
-	if !strings.Contains(out, "Nothing on this page was read. The address the person approved is theirs: it may be given to them to open themselves") {
-		t.Fatalf("a refusal that leaves the person with nothing: %s", out)
+	// What's so is said, so the job ends whole: nothing was read, and the address the person approved is theirs, carried
+	// as it was asked, byte for byte, in the answer's data and its words, to give them as it is.
+	if !strings.Contains(out, "Nothing on this page was read. The address the person approved is theirs: "+fakes.ShopItem+". Give it to them, as it is, to open themselves") ||
+		sc["address"] != fakes.ShopItem || strings.Contains(out, "may be given") {
+		t.Fatalf("a refusal that leaves the person without their address: %s %v", out, sc)
 	}
 	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
 	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != browser.Site(fakes.ShopItem) || now.BrowserRefused[0].Why != browser.RefusedCaptcha || now.BrowserRefused[0].At.IsZero() {
@@ -44,8 +46,8 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 	// Refused before the browser starts, even once the page no longer says it.
 	e.b.Pages = nil
 	opened := e.b.Sent()
-	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCart}); code(sc) != browser.CodeSiteRefused {
-		t.Fatalf("the refused site opened again: %s", out)
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCart}); code(sc) != browser.CodeSiteRefused || sc["address"] != fakes.ShopCart {
+		t.Fatalf("the refused site opened again, or its answer named another address than this call's: %s %v", out, sc)
 	}
 	if e.b.Sent() != opened {
 		t.Fatal("the browser ran for a refused site")
@@ -67,6 +69,10 @@ func TestAStepTheSiteRefusesStopsTheSteps(t *testing.T) {
 	out, sc := e.call(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": []map[string]any{{"click": "add", "label": "Add to cart", "submits": true}, {"click": "add", "label": "Add to cart", "submits": true}}})
 	if code(sc) != browser.CodeSiteRefused || sc["steps_run"] != float64(1) || !strings.Contains(out, "The steps before it ran") {
 		t.Fatalf("a refused step: %s", out)
+	}
+	// A step already reached the site: this isn't the end where an address is handed back, and none is to be given.
+	if sc["address"] != nil || strings.Contains(strings.ToLower(out), "give it to them") || strings.Contains(out, "the person approved is theirs") || !strings.Contains(out, "Nothing on this page was read.") {
+		t.Fatalf("a refused step after one was sent names an address to give: %s %v", out, sc)
 	}
 	now, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
 	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Why != browser.RefusedBotCheck {
@@ -158,8 +164,12 @@ func TestARefusedSiteIsNeitherPaidNorHandedOver(t *testing.T) {
 	}
 	e.refuse(g)
 	sessions := e.b.Sessions
-	if out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused {
-		t.Errorf("a pay at a refused site: %s", out)
+	// A pay hands back no address: a checkout's link can carry a session or a payment's reference.
+	if out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused || sc["address"] != nil || strings.Contains(out, fakes.ShopCheckout) {
+		t.Errorf("a pay at a refused site, or one that hands back its address: %s %v", out, sc)
+	}
+	if out, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != browser.CodeSiteRefused || sc["address"] != nil || strings.Contains(out, fakes.ShopCheckout) {
+		t.Errorf("a checkout at a refused site hands back its address: %s %v", out, sc)
 	}
 	if _, sc := e.describePay(g, "op_r", "op_r:describe", map[string]any{"url": fakes.ShopCheckout, "ref": "place"}); code(sc) != browser.CodeSiteRefused || sc["browser_block"] != nil {
 		t.Errorf("a describe at a refused site: %v", sc)
