@@ -1,0 +1,1 @@
+- **Stripe's guide tells a cancelled subscription from an ended one.** A subscription cancelled for the end of its period runs on until then, and only until then can it be kept, while a list of the cancelled has only the ended. So a taf set up to win a customer back looked where they no longer could be. The guide now says so, and that each cancel is an event as it happens.

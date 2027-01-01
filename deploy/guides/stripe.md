@@ -72,6 +72,15 @@ Checked: 2026-12-25.
   `stripe_api_operation_id` fixed to each; what the taf gives goes under
   `parameters`, a charge read by `id`.
 
+## Cancelled subscriptions
+
+Checked: 2027-01-01, on sign-ins.
+
+- **One runs until its period ends,** and until then can be kept (`cancel_at_period_end` false).
+  `status` `canceled` lists only the ended.
+- **Each cancel is an event:** `GetEvents`, `customer.subscription.updated`, `canceled_at` newly set;
+  `customer.subscription.deleted` once ended.
+
 ## Invoices: sending one, chasing overdue ones
 
 On a sign-in, each tool below, all in one request, its `fixed_arguments` pinning
