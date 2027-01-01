@@ -35,16 +35,17 @@ func TestASitesRefusalSaysWhatItGot(t *testing.T) {
 		res  map[string]any
 		says []string
 		not  []string
+		sent bool // the structured answer's mark that a caller reads for whether a step ran
 	}{
 		{"the site refused a look: it got the address, and it's handed back last", refusedBySite(site, true, false, address),
 			[]string{"Refused by the site: carrier.example refused automated browsing", "The site got this page's address and nothing more.", "Nothing on this page was read."},
-			[]string{"Nothing was sent", "Refused by planque"}},
+			[]string{"Nothing was sent", "Refused by planque"}, false},
 		{"the site refused after steps ran", refusedBySite(site, true, true, address),
 			[]string{"Refused by the site:", "The steps before it ran; nothing more did."},
-			[]string{"Nothing was sent", "Refused by planque", address}},
+			[]string{"Nothing was sent", "Refused by planque", address}, true},
 		{"planque stopped it, for an earlier refusal: nothing was sent", refusedBySite(site, false, false, address),
 			[]string{"Refused by planque: carrier.example refused automated browsing", "Nothing was sent."},
-			[]string{"Refused by the site", "The site got"}},
+			[]string{"Refused by the site", "The site got"}, false},
 	} {
 		got := text(c.res)
 		for _, s := range c.says {
@@ -57,8 +58,8 @@ func TestASitesRefusalSaysWhatItGot(t *testing.T) {
 				t.Errorf("%s: %q is said: %s", c.name, s, got)
 			}
 		}
-		if sc := c.res["structuredContent"].(map[string]any); sc["code"] != browser.CodeSiteRefused {
-			t.Errorf("%s: its code is %v", c.name, sc["code"])
+		if sc := c.res["structuredContent"].(map[string]any); sc["code"] != browser.CodeSiteRefused || sc["sent"] != c.sent {
+			t.Errorf("%s: its code is %v and its sent %v, want sent %v", c.name, sc["code"], sc["sent"], c.sent)
 		}
 	}
 	// The address a refused look hands back stays its last line, alone, after every word of the answer.
