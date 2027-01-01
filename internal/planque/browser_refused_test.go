@@ -37,6 +37,10 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 		!strings.HasSuffix(out, "\n"+fakes.ShopItem) || sc["address"] != fakes.ShopItem || strings.Contains(out, "may be given") {
 		t.Fatalf("a refusal that leaves the person without their address: %s %v", out, sc)
 	}
+	// The site refused this very call, so it got its request: said as the site's, with what it got, never as planque's.
+	if !strings.HasPrefix(out, "Refused by the site: ") || !strings.Contains(out, "The site got this page's address and nothing more.") || strings.Contains(out, "Nothing was sent") {
+		t.Fatalf("a site's own refusal told as if nothing reached it: %s", out)
+	}
 	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
 	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != browser.Site(fakes.ShopItem) || now.BrowserRefused[0].Why != browser.RefusedCaptcha || now.BrowserRefused[0].At.IsZero() {
 		t.Fatalf("the grant's record: %+v", now.BrowserRefused)
@@ -49,6 +53,9 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 	opened := e.b.Sent()
 	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCart}); code(sc) != browser.CodeSiteRefused || sc["address"] != fakes.ShopCart {
 		t.Fatalf("the refused site opened again, or its answer named another address than this call's: %s %v", out, sc)
+	} else if !strings.HasPrefix(out, "Refused by planque: ") || !strings.Contains(out, "Nothing was sent.") || strings.Contains(out, "The site got") {
+		// planque stopped it before anything went: that is so, and said.
+		t.Fatalf("a call planque stopped, told as if the site got it: %s", out)
 	}
 	if e.b.Sent() != opened {
 		t.Fatal("the browser ran for a refused site")
@@ -187,7 +194,7 @@ func TestARefusedSiteIsNeitherPaidNorHandedOver(t *testing.T) {
 // address a look was asked to open is its person's, as it is.
 func TestARefusalAfterSomethingWasSentHandsBackNoAddress(t *testing.T) {
 	for name, res := range map[string]map[string]any{
-		"the hosted browser": refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, "https://shop.example/item"),
+		"the hosted browser": refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, true, "https://shop.example/item"),
 		"the owner's Chrome": chromeSiteRefused(browser.RefusedBotCheck, true, "https://shop.example/item"),
 	} {
 		sc := res["structuredContent"].(map[string]any)
@@ -195,7 +202,7 @@ func TestARefusalAfterSomethingWasSentHandsBackNoAddress(t *testing.T) {
 			t.Errorf("%s, sent: %v", name, res)
 		}
 	}
-	if sc := refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, false, "https://shop.example/item")["structuredContent"].(map[string]any); sc["address"] != "https://shop.example/item" {
+	if sc := refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, false, "https://shop.example/item")["structuredContent"].(map[string]any); sc["address"] != "https://shop.example/item" {
 		t.Errorf("nothing sent, and no address: %v", sc)
 	}
 }
