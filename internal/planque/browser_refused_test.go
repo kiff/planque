@@ -199,3 +199,30 @@ func TestARefusalAfterSomethingWasSentHandsBackNoAddress(t *testing.T) {
 		t.Errorf("nothing sent, and no address: %v", sc)
 	}
 }
+
+// A refused look at an address with a masked part hands back that address as the taf sent it, masked: the real value, which
+// planque swapped in to open the page, is in neither its words nor its data, as in every answer that tells an address.
+func TestARefusedLookAtAMaskedAddressHandsItBackMasked(t *testing.T) {
+	e := newBrowserEnv(t)
+	g := e.connect()
+	const secret = "cs_live_SECRET123"
+	real := fakes.ShopItem + "?session_id=" + secret
+	list := "https://shop.example/list"
+	e.b.Pages = map[string]browser.Page{list: {URL: list, Title: "Items", Text: "A pen",
+		Links: []browser.Link{{Ref: "pen", Label: "The pen", URL: real}}}}
+	if out, sc := e.call(g, browseOpen, map[string]any{"url": list}); code(sc) != "" || strings.Contains(out, secret) {
+		t.Fatalf("the list: %s", out)
+	}
+	masked := answerURL(real)
+	if !isMasked(masked) {
+		t.Fatalf("the link isn't answered masked: %s", masked)
+	}
+	e.b.Pages[real] = browser.Page{URL: real, Title: "Check", Refused: browser.RefusedCaptcha}
+	out, sc := e.call(g, browseOpen, map[string]any{"url": masked})
+	if code(sc) != browser.CodeSiteRefused {
+		t.Fatalf("a refused look at the masked address: %s %v", out, sc)
+	}
+	if strings.Contains(out, secret) || strings.Contains(fmt.Sprint(sc), secret) || sc["address"] != masked || !strings.HasSuffix(out, "\n"+masked) {
+		t.Fatalf("the refusal hands back the real value, or not the masked address as sent: %s %v", out, sc)
+	}
+}

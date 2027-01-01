@@ -1272,7 +1272,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 	// A site that refused the hosted browser isn't opened in it again, by any
 	// tool: not an open, a step, a hand-over, a pay or a pay's describe.
 	if r := refusedSite(g, a.URL); r != nil {
-		return OpNotSent, refusedBySite(*r, false, lookAddress(tool.Tool, a.URL))
+		return OpNotSent, refusedBySite(*r, false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	// A product's structured data by plain GET (product_plain.go): no browser,
 	// no state, the same sites, pace and page budget.
@@ -1450,7 +1450,7 @@ func (s *Server) callBrowser(ctx context.Context, g *Grant, tool GrantedTool, p 
 		return OpNotSent, browserRefusal(code, "the page redirected: "+why, false)
 	}
 	if page.Refused != "" && !chromeGrant(g) {
-		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false, lookAddress(tool.Tool, a.URL))
+		return OpNotSent, refusedBySite(s.recordRefused(ctx, g, page), false, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	if read == readPerson {
 		s.noteSentToSignIn(ctx, g, a.URL, page)
@@ -2768,7 +2768,8 @@ func siteRefusedEnd(address string) string {
 	return " Nothing on this page was read. The address this call was asked to open is theirs to open themselves, and they're to be given it as it is, after what was found: it's the last line below"
 }
 
-// lookAddress is the address a refused call hands back to its person: the one a look at a page (browse_open, browse_read)
+// lookAddress is the address a refused call hands back to its person, told as every answer tells an address (toldURL): a
+// masked part stays masked, and what the taf sent is kept as it wrote it. It is the one a look at a page (browse_open, browse_read)
 // was asked to open, which its person read and approved. A step, a send, a checkout or a pay hands back none, since its
 // page's link can carry a session or a payment's reference: it says it was refused, and its person starts it again through
 // its own held step. Only a call that sent nothing to the site reaches it: a refused step after others ran passes none.

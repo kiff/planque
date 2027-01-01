@@ -208,7 +208,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	// never reloaded; any other address opens in it.
 	cp, err := sess.firstPage(ctx, a.URL, p.Op)
 	if err != nil {
-		return OpNotSent, chromeFailedAt(err, 0, lookAddress(tool.Tool, a.URL))
+		return OpNotSent, chromeFailedAt(err, 0, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	page, more, next = cp.Page, cp.More, cp.NextOffset
 	if code, why := grantAllowed(g, page.URL); code != "" {
@@ -226,7 +226,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		}
 		grew = browser.Read(page) != a.Read
 		if cp, err = sess.read(ctx, a.Offset); err != nil {
-			return OpNotSent, chromeFailedAt(err, 0, lookAddress(tool.Tool, a.URL))
+			return OpNotSent, chromeFailedAt(err, 0, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 		}
 		if !samePageAs(cp.Page, latest) {
 			return OpNotSent, browserRefusal(browser.CodePageChanged, "the page changed while it was read: read it again from the start", false)
