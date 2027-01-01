@@ -435,7 +435,7 @@ func (s *Server) stoppedAt(ctx context.Context, g *Grant, sess browser.Session, 
 		res = browserRefusal(code, fmt.Sprintf("after step %d, %s", step, why), true)
 	} else if page.Refused != "" && !chromeSess(sess) {
 		// The site answered a step with a refusal: the route stops there.
-		res = refusedBySite(s.recordRefused(ctx, g, page), true)
+		res = refusedBySite(s.recordRefused(ctx, g, page), true, "")
 	} else {
 		return nil
 	}

@@ -208,7 +208,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 	// never reloaded; any other address opens in it.
 	cp, err := sess.firstPage(ctx, a.URL, p.Op)
 	if err != nil {
-		return OpNotSent, chromeFailed(err, 0)
+		return OpNotSent, chromeFailedAt(err, 0, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 	}
 	page, more, next = cp.Page, cp.More, cp.NextOffset
 	if code, why := grantAllowed(g, page.URL); code != "" {
@@ -226,7 +226,7 @@ func (s *Server) callChrome(ctx context.Context, g *Grant, tool GrantedTool, p p
 		}
 		grew = browser.Read(page) != a.Read
 		if cp, err = sess.read(ctx, a.Offset); err != nil {
-			return OpNotSent, chromeFailed(err, 0)
+			return OpNotSent, chromeFailedAt(err, 0, lookAddress(tool.Tool, toldURL(ctx, a.URL)))
 		}
 		if !samePageAs(cp.Page, latest) {
 			return OpNotSent, browserRefusal(browser.CodePageChanged, "the page changed while it was read: read it again from the start", false)
@@ -535,6 +535,11 @@ const chromeOfflineWhy = "the owner's Chrome isn't connected to planque right no
 // extension can change what the taf is told. ran is how many steps of the
 // call ran before it.
 func chromeFailed(err error, ran int) map[string]any {
+	return chromeFailedAt(err, ran, "")
+}
+
+// chromeFailedAt is chromeFailed for a call asked to open address, which a site's refusal hands back (chromeSiteRefused).
+func chromeFailedAt(err error, ran int, address string) map[string]any {
 	var r *chromeRefusal
 	switch {
 	case errors.Is(err, errChromeOffline):
@@ -542,7 +547,7 @@ func chromeFailed(err error, ran int) map[string]any {
 	case errors.Is(err, errPageDropped):
 		return browserRefusal("page_too_large", chromeWhy["page_too_large"], ran > 0)
 	case errors.As(err, &r) && r.Code == browser.CodeSiteRefused:
-		return chromeSiteRefused(r.Why, ran > 0)
+		return chromeSiteRefused(r.Why, ran > 0, address)
 	case errors.As(err, &r):
 		why, ok := chromeWhy[r.Code]
 		if !ok {
@@ -568,16 +573,19 @@ func chromeFailed(err error, ran int) map[string]any {
 // the hosted browser answers one (refusedBySite): the site's answer stands,
 // the taf stops, and nothing moves it to another browser to get past it. why
 // is one of browser.RefusedReason's four, or "" when the Chrome named none.
-func chromeSiteRefused(why string, sent bool) map[string]any {
+func chromeSiteRefused(why string, sent bool, address string) map[string]any {
+	if sent {
+		address = "" // a step reached the site: not the end where its address is handed back
+	}
 	words := "the site refused automated browsing in the owner's Chrome"
 	if why != "" {
 		words += " (" + why + ")"
 	}
-	res := browserRefusal(browser.CodeSiteRefused, words+": the taf stops here, and doesn't try this site another way."+siteRefusedEnd, sent)
+	res := browserRefusal(browser.CodeSiteRefused, words+": the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
 	if why != "" {
 		res["structuredContent"].(map[string]any)["why"] = why
 	}
-	return res
+	return withAddressLast(res, address)
 }
 
 // notRouted is a refusal with notAnotherWay added to its words: the Chrome's
