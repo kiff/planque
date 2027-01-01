@@ -2207,6 +2207,12 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		// on or off. One that can't be shown either way is held for its person's yes only once phones draw that yes
 		// (Server.FreshLanded); until then it's not reconnected, and its person connects the app again.
 		switch by = sameAccountBy(g); {
+		case by == accountByName && s.FreshLanded:
+			// No yes can bind to a name, which two accounts can share: as a fresh sign-in whose account can't be named
+			// (holdFresh), nothing moves, and its person connects the app again.
+			by, refused, byID = accountNone, errAccountUnknown, true
+		case by == accountByName:
+			by = accountGo
 		case by == accountOther:
 			refused, byID = errOtherAccount, true
 		case by == accountNone, by == accountAsk && !s.FreshLanded:

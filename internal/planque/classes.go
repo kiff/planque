@@ -266,9 +266,16 @@ func takesAnOperation(schema json.RawMessage) bool {
 // setup read: with the operation it pins and any amount it declares, which KIFF
 // reads too. A tool the server doesn't list isn't one.
 func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) bool {
+	read, _ := s.requestClass(ctx, g, t, listed)
+	return read
+}
+
+// requestClass is requestRead with whether KIFF answered: false where the tool isn't listed or KIFF gave no class, so a
+// caller that only refuses sooner (narrowedReadCheck) leaves those to the connect, which decides.
+func (s *Server) requestClass(ctx context.Context, g *Grant, t ToolRequest, listed []mcpTool) (read, answered bool) {
 	i := slices.IndexFunc(listed, func(l mcpTool) bool { return l.Name == t.Tool })
 	if i < 0 {
-		return false
+		return false, false
 	}
 	c := s.mcpClassify(g, listed[i])
 	// A narrowed tool is classed as the grant serves it: the arguments it names, nothing else
@@ -281,9 +288,9 @@ func (s *Server) requestRead(ctx context.Context, g *Grant, t ToolRequest, liste
 	c.Money = movesAmount(t)
 	c.Operation = pinnedOperation(t)
 	c.Calls = vendorCallOf(g, t, listed[i].Method, listed[i].Path)
-	classes, _ := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
+	classes, ok := s.classesOf(ctx, g.Tenant, []kiff.ClassifyTool{c})
 	class := classes[0]
-	return class.Reads() || !t.SetupReads && lookupOf(c, class)
+	return class.Reads() || !t.SetupReads && lookupOf(c, class), ok
 }
 
 // pinnedOperation is the operation t pins on a broad tool, as KIFF reads it
@@ -349,4 +356,37 @@ func (t ToolRequest) classedSchema(vendor json.RawMessage) json.RawMessage {
 	}
 	b, _ := json.Marshal(schema)
 	return b
+}
+
+// narrowedReadCheck refuses, at the ask, a tool asked read-only and narrowed that KIFF classes as no read in the very form
+// the connect will class (requestClass, over the sign-in's own listing), so its person's yes never meets that refusal after
+// it. It only refuses sooner: where the listing can't be read or KIFF gives no answer, it says nothing, and the connect,
+// which always decides, decides.
+func (s *Server) narrowedReadCheck(ctx context.Context, g *Grant, tools []ToolRequest) *toolRefusal {
+	var narrowed []ToolRequest
+	for _, t := range tools {
+		if t.ReadOnly && t.narrowed() {
+			narrowed = append(narrowed, t)
+		}
+	}
+	if g == nil || len(narrowed) == 0 {
+		return nil
+	}
+	listed, _, why := s.signedInTools(ctx, g)
+	if why != "" {
+		return nil
+	}
+	return s.narrowedReadsRefused(ctx, g, narrowed, listed)
+}
+
+// narrowedReadsRefused is narrowedReadCheck over a listing already read: each of tools KIFF answers as no read, in the
+// form the connect classes, is refused; one it gives no answer for, or that isn't listed, is left to the connect.
+func (s *Server) narrowedReadsRefused(ctx context.Context, g *Grant, tools []ToolRequest, listed []mcpTool) *toolRefusal {
+	var refused faults
+	for _, t := range tools {
+		if read, answered := s.requestClass(ctx, g, t, listed); answered && !read {
+			refused.add(&toolRefusal{Tool: refTool(t), Field: "read_only", Msg: notReadOnly(g, t.Tool)})
+		}
+	}
+	return refused.refusal()
 }

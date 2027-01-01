@@ -535,3 +535,50 @@ func TestWithTheSwitchOffASignInAgainIsStillBoundByItsID(t *testing.T) {
 		})
 	}
 }
+
+// An app whose account read gives no id or login, or that planque has no read for, is told by its name alone, and two
+// accounts can share a name (two companies, or one company's sandbox and production). With the switch off a sign-in again
+// goes on by the name as before; with it on nothing moves, as a fresh sign-in whose account can't be named: its person
+// connects the app again, and no yes is bound to a name.
+// Category: authority
+// Attack: a connection signed for one company signed in again on another company of the same name, with the switch on
+// Refused: not reconnected, nothing held for a yes, the connection left as it was
+func TestASignInAgainToldByItsNameAloneMovesNothingWithTheSwitchOn(t *testing.T) {
+	who := `{"data":{"response":{"id":"9130000000000001","name":"Demo Shop"}},"successful":true}`
+	for _, c := range []struct {
+		name      string
+		noRead    bool // outside the who-am-I table, or in it with no id
+		switchOn  bool
+		connected bool
+	}{
+		{"a read with no id, the switch off", false, false, true},
+		{"a read with no id, the switch on", false, true, false},
+		{"no read at all, the switch off", true, false, true},
+		{"no read at all, the switch on", true, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, f, g := sameFixture(t, "", "", who, "")
+			entry := whoAmI["desk_demo"]
+			entry.ID = ""
+			whoAmI["desk_demo"] = entry
+			if c.noRead {
+				delete(whoAmI, "desk_demo")
+			}
+			e.s.FreshLanded = c.switchOn
+			st, out := signInAgain(t, e, f, g)
+			after, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+			if got := st == 200 && after.Status == StatusConnected; got != c.connected {
+				t.Fatalf("connected %v, want %v: %d %v", got, c.connected, st, out)
+			}
+			if c.connected {
+				return
+			}
+			if after.FreshLanded != nil || out["fresh_landed"] != nil || after.Reconnect || after.Status != StatusNeedsReconnect || after.Request.Connector.Account != g.Request.Connector.Account {
+				t.Fatalf("held or moved: %d %v, %s, held %v, bound %q", st, out, after.Status, after.FreshLanded != nil, after.Request.Connector.Account)
+			}
+			if said, _ := out["words"].(string); !strings.Contains(said, "can't sign in again on this connection") || strings.Contains(said, "Demo Shop") {
+				t.Fatalf("the person reads %q (code %v)", said, out["code"])
+			}
+		})
+	}
+}
