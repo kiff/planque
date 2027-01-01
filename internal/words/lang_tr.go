@@ -112,7 +112,7 @@ func init() {
 		WhyNotKeptSafe:       "Bu sayfa ödeme alıyor ve planque bu görünümü güvende tutamadı, bu yüzden sona erdi ve hiçbir şey saklanmadı. Devam etmek için yeniden açın.",
 	}
 	approvals["tr"] = Approval{
-		ThisTaf:             "bu taf'ı",
+		ThisTaf:             "bu taf",
 		NameF:               "“%s”",
 		ThisTafFirst:        "Bu taf",
 		DiscoverF:           "%s hesabınızı bağlayın; %s için neler sunduğunu görün.\n%s hizmetinde oturum açacaksınız.\n\nYalnızca sunduğu şey okunur: araç listesi. Hiçbiri çağrılmaz: hesabınızdan hiçbir şey okunmaz, hiçbir şey değiştirilmez ve taf'a hiçbir şey verilmez. Taf'ın kullanabileceği araçlar sonra gelir ve onları yeniden onaylarsınız. Bir gün içinde onaylanmazlarsa oturum iptal edilir.\n\nOturumunuz mühürlü bir kasada tutulur; taf onu asla görmez. Bağlantıyı istediğiniz zaman kesebilirsiniz.",
@@ -175,7 +175,7 @@ func init() {
 		BrowserLooks:        "yapay zekâya bir sayfanın göründüğü gibi resmini gönderir, parola, kart ve kod alanları örtülü olarak; asla ödeme alan bir sayfanın değil",
 		BrowserPaysF:        "bir siparişi yalnızca %s cinsinden öder, toplam sayfadan okunur, her seferinde onayınız için tutulur; bu taf için imzaladığınız Card, üzerindeki tutara kadar kendi başına almasına izin veriyorsa bu durum hariç",
 		BrowserTail:         "\nBir site oturum açmayı istediğinde oturumu kendiniz açarsınız, telefonunuzda; taf asla bir parola, kart numarası, kod veya çerez görmez. Her çağrı yalnızca KIFF'in tam o çağrı için verdiği izinle gönderilir. Bağlantıyı istediğiniz zaman kesebilirsiniz; bu, tutulan oturumları siler.",
-		TelegramHookF:       "Bunu vermek, botun webhook'unu planque'a yönlendirir ve botun sahip olduğu webhook'un yerine geçer: insanların bota özel sohbette gönderdiği mesajlar ve onu anan grup mesajları, geldikleri gibi %s adresine gider. Diğer mesajlar atılır.",
+		TelegramHookF:       "Bunu vermek, botun webhook'unu planque'a yönlendirir ve botun sahip olduğu webhook'un yerine geçer: insanların bota özel sohbette gönderdiği mesajlar ve onu anan grup mesajları, geldikleri gibi %s'a gider. Diğer mesajlar atılır.",
 		TelegramVault:       "Belirteç mühürlü bir kasada tutulur ve bir daha gösterilmez; taf onu görmez. Yalnızca Telegram'a gönderilir.",
 		TelegramConnectF:    "BotFather'dan aldığı belirteçle bir Telegram botunu %s için bağlayın. Telegram önce belirteci kontrol eder.\n\n%s Araçlarını sonra onaylamadıkça taf yanıt veremez. Bir gün içinde onaylanmazlarsa belirteç silinir.\n\n%s Bağlantıyı istediğiniz zaman kesebilirsiniz; bu, webhook'u ve belirteci siler.",
 		TelegramWillGiveF:   "BotFather'dan bir Telegram botunun belirtecini vereceksiniz.\n%s\n\n",

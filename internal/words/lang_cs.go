@@ -175,7 +175,7 @@ func init() {
 		BrowserLooks:        "posílá AI obrázek stránky, jak se zobrazuje, se zakrytými poli pro hesla, karty a kódy; nikdy ne stránky, která přijímá platbu",
 		BrowserPaysF:        "platí objednávku jen v %s, s celkovou částkou přečtenou ze stránky, pokaždé zadrženou k vašemu schválení, pokud mu Card, kterou jste pro tento taf podepsali, nedovolí nakupovat samostatně, až do částky na ní uvedené",
 		BrowserTail:         "\nKdyž web vyžaduje přihlášení, přihlásíte se sami, na telefonu; taf nikdy nevidí heslo, číslo karty, kód ani cookie. Každé volání se posílá jen s povolením KIFF pro právě toto volání. Odpojit se můžete kdykoli, čímž se uchovaná přihlášení smažou.",
-		TelegramHookF:       "Jeho dáním se webhook bota nasměruje na planque a nahradí ten, který bot měl: zprávy, které lidé posílají botovi v soukromém chatu, a skupinové zprávy, které ho zmiňují, jdou při příchodu do %s. Ostatní zprávy se zahodí.",
+		TelegramHookF:       "Jeho dáním se webhook bota nasměruje na planque a nahradí ten, který bot měl: zprávy, které lidé posílají botovi v soukromém chatu, a skupinové zprávy, které ho zmiňují, jdou při příchodu na %s. Ostatní zprávy se zahodí.",
 		TelegramVault:       "Token je uložen v zapečetěném trezoru a už se nikdy nezobrazí; taf ho nevidí. Posílá se jen Telegramu.",
 		TelegramConnectF:    "Připojte Telegram bota s jeho tokenem od BotFather, pro %s. Telegram token nejdřív ověří.\n\n%s Taf nemůže odpovídat, dokud potom neschválíte jeho nástroje. Pokud nejsou schváleny do jednoho dne, token se smaže.\n\n%s Odpojit se můžete kdykoli, čímž se smažou webhook a token.",
 		TelegramWillGiveF:   "Dáte token Telegram bota od BotFather.\n%s\n\n",

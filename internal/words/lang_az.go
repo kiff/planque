@@ -112,7 +112,7 @@ func init() {
 		WhyNotKeptSafe:       "Bu səhifə ödəniş qəbul edir və planque bu görünüşü təhlükəsiz saxlaya bilmədi, ona görə də o bitdi və heç nə saxlanmadı. Davam etmək üçün onu yenidən açın.",
 	}
 	approvals["az"] = Approval{
-		ThisTaf:             "bu taf-ı",
+		ThisTaf:             "bu taf",
 		NameF:               "“%s”",
 		ThisTafFirst:        "Bu taf",
 		DiscoverF:           "%s xidmətindəki hesabınızı qoşun və onun %s üçün nə təklif etdiyini görün.\n%s xidmətində daxil olacaqsınız.\n\nYalnız onun təklif etdikləri oxunur: alətlərinin siyahısı. Onlardan heç biri çağırılmır: hesabınızdan heç nə oxunmur, heç nə dəyişdirilmir və taf-a heç nə verilmir. Taf-ın istifadə edə biləcəyi alətlər bundan sonra gəlir və siz onları yenidən təsdiq edirsiniz. Bir gün ərzində təsdiq edilməsələr, giriş ləğv olunur.\n\nGirişiniz möhürlənmiş seyfdə saxlanılır; taf onu heç vaxt görmür. Qoşulmanı istənilən vaxt kəsə bilərsiniz.",
@@ -175,7 +175,7 @@ func init() {
 		BrowserLooks:        "süni intellektə səhifənin göründüyü kimi şəklini göndərir, parol, kart və kod sahələri örtülü olmaqla; heç vaxt ödəniş qəbul edən səhifənin şəklini yox",
 		BrowserPaysF:        "sifarişi yalnız %s ilə ödəyir, yekun məbləğ səhifədən oxunur, hər dəfə sizin təsdiqiniz üçün saxlanılır, bu taf üçün imzaladığınız Card ona üzərindəki məbləğə qədər özbaşına almağa icazə verdiyi hallar istisna olmaqla",
 		BrowserTail:         "\nSayt giriş tələb edəndə özünüz, telefonunuzda daxil olursunuz; taf heç vaxt parol, kart nömrəsi, kod və ya kuki görmür. Hər çağırış yalnız KIFF-in məhz həmin çağırış üçün verdiyi icazə ilə göndərilir. Qoşulmanı istənilən vaxt kəsə bilərsiniz, bu da saxlanılmış girişləri silir.",
-		TelegramHookF:       "Onu verdikdə botun webhook-u planque-ə yönəldilir və botda olanı əvəz edir: insanların bota şəxsi söhbətdə göndərdiyi mesajlar və onu qeyd edən qrup mesajları çatan kimi %s ünvanına gedir. Digər mesajlar atılır.",
+		TelegramHookF:       "Onu verdikdə botun webhook-u planque-ə yönəldilir və botda olanı əvəz edir: insanların bota şəxsi söhbətdə göndərdiyi mesajlar və onu qeyd edən qrup mesajları çatan kimi %s-a gedir. Digər mesajlar atılır.",
 		TelegramVault:       "Token möhürlənmiş seyfdə saxlanılır və bir daha göstərilmir; taf onu görmür. Yalnız Telegram-a göndərilir.",
 		TelegramConnectF:    "BotFather-dən aldığı token ilə Telegram botunu %s üçün qoşun. Telegram əvvəlcə tokeni yoxlayır.\n\n%s Siz bundan sonra onun alətlərini təsdiq etməyincə taf cavab verə bilməz. Bir gün ərzində təsdiq edilməsələr, token silinir.\n\n%s Qoşulmanı istənilən vaxt kəsə bilərsiniz, bu da webhook-u və tokeni silir.",
 		TelegramWillGiveF:   "BotFather-dən Telegram botunun tokenini verəcəksiniz.\n%s\n\n",
