@@ -2757,7 +2757,7 @@ func (s *Server) recordRefused(ctx context.Context, g *Grant, page browser.Page)
 
 // siteRefusedEnd is what's so once a site refused: the job's result whole in the same run means its person is told what
 // was found and handed what's theirs, never left with a page that turned the browser away. The address the call was asked
-// to open, which its person approved, is named where it's known and nothing was sent, since a refusal that says something
+// to open is named where it's known and nothing was sent, last, so it's copied whole, since a refusal that says something
 // is theirs carries it; where it isn't, nothing is to be given, and the taf never writes it out again. Its words name
 // no site, carrier or status of their own.
 func siteRefusedEnd(address string) string {
@@ -2765,7 +2765,7 @@ func siteRefusedEnd(address string) string {
 		// No address carried, so none is to be given: one the taf wrote out again could name a host or a number nobody approved.
 		return " Nothing on this page was read."
 	}
-	return " Nothing on this page was read. The address the person approved is theirs: " + address + ". Give it to them, as it is, to open themselves, after what was found."
+	return " Nothing on this page was read. The address this call was asked to open is theirs to open themselves, and they're to be given it as it is, after what was found: it's the last line below"
 }
 
 // lookAddress is the address a refused call hands back to its person: the one a look at a page (browse_open, browse_read)
@@ -2782,11 +2782,23 @@ func lookAddress(tool, url string) string {
 // refusedBySite answers a call a site refused: the site's answer stands. The taf stops, and nothing moves it to another
 // browser to get past it. address is the one the call was asked to open, never a page it was sent on to; "" where none is.
 func refusedBySite(r RefusedSite, sent bool, address string) map[string]any {
+	if sent {
+		address = "" // something reached the site: not the end where its address is handed back
+	}
 	res := browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
 	res["structuredContent"].(map[string]any)["site"] = r.Site
 	res["structuredContent"].(map[string]any)["why"] = r.Why
-	if address != "" {
-		res["structuredContent"].(map[string]any)["address"] = address
+	return withAddressLast(res, address)
+}
+
+// withAddressLast puts a refused look's address in res, in its data and as the last line of its words, alone: nothing after
+// it, so what's copied "as it is" takes no full stop or word with it. res unchanged where address is "".
+func withAddressLast(res map[string]any, address string) map[string]any {
+	if address == "" {
+		return res
 	}
+	res["structuredContent"].(map[string]any)["address"] = address
+	c := res["content"].([]map[string]string)
+	c[len(c)-1]["text"] += "\n" + address
 	return res
 }

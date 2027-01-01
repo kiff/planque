@@ -2,6 +2,7 @@ package planque
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +33,8 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 	}
 	// What's so is said, so the job ends whole: nothing was read, and the address the person approved is theirs, carried
 	// as it was asked, byte for byte, in the answer's data and its words, to give them as it is.
-	if !strings.Contains(out, "Nothing on this page was read. The address the person approved is theirs: "+fakes.ShopItem+". Give it to them, as it is, to open themselves") ||
-		sc["address"] != fakes.ShopItem || strings.Contains(out, "may be given") {
+	if !strings.Contains(out, "Nothing on this page was read. The address this call was asked to open is theirs to open themselves, and they're to be given it as it is, after what was found: it's the last line below") ||
+		!strings.HasSuffix(out, "\n"+fakes.ShopItem) || sc["address"] != fakes.ShopItem || strings.Contains(out, "may be given") {
 		t.Fatalf("a refusal that leaves the person without their address: %s %v", out, sc)
 	}
 	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
@@ -71,7 +72,7 @@ func TestAStepTheSiteRefusesStopsTheSteps(t *testing.T) {
 		t.Fatalf("a refused step: %s", out)
 	}
 	// A step already reached the site: this isn't the end where an address is handed back, and none is to be given.
-	if sc["address"] != nil || strings.Contains(strings.ToLower(out), "give it to them") || strings.Contains(out, "the person approved is theirs") || !strings.Contains(out, "Nothing on this page was read.") {
+	if sc["address"] != nil || strings.Contains(strings.ToLower(out), "to be given it") || strings.Contains(out, "asked to open is theirs") || !strings.Contains(out, "Nothing on this page was read.") {
 		t.Fatalf("a refused step after one was sent names an address to give: %s %v", out, sc)
 	}
 	now, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
@@ -179,5 +180,22 @@ func TestARefusedSiteIsNeitherPaidNorHandedOver(t *testing.T) {
 	}
 	if e.b.Sessions != sessions || len(e.b.Orders) != 0 {
 		t.Errorf("sessions %d → %d, orders %v", sessions, e.b.Sessions, e.b.Orders)
+	}
+}
+
+// A refusal after something reached the site hands back no address, whoever calls it with one: it isn't the end where the
+// address a look was asked to open is its person's, as it is.
+func TestARefusalAfterSomethingWasSentHandsBackNoAddress(t *testing.T) {
+	for name, res := range map[string]map[string]any{
+		"the hosted browser": refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, "https://shop.example/item"),
+		"the owner's Chrome": chromeSiteRefused(browser.RefusedBotCheck, true, "https://shop.example/item"),
+	} {
+		sc := res["structuredContent"].(map[string]any)
+		if sc["address"] != nil || strings.Contains(fmt.Sprint(res), "https://shop.example/item") {
+			t.Errorf("%s, sent: %v", name, res)
+		}
+	}
+	if sc := refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, false, "https://shop.example/item")["structuredContent"].(map[string]any); sc["address"] != "https://shop.example/item" {
+		t.Errorf("nothing sent, and no address: %v", sc)
 	}
 }

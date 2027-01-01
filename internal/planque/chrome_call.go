@@ -574,6 +574,9 @@ func chromeFailedAt(err error, ran int, address string) map[string]any {
 // the taf stops, and nothing moves it to another browser to get past it. why
 // is one of browser.RefusedReason's four, or "" when the Chrome named none.
 func chromeSiteRefused(why string, sent bool, address string) map[string]any {
+	if sent {
+		address = "" // a step reached the site: not the end where its address is handed back
+	}
 	words := "the site refused automated browsing in the owner's Chrome"
 	if why != "" {
 		words += " (" + why + ")"
@@ -582,10 +585,7 @@ func chromeSiteRefused(why string, sent bool, address string) map[string]any {
 	if why != "" {
 		res["structuredContent"].(map[string]any)["why"] = why
 	}
-	if address != "" {
-		res["structuredContent"].(map[string]any)["address"] = address
-	}
-	return res
+	return withAddressLast(res, address)
 }
 
 // notRouted is a refusal with notAnotherWay added to its words: the Chrome's
