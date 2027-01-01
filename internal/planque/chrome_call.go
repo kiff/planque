@@ -573,7 +573,7 @@ func chromeSiteRefused(why string, sent bool) map[string]any {
 	if why != "" {
 		words += " (" + why + ")"
 	}
-	res := browserRefusal(browser.CodeSiteRefused, words+": the taf stops here, and doesn't try this site another way", sent)
+	res := browserRefusal(browser.CodeSiteRefused, words+": the taf stops here, and doesn't try this site another way."+siteRefusedEnd, sent)
 	if why != "" {
 		res["structuredContent"].(map[string]any)["why"] = why
 	}

@@ -30,6 +30,10 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 	if code(sc) != browser.CodeSiteRefused || sc["why"] != browser.RefusedCaptcha || !strings.Contains(out, "refused automated browsing") {
 		t.Fatalf("a captcha: %s", out)
 	}
+	// What's so is said, so the job ends whole: nothing was read, and the address the person approved is theirs to open.
+	if !strings.Contains(out, "Nothing on this page was read. The address the person approved is theirs: it may be given to them to open themselves") {
+		t.Fatalf("a refusal that leaves the person with nothing: %s", out)
+	}
 	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
 	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != browser.Site(fakes.ShopItem) || now.BrowserRefused[0].Why != browser.RefusedCaptcha || now.BrowserRefused[0].At.IsZero() {
 		t.Fatalf("the grant's record: %+v", now.BrowserRefused)
