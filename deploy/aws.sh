@@ -890,7 +890,7 @@ print(json.dumps({"Variables": v}))' "$1" "$TABLE"
     # ("v1", "false") to turn it off. cmd/planque checks every PLANQUE_
     # setting the code reads is named here. PLANQUE_FRESH_LANDED, which holds
     # a fresh sign-in for its person's yes, is taken from the environment when
-    # given ("on", or "off" to turn it off), else kept: it goes on by a deploy
+    # given ("on", or "off", which removes it), else kept: it goes on by a deploy
     # that is read back, never by a setting changed by hand.
     { aws lambda get-function-configuration --function-name "$FN" --query Environment.Variables --output json 2>/dev/null || echo '{}'; } |
     python3 -c 'import json,os,sys; v={"PLANQUE_BASE_URL": os.environ.get("PLANQUE_PUBLIC_URL") or sys.argv[1], "PLANQUE_TABLE": sys.argv[2], "PLANQUE_KMS_KEY": sys.argv[3], "PLANQUE_SERVER_APPS_FILE": "/var/task/server-apps.json", "PLANQUE_CATALOG_FILE": "/var/task/catalog.json", "PLANQUE_APPS_FILE": "/var/task/apps.json", "PLANQUE_CHROME_BUILDS_FILE": "/var/task/chrome-builds.txt", "PLANQUE_APP_SECRET_PREFIX": "planque/apps/"}
@@ -899,6 +899,8 @@ for k in ("KIFF_API","KIFF_GATEWAY","KIFF_ISSUER","KIFF_JWKS_URL","PLANQUE_APP_R
 now=json.load(sys.stdin) or {}
 for k in ("PLANQUE_FILE_HOST","PLANQUE_BROWSER_URL","PLANQUE_PLAIN_URL","PLANQUE_FRESH_LIST_SIGNED","PLANQUE_FRESH_LANDED","PLANQUE_BROWSER_KEY","PLANQUE_BROWSER_PIN","PLANQUE_BROWSER_PAY","PLANQUE_BROWSER_PAY_SITES","PLANQUE_ISSUING","PLANQUE_ISSUING_CARDHOLDER","PLANQUE_ISSUING_SECRET","PLANQUE_BROWSER_DOWNLOADS","PLANQUE_EVIDENCE","PLANQUE_ENFORCE_PINS","PLANQUE_BROWSER_SESSIONS","PLANQUE_STRIPE_PROFILE","PLANQUE_STRIPE_REFUNDS","PLANQUE_CATALOG_OPERATORS","PLANQUE_DESCRIBER_SERVERS","PLANQUE_MANAGED_TEST_TENANTS","PLANQUE_EVAL_CONNECTOR_URL","PLANQUE_EVAL_CONNECTOR_TENANTS","PLANQUE_EVAL_CONNECTOR_SECRET","PLANQUE_PROOF_TEST_TENANTS","PLANQUE_OWN_CLIENT_TENANTS","PLANQUE_PROOF_STATE_URL","PLANQUE_PROOF_STATE_TOKEN","PLANQUE_CHROME_STEP_KEY","PLANQUE_CHROME_WS_ENDPOINT","PLANQUE_CHROME_OFFER","PLANQUE_CHROME_TENANTS","PLANQUE_CHROME_FULL","PLANQUE_BROWSER_OFFER","PLANQUE_BROWSER_TENANTS","PLANQUE_CHROME_SCREENSHOTS","PLANQUE_CHROME_HAND","PLANQUE_HOSTED_HAND","PLANQUE_LOOK","PLANQUE_PRODUCT","PLANQUE_SEALED_FILL","PLANQUE_NEVER_USE","PLANQUE_PAY_CLUSTER","PLANQUE_PAY_TASK_DEF","PLANQUE_PAY_SUBNETS","PLANQUE_PAY_SECURITY_GROUP","PLANQUE_PAY_ROLE","PLANQUE_PAY_PROXY_ROLE","PLANQUE_AGENT_ORIGIN","PLANQUE_AGENT_KEYS_SECRET","PLANQUE_ISSUING_ACCOUNTS","PLANQUE_KIFF_SWITCHES","PLANQUE_GOOGLE_PICKER_KEY","PLANQUE_GOOGLE_PROJECT_NUMBER","PLANQUE_PICKED_FILES","PLANQUE_BROWSER_HOLDS","PLANQUE_BROWSER_SETTER","PLANQUE_WATCH","PLANQUE_BROWSER_WARM","PLANQUE_HOSTED_SCREENSHOTS","PLANQUE_HAND_KEY","PLANQUE_HANDS_URL"):
     if now.get(k) and not v.get(k): v[k]=now[k]
+if os.environ.get("PLANQUE_FRESH_LANDED") == "off":
+    v.pop("PLANQUE_FRESH_LANDED", None)
 if os.environ.get("PLANQUE_HANDS_URL") == "off":
     v.pop("PLANQUE_HAND_KEY", None); v.pop("PLANQUE_HANDS_URL", None)
 if os.environ.get("PLANQUE_CHROME_RELAY") == "off":
@@ -1040,6 +1042,9 @@ upload_code() {
 }
 
 up() {
+  # The switch that holds a fresh sign-in takes on or off alone: another word would be kept on the function and leave it
+  # off, with nothing said. Refused before anything changes.
+  case "${PLANQUE_FRESH_LANDED:-}" in ""|on|off) ;; *) echo "PLANQUE_FRESH_LANDED takes on or off, nothing else: another value would be kept and leave it off" >&2; exit 2 ;; esac
   if [[ -n "$FAKE" && -n "$RELAY" ]]; then echo "PLANQUE_CHROME_RELAY is for planque itself, not a fake" >&2; exit 2; fi
   RELAY=$(relay_setting) || exit 1
   HAND=$(hand_setting) || exit 1

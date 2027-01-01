@@ -49,7 +49,8 @@ func TestAFreshSignInsSwitchGoesOnAndOffByADeploy(t *testing.T) {
 		set                        bool
 	}{
 		{"turned on by a deploy", "on", "", "on", true},
-		{"turned off by a deploy while it's on", "off", "on", "off", true},
+		// Off is no setting at all, as on the server that never had it (deploy/settings.tsv: same on both, or on neither).
+		{"turned off by a deploy while it's on", "off", "on", "", false},
 		{"kept on by a deploy that doesn't name it", "", "on", "on", true},
 		{"left unset by a deploy that doesn't name it", "", "", "", false},
 	} {
@@ -59,6 +60,32 @@ func TestAFreshSignInsSwitchGoesOnAndOffByADeploy(t *testing.T) {
 		}
 		if v, ok := settings(c.given, now); v != c.want || ok != c.set {
 			t.Errorf("%s: the function gets %q (set %v), not %q", c.name, v, ok, c.want)
+		}
+	}
+}
+
+// Any word but on or off is refused by the deploy before anything changes: kept on the function, it would leave the switch
+// off while whoever deployed it takes it for on.
+func TestAFreshSignInsSwitchTakesOnOrOffAlone(t *testing.T) {
+	script, err := os.ReadFile("../../deploy/aws.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var check string
+	for _, l := range strings.Split(string(script), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), `case "${PLANQUE_FRESH_LANDED:-}" in`) {
+			check = l
+		}
+	}
+	if check == "" {
+		t.Fatal("deploy/aws.sh doesn't check PLANQUE_FRESH_LANDED's value")
+	}
+	for value, refused := range map[string]bool{"": false, "on": false, "off": false, "true": true, "ON": true, "1": true, "yes": true} {
+		cmd := exec.Command("bash", "-c", check+"\necho went on")
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PLANQUE_FRESH_LANDED=" + value}
+		out, err := cmd.CombinedOutput()
+		if went := strings.Contains(string(out), "went on"); went == refused || (err != nil) != refused {
+			t.Errorf("%q: refused is %v, want %v (%s)", value, !went, refused, out)
 		}
 	}
 }
