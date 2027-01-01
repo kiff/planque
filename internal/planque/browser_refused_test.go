@@ -37,6 +37,10 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 		!strings.HasSuffix(out, "\n"+fakes.ShopItem) || sc["address"] != fakes.ShopItem || strings.Contains(out, "may be given") {
 		t.Fatalf("a refusal that leaves the person without their address: %s %v", out, sc)
 	}
+	// The site refused this very call, so it got its request: said as the site's, with what it got, never as planque's.
+	if !strings.HasPrefix(out, "Refused by the site: ") || !strings.Contains(out, "The site got this page's address and nothing more.") || strings.Contains(out, "Nothing was sent") {
+		t.Fatalf("a site's own refusal told as if nothing reached it: %s", out)
+	}
 	now, _ := e.s.loadGrant(ctx, tenant, g.ID)
 	if len(now.BrowserRefused) != 1 || now.BrowserRefused[0].Site != browser.Site(fakes.ShopItem) || now.BrowserRefused[0].Why != browser.RefusedCaptcha || now.BrowserRefused[0].At.IsZero() {
 		t.Fatalf("the grant's record: %+v", now.BrowserRefused)
@@ -49,6 +53,9 @@ func TestASiteThatRefusesTheHostedBrowserStopsThatRoute(t *testing.T) {
 	opened := e.b.Sent()
 	if out, sc := e.call(g, browseOpen, map[string]any{"url": fakes.ShopCart}); code(sc) != browser.CodeSiteRefused || sc["address"] != fakes.ShopCart {
 		t.Fatalf("the refused site opened again, or its answer named another address than this call's: %s %v", out, sc)
+	} else if !strings.HasPrefix(out, "Refused by planque: ") || !strings.Contains(out, "Nothing was sent.") || strings.Contains(out, "The site got") {
+		// planque stopped it before anything went: that is so, and said.
+		t.Fatalf("a call planque stopped, told as if the site got it: %s", out)
 	}
 	if e.b.Sent() != opened {
 		t.Fatal("the browser ran for a refused site")
@@ -70,6 +77,10 @@ func TestAStepTheSiteRefusesStopsTheSteps(t *testing.T) {
 	out, sc := e.call(g, browseAct, map[string]any{"url": fakes.ShopItem, "read": e.b.ReadOf(fakes.ShopItem), "steps": []map[string]any{{"click": "add", "label": "Add to cart", "submits": true}, {"click": "add", "label": "Add to cart", "submits": true}}})
 	if code(sc) != browser.CodeSiteRefused || sc["steps_run"] != float64(1) || !strings.Contains(out, "The steps before it ran") {
 		t.Fatalf("a refused step: %s", out)
+	}
+	// The site refused the step itself, after others reached it: said as the site's, never as planque's stop.
+	if !strings.HasPrefix(out, "Refused by the site: ") || strings.Contains(out, "Refused by planque") || sc["sent"] != true {
+		t.Fatalf("a step the site refused, told as planque's: %s %v", out, sc)
 	}
 	// A step already reached the site: this isn't the end where an address is handed back, and none is to be given.
 	if sc["address"] != nil || strings.Contains(strings.ToLower(out), "to be given it") || strings.Contains(out, "asked to open is theirs") || !strings.Contains(out, "Nothing on this page was read.") {
@@ -154,6 +165,27 @@ func (e *browserEnv) refuse(g *Grant) {
 	*g = *now
 }
 
+// A pay whose checkout page the site refuses when the pay opens it is the site's refusal: the site got the page's address
+// and nothing more, nothing is ordered, and no address is handed back, since a checkout's link can carry a session or a
+// payment's reference.
+func TestAPayWhoseCheckoutTheSiteRefusesIsTheSites(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.s.ChromeSigner = stepkey.Local{Key: mustKey(t)}
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		t.Fatalf("read: %v", sc)
+	}
+	co := e.b.PageOf(fakes.ShopCheckout)
+	co.Refused = browser.RefusedBotCheck
+	e.b.Pages = map[string]browser.Page{fakes.ShopCheckout: co}
+	out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+	if code(sc) != browser.CodeSiteRefused || sc["sent"] != false || sc["address"] != nil || strings.Contains(out, fakes.ShopCheckout) || len(e.b.Orders) != 0 {
+		t.Fatalf("a pay whose checkout the site refused: %s %v, orders %v", out, sc, e.b.Orders)
+	}
+	if !strings.HasPrefix(out, "Refused by the site: ") || !strings.Contains(out, "The site got this page's address and nothing more.") || strings.Contains(out, "Nothing was sent") {
+		t.Fatalf("a pay's checkout the site refused, told as planque's stop: %s", out)
+	}
+}
+
 // No tool opens a refused site in the hosted browser again: a pay (read
 // before the refusal), its describe, and a hand-over are refused before any
 // session starts, and nothing is ordered.
@@ -187,7 +219,7 @@ func TestARefusedSiteIsNeitherPaidNorHandedOver(t *testing.T) {
 // address a look was asked to open is its person's, as it is.
 func TestARefusalAfterSomethingWasSentHandsBackNoAddress(t *testing.T) {
 	for name, res := range map[string]map[string]any{
-		"the hosted browser": refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, "https://shop.example/item"),
+		"the hosted browser": refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, true, "https://shop.example/item"),
 		"the owner's Chrome": chromeSiteRefused(browser.RefusedBotCheck, true, "https://shop.example/item"),
 	} {
 		sc := res["structuredContent"].(map[string]any)
@@ -195,7 +227,7 @@ func TestARefusalAfterSomethingWasSentHandsBackNoAddress(t *testing.T) {
 			t.Errorf("%s, sent: %v", name, res)
 		}
 	}
-	if sc := refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, false, "https://shop.example/item")["structuredContent"].(map[string]any); sc["address"] != "https://shop.example/item" {
+	if sc := refusedBySite(RefusedSite{Site: "shop.example", Why: browser.RefusedBotCheck}, true, false, "https://shop.example/item")["structuredContent"].(map[string]any); sc["address"] != "https://shop.example/item" {
 		t.Errorf("nothing sent, and no address: %v", sc)
 	}
 }

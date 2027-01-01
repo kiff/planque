@@ -726,8 +726,13 @@ func TestAPurchaseAtARefusedSiteStartsNothing(t *testing.T) {
 	approved := permit.Permit{Approval: "apr_1", PinsSigned: true, Pins: map[string]any{PinApprovedMinor: "250", PinApprovedCurrency: "EUR"}}
 	pa := &purchaseArg{Lease: payjob.Lease{Tenant: "t1", Case: "pc_1", Version: 1, Holder: "exe_1", Amount: 250, Currency: "EUR", Host: "www.shop.example"}, Checkout: co, CardID: "ic_1"}
 	op, out := s.purchasePay(ctx, g, approved, browserArgs{URL: u, Purchase: pa}, rec, 1)
-	if _, sc := textOf(out); op != OpNotSent || len(runner.ids) != 0 || code(sc) != browser.CodeSiteRefused {
+	text, sc := textOf(out)
+	if op != OpNotSent || len(runner.ids) != 0 || code(sc) != browser.CodeSiteRefused {
 		t.Fatalf("op %s, started %v, %v", op, runner.ids, out)
+	}
+	// planque stopped it for the site's earlier refusal, before anything left: said as planque's, with nothing sent.
+	if !strings.HasPrefix(text, "Refused by planque: ") || !strings.Contains(text, "Nothing was sent.") || strings.Contains(text, "The site got") {
+		t.Fatalf("a pay planque never opened, told as the site's: %s", text)
 	}
 }
 
