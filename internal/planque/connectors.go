@@ -2184,10 +2184,15 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		// Without regard to case: a name now comes from a vendor's own answer
 		// ("Carolina@kiff.dev" for "carolina@kiff.dev" is the same account).
 		refused = errOtherAccount
-	case s.FreshLanded:
-		// A name alike isn't the same account: where the app's read tells its accounts apart, that decides.
-		if by = sameAccountBy(g); by == accountOther {
+	default:
+		// A name alike isn't the same account: where the app's read tells its accounts apart, that decides, with the switch
+		// on or off. One that can't be shown either way is held for its person's yes only once phones draw that yes
+		// (Server.FreshLanded); until then it's not reconnected, and its person connects the app again.
+		switch by = sameAccountBy(g); {
+		case by == accountOther:
 			refused = errOtherAccount
+		case by == accountNone, by == accountAsk && !s.FreshLanded:
+			refused = errAccountUnknown
 		}
 	}
 	if refused != nil {

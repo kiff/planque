@@ -240,14 +240,15 @@ const (
 	accountGo    = "go"    // shown to be that account
 	accountOther = "other" // shown to be another
 	accountAsk   = "ask"   // can't be shown either way: held for its person's yes over the account it landed on
+	accountNone  = "none"  // the account it landed on can't be told apart at all: nothing moves, and no yes is asked
 )
 
 // errHeldForYes: a sign-in again held for its person's yes (holdSame); nothing failed, and the grant says so.
 var errHeldForYes = errors.New("held for its person's yes over the account it landed on")
 
-// sameAccountBy says, with Server.FreshLanded on, how a sign-in again whose name matches is bound to the account its
-// connection had. An app outside planque's who-am-I table, or whose read gives no id or login, goes by the provider's own
-// name as before. Otherwise the id or login decides, and for an app with modes the mode too, never a name alone: one kept
+// sameAccountBy says how a sign-in again whose name matches is bound to the account its connection had, whether the
+// switch is on or off. An app outside planque's who-am-I table, or whose read gives no id or login, goes by the provider's own
+// name as before. A new account its read gives no id or login for moves nothing at all. Otherwise the id or login decides, and for an app with modes the mode too, never a name alone: one kept
 // differs, another account; one not kept yet (a connection from before it was read), or a mode moved or not read, asks.
 func sameAccountBy(g *Grant) string {
 	entry, ok := whoAmI[strings.ToLower(g.Request.Connector.Toolkit)]
@@ -261,7 +262,8 @@ func sameAccountBy(g *Grant) string {
 	}
 	switch {
 	case now == "":
-		return accountAsk
+		// No yes can be bound to an account its read didn't tell apart, as with a fresh sign-in (holdFresh).
+		return accountNone
 	case kept != "" && !strings.EqualFold(kept, now):
 		return accountOther
 	case hasModes(g.Request.Connector.Toolkit):

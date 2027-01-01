@@ -425,6 +425,7 @@ func TestASignInAgainIsBoundByTheAccountsIDAndModeNotItsName(t *testing.T) {
 		{"kept before its id was read", "", "", live, inLive, "held", "live"},
 		{"kept before its id, its mode seen on a call", "", "live", live, inLive, "held", "live"},
 		{"a mode that wasn't read", "acct_1SyntheticSandbox", "test", sandbox, `{"data":{"error":"no"},"successful":false}`, "held", "unread"},
+		{"the new account's read gives no id", "acct_1SyntheticSandbox", "test", `{"data":{"response":{"name":"Demo Shop"}},"successful":true}`, inTest, "refused", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, f, g := sameFixture(t, c.keptID, c.keptMode, c.who, c.balance)
@@ -484,6 +485,43 @@ func TestASignInAgainOfAnAppWithoutModesIsBoundByItsLogin(t *testing.T) {
 			}
 			if got != c.then {
 				t.Fatalf("%s, want %s: %d %v", got, c.then, st, out)
+			}
+		})
+	}
+}
+
+// With the switch off, the same path is bound the same way, and what would be held can't be, since no phone draws its
+// yes yet: it isn't reconnected, and its person connects the app again. A sandbox's connection never goes back to work
+// on a live account under its name, whatever the switch.
+// Category: authority
+// Attack: a Stripe connection signed in on test, signed out, then signed in again on the live account of the same name,
+// with the switch off
+// Refused: another id refused; one kept before its id refused; the same id and mode connected as before
+func TestWithTheSwitchOffASignInAgainIsStillBoundByItsID(t *testing.T) {
+	sandbox := `{"data":{"response":{"id":"acct_1SyntheticSandbox","name":"Demo Shop"}},"successful":true}`
+	live := `{"data":{"response":{"id":"acct_1SyntheticLive","name":"Demo Shop"}},"successful":true}`
+	inTest := `{"data":{"object":"balance","livemode":false},"successful":true}`
+	inLive := `{"data":{"object":"balance","livemode":true},"successful":true}`
+	for _, c := range []struct {
+		name, keptID, keptMode, who, balance string
+		connected                            bool
+	}{
+		{"the same id and mode", "acct_1SyntheticSandbox", "test", sandbox, inTest, true},
+		{"a live account with the sandbox's name", "acct_1SyntheticSandbox", "test", live, inLive, false},
+		{"kept before its id was read", "", "test", live, inLive, false},
+		{"the same id, its mode moved to live", "acct_1SyntheticSandbox", "test", sandbox, inLive, false},
+		{"the new account's read gives no id", "acct_1SyntheticSandbox", "test", `{"data":{"response":{"name":"Demo Shop"}},"successful":true}`, inTest, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, f, g := sameFixture(t, c.keptID, c.keptMode, c.who, c.balance)
+			e.s.FreshLanded = false
+			st, out := signInAgain(t, e, f, g)
+			after, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+			if got := st == 200 && after.Status == StatusConnected; got != c.connected {
+				t.Fatalf("connected %v, want %v: %d %v", got, c.connected, st, out)
+			}
+			if !c.connected && (after.Status != StatusNeedsReconnect || after.Reconnect || after.FreshLanded != nil || after.Request.Connector.Account != g.Request.Connector.Account) {
+				t.Fatalf("not reconnected, but left %s, reconnect %v, held %v, bound %q", after.Status, after.Reconnect, after.FreshLanded != nil, after.Request.Connector.Account)
 			}
 		})
 	}
