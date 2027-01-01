@@ -523,6 +523,11 @@ func TestWithTheSwitchOffASignInAgainIsStillBoundByItsID(t *testing.T) {
 			if !c.connected && (after.Status != StatusNeedsReconnect || after.Reconnect || after.FreshLanded != nil || after.Request.Connector.Account != g.Request.Connector.Account) {
 				t.Fatalf("not reconnected, but left %s, reconnect %v, held %v, bound %q", after.Status, after.Reconnect, after.FreshLanded != nil, after.Request.Connector.Account)
 			}
+			// What its person reads is true and leads somewhere: no name tells them which account, since the names matched,
+			// so they're told to remove access and connect again, never to sign in again as that same name.
+			if said, _ := out["words"].(string); !c.connected && (!strings.Contains(said, "can't sign in again on this connection") || strings.Contains(said, "Demo Shop")) {
+				t.Fatalf("the person reads %q (code %v)", said, out["code"])
+			}
 		})
 	}
 }
