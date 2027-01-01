@@ -14,6 +14,9 @@ type listParts struct {
 	// saved in all, side by side or not.
 	writes time.Duration
 	saves  atomic.Int32
+	// uses is the read of the account's last uses; rows every row's view in all, and of it text, terms and digest what each
+	// row's words, terms and digest took (viewWith): what a person waits on, by name.
+	uses, rows, text, terms, digest time.Duration
 }
 
 type listPartsKey struct{}

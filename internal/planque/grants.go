@@ -1689,8 +1689,17 @@ func (s *Server) viewWith(r *http.Request, g *Grant, chromes func() []string) gr
 	if r != nil {
 		asked = words.Pick("", r.Header.Get("Accept-Language"))
 	}
+	ctx := context.Background()
+	if r != nil {
+		ctx = r.Context()
+	}
+	parts := partsOf(ctx)
+	began := time.Now()
 	lang, text := g.shown(asked)
-	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(asked, g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: requestTerms(words.Approve(lang), g, text), Digest: g.Digest, Request: g.Request,
+	at := since(&parts.text, began)
+	terms := requestTerms(words.Approve(lang), g, text)
+	since(&parts.terms, at)
+	v := grantView{of: g, ID: g.ID, Vendor: vendorName(g), Title: connectionTitle(g), Since: sinceOf(g), Status: g.statusSaid(), StatusWords: statusIn(asked, g), VendorRevoke: vendorRevokeOf(g), Text: text, Lang: lang, Terms: terms, Digest: g.Digest, Request: g.Request,
 		Account: g.Account, Audience: g.Audience, Reason: g.Reason, SignedOutCause: signedOutCauseOf(g), FailedCause: failedCauseOf(g), SignIn: signInNeed(g), SignInTap: g.opensByATap(), Events: ownerEvents(g),
 		SignedIn: g.SignedIn && g.Status != StatusDisconnected && g.Status != StatusFailed, HeldUntil: g.HeldUntil, Entry: s.appEntry(g),
 		Custody: custodyOf(g), OnDemand: g.OnDemand, GrantedScopes: g.GrantedScopes}
@@ -1745,9 +1754,11 @@ func (s *Server) viewWith(r *http.Request, g *Grant, chromes func() []string) gr
 			Body: a.Body, Signature: a.Signature, SignedAt: a.SignedAt, ApprovedAt: a.ApprovedAt, Lang: a.Lang, Text: a.Text}
 	}
 	if s.DigestV2 {
+		digested := time.Now()
 		if d, err := g.digestIn(lang); err == nil {
 			v.Digest, v.DigestV = d, 2
 		}
+		since(&parts.digest, digested)
 	}
 	s.fillRow(r, g, &v, time.Time{}, false, chromes)
 	if g.statusListed() == StatusNeedsReconnect && g.Request.Connector != nil {
@@ -4732,7 +4743,9 @@ var rowsShow = map[string]bool{"request": true, "catalog": true}
 func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]grantView, error) {
 	ctx := r.Context()
 	out := []grantView{}
+	used := time.Now()
 	uses := s.lastUses(ctx, tenant)
+	since(&partsOf(ctx).uses, used)
 	// The Chromes a connection could move to, read once for the list, and
 	// only if a connection in the owner's Chrome asks.
 	var targets []string
@@ -4758,6 +4771,8 @@ func (s *Server) grantViews(r *http.Request, tenant string, all []*Grant) ([]gra
 	since(&partsOf(ctx).writes, wrote)
 	// Each row's view once every grant is read, so a row names the others on
 	// its sign-in from this one read, with no read of its own.
+	rows := time.Now()
+	defer func() { since(&partsOf(ctx).rows, rows) }()
 	for _, g := range all {
 		v := s.viewWith(r, g, chromes)
 		if g.signingInAgain() {
@@ -5304,7 +5319,9 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, sr signedReq
 		slog.Int64("query_ms", queried.Milliseconds()), slog.Int64("read_ms", took.Milliseconds()), slog.Int64("lookups_ms", lookups.Milliseconds()), slog.Int64("list_ms", time.Since(began).Milliseconds()),
 		slog.Group("parts", slog.Int64("index_ms", parts.index.Milliseconds()), slog.Int64("records_ms", parts.records.Milliseconds()),
 			slog.Int64("decode_ms", parts.decode.Milliseconds()), slog.Int64("put_back_ms", parts.putBack.Milliseconds()), slog.Int64("views_ms", views.Milliseconds()),
-			slog.Int64("writes_ms", parts.writes.Milliseconds()), slog.Int("saves", int(parts.saves.Load()))))
+			slog.Int64("writes_ms", parts.writes.Milliseconds()), slog.Int("saves", int(parts.saves.Load())),
+			slog.Int64("uses_ms", parts.uses.Milliseconds()), slog.Int64("rows_ms", parts.rows.Milliseconds()), slog.Int64("text_ms", parts.text.Milliseconds()),
+			slog.Int64("terms_ms", parts.terms.Milliseconds()), slog.Int64("digest_ms", parts.digest.Milliseconds())))
 	if q.Has("grant") || q.Has("digest") {
 		s.grantByDigest(w, r, gs, q.Get("grant"), q.Get("digest"))
 		return
