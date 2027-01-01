@@ -1075,7 +1075,8 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 	// The taf's own tools, under their own heading; Setup's reads follow
 	// apart, never listed as the taf's (kiff/tafs#476).
 	if slices.ContainsFunc(q.Tools, func(t ToolRequest) bool { return !t.SetupReads }) {
-		fmt.Fprintf(&b, w.MayF, tafWordsFirst(w, q))
+		// The card names the taf, from tafs cloud, which owns its name: this line says only what "this taf" may do.
+		fmt.Fprintf(&b, w.MayF, w.ThisTafFirst)
 	}
 	for _, t := range q.Tools {
 		if t.SetupReads {

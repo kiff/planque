@@ -74,7 +74,8 @@ func TestTheTafsToolsAndSetupsReadsAreTwoLists(t *testing.T) {
 	}
 	text := out["text"].(string)
 	taf, setup, ok := strings.Cut(text, "Setup reads, to set this up: ")
-	if !ok || !strings.Contains(taf, "\"Refunds\" may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "Look up an operation's fields") ||
+	// The card names the taf, from tafs cloud; this line says what this taf may do, and never writes the name again.
+	if !ok || !strings.Contains(taf, english.ThisTafFirst+" may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "\"Refunds\" may:") || strings.Contains(taf, "Look up an operation's fields") ||
 		!strings.HasPrefix(setup, "Look up an operation's fields.") || strings.Contains(text, "The taf may:") {
 		t.Fatalf("text:\n%s", text)
 	}
