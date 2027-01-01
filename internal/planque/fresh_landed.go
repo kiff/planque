@@ -241,19 +241,23 @@ const (
 	accountOther = "other" // shown to be another
 	accountAsk   = "ask"   // can't be shown either way: held for its person's yes over the account it landed on
 	accountNone  = "none"  // the account it landed on can't be told apart at all: nothing moves, and no yes is asked
+	// accountByName: the app's read gives no id or login, so only its name is known. It goes as before while phones don't
+	// draw the yes (Server.FreshLanded off); once they do it moves nothing, as a fresh sign-in whose account can't be named
+	// (holdFresh): no yes can bind to a name two accounts can share.
+	accountByName = "name"
 )
 
 // errHeldForYes: a sign-in again held for its person's yes (holdSame); nothing failed, and the grant says so.
 var errHeldForYes = errors.New("held for its person's yes over the account it landed on")
 
 // sameAccountBy says how a sign-in again whose name matches is bound to the account its connection had, whether the
-// switch is on or off. An app outside planque's who-am-I table, or whose read gives no id or login, goes by the provider's own
-// name as before. A new account its read gives no id or login for moves nothing at all. Otherwise the id or login decides, and for an app with modes the mode too, never a name alone: one kept
+// switch is on or off. An app outside planque's who-am-I table, or whose read gives no id or login, is told by its name
+// alone (accountByName): as before with the switch off, and with it on not reconnected, so its person connects it again. A new account its read gives no id or login for moves nothing at all. Otherwise the id or login decides, and for an app with modes the mode too, never a name alone: one kept
 // differs, another account; one not kept yet (a connection from before it was read), or a mode moved or not read, asks.
 func sameAccountBy(g *Grant) string {
 	entry, ok := whoAmI[strings.ToLower(g.Request.Connector.Toolkit)]
 	if !ok || entry.ID == "" {
-		return accountGo
+		return accountByName
 	}
 	now := g.Connector.VendorAccount
 	var kept, keptMode string
