@@ -78,6 +78,10 @@ func TestAStepTheSiteRefusesStopsTheSteps(t *testing.T) {
 	if code(sc) != browser.CodeSiteRefused || sc["steps_run"] != float64(1) || !strings.Contains(out, "The steps before it ran") {
 		t.Fatalf("a refused step: %s", out)
 	}
+	// The site refused the step itself, after others reached it: said as the site's, never as planque's stop.
+	if !strings.HasPrefix(out, "Refused by the site: ") || strings.Contains(out, "Refused by planque") || sc["sent"] != true {
+		t.Fatalf("a step the site refused, told as planque's: %s %v", out, sc)
+	}
 	// A step already reached the site: this isn't the end where an address is handed back, and none is to be given.
 	if sc["address"] != nil || strings.Contains(strings.ToLower(out), "to be given it") || strings.Contains(out, "asked to open is theirs") || !strings.Contains(out, "Nothing on this page was read.") {
 		t.Fatalf("a refused step after one was sent names an address to give: %s %v", out, sc)
@@ -159,6 +163,27 @@ func (e *browserEnv) refuse(g *Grant) {
 		e.t.Fatal(err)
 	}
 	*g = *now
+}
+
+// A pay whose checkout page the site refuses when the pay opens it is the site's refusal: the site got the page's address
+// and nothing more, nothing is ordered, and no address is handed back, since a checkout's link can carry a session or a
+// payment's reference.
+func TestAPayWhoseCheckoutTheSiteRefusesIsTheSites(t *testing.T) {
+	e, g := newHandEnv(t)
+	e.s.ChromeSigner = stepkey.Local{Key: mustKey(t)}
+	if _, sc := e.call(g, "browse_checkout", map[string]any{"url": fakes.ShopCheckout}); code(sc) != "" {
+		t.Fatalf("read: %v", sc)
+	}
+	co := e.b.PageOf(fakes.ShopCheckout)
+	co.Refused = browser.RefusedBotCheck
+	e.b.Pages = map[string]browser.Page{fakes.ShopCheckout: co}
+	out, sc := e.call(g, browsePay, map[string]any{"url": fakes.ShopCheckout, "ref": "place"})
+	if code(sc) != browser.CodeSiteRefused || sc["sent"] != false || sc["address"] != nil || strings.Contains(out, fakes.ShopCheckout) || len(e.b.Orders) != 0 {
+		t.Fatalf("a pay whose checkout the site refused: %s %v, orders %v", out, sc, e.b.Orders)
+	}
+	if !strings.HasPrefix(out, "Refused by the site: ") || !strings.Contains(out, "The site got this page's address and nothing more.") || strings.Contains(out, "Nothing was sent") {
+		t.Fatalf("a pay's checkout the site refused, told as planque's stop: %s", out)
+	}
 }
 
 // No tool opens a refused site in the hosted browser again: a pay (read
