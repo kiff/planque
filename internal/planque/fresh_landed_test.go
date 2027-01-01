@@ -176,6 +176,10 @@ func TestAFreshSignInIsHeldForAYesOverTheAccountItLandedOn(t *testing.T) {
 	if a.Status != StatusConnected || b.Status != StatusConnected || a.Connector.Account == was || a.Connector.Account != b.Connector.Account || a.FreshLanded != nil {
 		t.Fatalf("after the yes: %s %s, on %q and %q (was %q)", a.Status, b.Status, a.Connector.Account, b.Connector.Account, was)
 	}
+	// The one moved with it is on the same account, known as the same: its id, not only its name and mode.
+	if b.Connector.VendorAccount != "acct_1Synthetic0A" || b.Connector.Mode != a.Connector.Mode {
+		t.Fatalf("the connection moved along keeps %q, %q", b.Connector.VendorAccount, b.Connector.Mode)
+	}
 	if st, out := connectLanded(e, first, right); st != 409 || out["code"] != CodeFreshLandedNone {
 		t.Fatalf("the same yes again: %d %v", st, out)
 	}
