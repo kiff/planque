@@ -1,0 +1,78 @@
+{
+ "about": "The account a held fresh sign-in landed on, as planque serves it (fresh_landed) and a phone draws it, and the hash its person's yes over it signs (landed_sha256): sha256 in lowercase hex of the JCS bytes (RFC 8785) of one object, {\"account\": the vendor's own id for the account, or its login where the app's read gives no id, \"list\": the hash of the connections it moves (fresh-moves.json), \"mode\": \"live\" or \"test\", \"unread\" for an app with modes that didn't say, \"none\" for an app without}. A display name is shown and never hashed, since two accounts can share one. planque and every phone that draws it read this file, byte for byte.",
+ "cases": [
+  {
+   "name": "one connection, a test account",
+   "account": "acct_1Synthetic0A",
+   "mode": "test",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    }
+   ],
+   "list_sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30",
+   "sha256": "29cf201d55058b4621643d8ed8638656fe88543447ef27eb0bebfeac5bf01602"
+  },
+  {
+   "name": "three connections, a live account",
+   "account": "acct_1Synthetic0A",
+   "mode": "live",
+   "moves": [
+    {
+     "id": "grt_m7",
+     "taf": "Invoices"
+    },
+    {
+     "id": "grt_b2",
+     "taf": "Office pens buyer"
+    },
+    {
+     "id": "grt_c3",
+     "taf": "Second office"
+    }
+   ],
+   "list_sha256": "51e8530fbfea17cc86a9723f66ee766c2753b6a695e8d59e1ce27ad6fb4df366",
+   "sha256": "3760855fa9d4409790f9e65cf9bc2e77da94ed52b0364620fab9189cf127ced0"
+  },
+  {
+   "name": "a mode that couldn't be read is a value of its own, never left out and never test",
+   "account": "acct_1Synthetic0A",
+   "mode": "unread",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    }
+   ],
+   "list_sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30",
+   "sha256": "cdcbdde4308d7d8960b756f883cc553ccabfc8d22b2abb366fcd6f66f51c0af7"
+  },
+  {
+   "name": "another account with the same name shown: its own id, so another hash",
+   "account": "acct_1Synthetic0B",
+   "mode": "test",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    }
+   ],
+   "list_sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30",
+   "sha256": "84e5acaeb5a97274cbed3e2c8bddfbcd875c13f82ec62ff4a07dd7108c56d977"
+  },
+  {
+   "name": "an app without modes, bound by its login",
+   "account": "someone@example.com",
+   "mode": "none",
+   "moves": [
+    {
+     "id": "grt_a1",
+     "taf": "Office pens buyer"
+    }
+   ],
+   "list_sha256": "03a1d798ba5ae80228cee3ba379c01e71825172d3dc0d29d1a99ab5fa79f3b30",
+   "sha256": "fced12e2d55f4b39543db2eec49bee57c10d15e55065cbecb61c6ba03388e544"
+  }
+ ]
+}

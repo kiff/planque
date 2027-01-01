@@ -76,6 +76,10 @@ type ConnectorState struct {
 	Revocation *connector.Revocation `json:"revocation,omitempty"`
 	// AccountName is the vendor account's name as the provider shows it.
 	AccountName string `json:"account_name,omitempty"`
+	// VendorAccount is the vendor's own id for the account, as its account read gives it (Stripe's "acct_…"), read once with
+	// the name (nameAccount): what a yes over the account binds, since two accounts can share a name. Empty where the app's
+	// read gives none.
+	VendorAccount string `json:"vendor_account,omitempty"`
 	// Granted are the scopes the vendor granted the sign-in, as the
 	// provider last reported them; empty when it doesn't.
 	Granted []string `json:"granted,omitempty"`
@@ -87,8 +91,10 @@ type ConnectorState struct {
 	// Mode is the vendor account's mode, "live" or "test", as the objects
 	// permitted calls returned said it (their "livemode"), and when: live
 	// wins, so once any live object is seen it stays live. Empty is
-	// unknown, which every reader treats as live: planque never calls the
-	// vendor outside a permit to find out.
+	// unknown, which every reader treats as live. Outside a permit planque
+	// asks the vendor only once, at a sign-in's confirm, with the app's own
+	// reviewed read for it where the sign-in covers it (readMode), as it
+	// names the account (nameAccount): never a taf's call, never on a Card.
 	Mode       string    `json:"mode,omitempty"`
 	ModeSeenAt time.Time `json:"mode_seen_at,omitzero"`
 }
@@ -1979,6 +1985,22 @@ func reconnectRefusal(r *http.Request, g *Grant, why error, signedAs string) err
 	return apiCoded{errAccountUnknown, CodeAccountUnknown, fmt.Sprintf(c.OtherAccountAnyF, app, want)}
 }
 
+// cantSignInAgain is the refusal of a sign-in again whose name matched but whose account's id or login didn't show it to
+// be the same account: no name can tell its person which account to use, so they're told to remove access and connect
+// the app again, in their language. The code says which it was.
+func cantSignInAgain(r *http.Request, g *Grant, why error) error {
+	lang := "en"
+	if r != nil {
+		lang = words.Pick("", r.Header.Get("Accept-Language"))
+	}
+	code, e := CodeAccountUnknown, errAccountUnknown
+	if why == errOtherAccount {
+		code, e = CodeOtherAccount, errOtherAccount
+	}
+	app := vendorName(g)
+	return apiCoded{e, code, fmt.Sprintf(words.Connection(lang).CantSignInAgainF, app, app)}
+}
+
 // connectFreshConnector starts a new sign-in for a signed-out managed
 // connection whose account can't be compared, because its name was never
 // kept: "sign in again" is refused for it before any sign-in. The new
@@ -2170,6 +2192,8 @@ func (s *Server) freshMovesRead(ctx context.Context, g *Grant) ([]freshMove, err
 func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 	ctx := r.Context()
 	refused := error(nil)
+	by := accountGo
+	byID := false // refused by the account's id or login after the names matched: no name tells the person which to use
 	switch {
 	case g.ReconnectName == "" || g.Connector.AccountName == "":
 		refused = errAccountUnknown
@@ -2177,12 +2201,25 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		// Without regard to case: a name now comes from a vendor's own answer
 		// ("Carolina@kiff.dev" for "carolina@kiff.dev" is the same account).
 		refused = errOtherAccount
+	default:
+		// A name alike isn't the same account: where the app's read tells its accounts apart, that decides, with the switch
+		// on or off. One that can't be shown either way is held for its person's yes only once phones draw that yes
+		// (Server.FreshLanded); until then it's not reconnected, and its person connects the app again.
+		switch by = sameAccountBy(g); {
+		case by == accountOther:
+			refused, byID = errOtherAccount, true
+		case by == accountNone, by == accountAsk && !s.FreshLanded:
+			refused, byID = errAccountUnknown, true
+		}
 	}
 	if refused != nil {
 		// Said to the owner with a code and their words, and logged: never a
 		// refusal the app can only read as "it changed". The log names the
 		// grant and the code, never an account.
 		answer := reconnectRefusal(r, g, refused, g.Connector.AccountName)
+		if byID {
+			answer = cantSignInAgain(r, g, refused)
+		}
 		code := CodeAccountUnknown
 		if refused == errOtherAccount {
 			code = CodeOtherAccount
@@ -2200,6 +2237,15 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		}
 		return answer
 	}
+	if by == accountAsk {
+		return s.holdSame(ctx, g)
+	}
+	return s.signedInAgainOn(ctx, g)
+}
+
+// signedInAgainOn connects g again on the sign-in it was just given, with the same tools and Card: its account was shown
+// to be the one it had, or its person said yes over it (connectLanded).
+func (s *Server) signedInAgainOn(ctx context.Context, g *Grant) error {
 	g.Request.Connector.Account = g.Connector.Account
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {

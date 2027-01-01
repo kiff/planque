@@ -352,7 +352,7 @@ const (
 func stepsOfAGrant(t *testing.T) map[string]string {
 	t.Helper()
 	judged := map[string]string{
-		"approve": connects, "key": connects, "connect-fresh": connects, "confirm": connects, "sign-in": connects,
+		"approve": connects, "key": connects, "connect-fresh": connects, "connect-landed": connects, "confirm": connects, "sign-in": connects,
 		"sign-in/open": connectsByAClick, "sign-in/confirm": connectsByAClick,
 		"chrome": connectsNothing, "describe": connectsNothing, "hands/{hand}/decline": connectsNothing, "hands/{hand}/send": connectsNothing,
 		"hands/{hand}/view": connectsNothing, "health": connectsNothing, "picked": connectsNothing, "picking": connectsNothing, "read": connectsNothing,

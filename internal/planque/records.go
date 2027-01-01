@@ -491,6 +491,9 @@ type Grant struct {
 	// only those of them that still move come back: one signed out after the yes was on no list its person saw. Empty
 	// on a yes from before it was kept, which moves as it did.
 	FreshList []string `json:"fresh_list,omitempty"`
+	// FreshLanded: the new sign-in under way, confirmed with Server.FreshLanded on, is held for its person's yes over the
+	// account it landed on (connect-landed): nothing moves until then.
+	FreshLanded *freshLanded `json:"fresh_landed,omitempty"`
 	// ReconnectName is the vendor account a managed app's signed-out
 	// connection was on, as the provider named it: its new sign-in reconnects
 	// the same grant only on that same account.
