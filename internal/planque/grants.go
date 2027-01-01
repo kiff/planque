@@ -1883,9 +1883,11 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request) {
 	if v.Reconnect == "fresh" && !me.APIKey && me.AgentID == "" {
 		v.FreshMoves = s.freshMovesFor(r.Context(), g)
 		v.FreshMovesSHA256 = freshMovesSHA256(v.FreshMoves)
-		if g.FreshLanded != nil {
-			v.FreshLanded = s.landedView(r.Context(), g)
-		}
+	}
+	// A sign-in held for its person's yes over the account it landed on, fresh or again on its own account, is read by
+	// that person's own session alone.
+	if g.FreshLanded != nil && !me.APIKey && me.AgentID == "" {
+		v.FreshLanded = s.landedView(r.Context(), g)
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -3481,7 +3483,12 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, sr signedReques
 		}
 		if g.Reconnect {
 			// Signed in again: the same grant, connected with what it had.
-			if err := s.reconnectConnector(r, g); err != nil {
+			if err := s.reconnectConnector(r, g); errors.Is(err, errHeldForYes) {
+				v := s.view(r, g)
+				v.FreshLanded = s.landedView(r.Context(), g)
+				writeJSON(w, http.StatusOK, v)
+				return
+			} else if err != nil {
 				s.fail(w, r, err)
 				return
 			}

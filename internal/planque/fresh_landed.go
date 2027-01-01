@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kiff/planque/internal/jcs"
@@ -174,8 +176,8 @@ func (s *Server) connectLanded(w http.ResponseWriter, r *http.Request, sr signed
 	}
 	lang, _ := speech(r, g)
 	switch {
-	case g.FreshLanded == nil || g.Status != StatusSignedIn || !g.Reconnect || g.FreshFrom == "":
-		// Only a fresh sign-in held as it was: one ended, disconnected or signed out since moves nothing.
+	case g.FreshLanded == nil || g.Status != StatusSignedIn || !g.Reconnect:
+		// Only a sign-in held as it was: one ended, disconnected or signed out since moves nothing.
 		writeCoded(w, http.StatusConflict, CodeFreshLandedNone, "no sign-in of this connection waits for a yes over its account")
 		return
 	case sr.approval.Subject == "" || sr.approval.Subject != g.signedInBy():
@@ -209,11 +211,20 @@ func (s *Server) connectLanded(w http.ResponseWriter, r *http.Request, sr signed
 		writeCoded(w, http.StatusConflict, CodeFreshLandedChanged, "the account, its mode or the connections this yes names aren't the ones it landed on now: nothing was moved")
 		return
 	}
+	g.FreshLanded, g.ConfirmBy = nil, time.Time{}
+	if g.FreshFrom == "" {
+		// A sign-in again, held since its account couldn't be shown to be the one it had: this connection alone.
+		if err := s.signedInAgainOn(r.Context(), g); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.view(r, g))
+		return
+	}
 	g.FreshList = make([]string, len(moves))
 	for i, m := range moves {
 		g.FreshList[i] = m.ID
 	}
-	g.FreshLanded, g.ConfirmBy = nil, time.Time{}
 	ids, err := s.freshConnector(r, g)
 	if err != nil {
 		s.fail(w, r, err)
@@ -222,4 +233,61 @@ func (s *Server) connectLanded(w http.ResponseWriter, r *http.Request, sr signed
 	v := s.view(r, g)
 	v.Grants = ids
 	writeJSON(w, http.StatusOK, v)
+}
+
+// How a sign-in again is bound to the account its connection had (sameAccountBy).
+const (
+	accountGo    = "go"    // shown to be that account
+	accountOther = "other" // shown to be another
+	accountAsk   = "ask"   // can't be shown either way: held for its person's yes over the account it landed on
+)
+
+// errHeldForYes: a sign-in again held for its person's yes (holdSame); nothing failed, and the grant says so.
+var errHeldForYes = errors.New("held for its person's yes over the account it landed on")
+
+// sameAccountBy says, with Server.FreshLanded on, how a sign-in again whose name matches is bound to the account its
+// connection had. An app outside planque's who-am-I table, or whose read gives no id or login, goes by the provider's own
+// name as before. Otherwise the id or login decides, and for an app with modes the mode too, never a name alone: one kept
+// differs, another account; one not kept yet (a connection from before it was read), or a mode moved or not read, asks.
+func sameAccountBy(g *Grant) string {
+	entry, ok := whoAmI[strings.ToLower(g.Request.Connector.Toolkit)]
+	if !ok || entry.ID == "" {
+		return accountGo
+	}
+	now := g.Connector.VendorAccount
+	var kept, keptMode string
+	if was := g.signedOutOf(); was != nil {
+		kept, keptMode = was.VendorAccount, was.Mode
+	}
+	switch {
+	case now == "":
+		return accountAsk
+	case kept != "" && !strings.EqualFold(kept, now):
+		return accountOther
+	case hasModes(g.Request.Connector.Toolkit):
+		if kept == "" || keptMode == "" || keptMode != g.Connector.Mode {
+			return accountAsk
+		}
+		return accountGo
+	case kept != "":
+		return accountGo
+	case strings.EqualFold(g.ReconnectName, now):
+		// Kept before its login was read, under a name that is that very login.
+		return accountGo
+	}
+	return accountAsk
+}
+
+// holdSame holds a sign-in again that can't be shown to be on its connection's account for its person's yes over the
+// one it landed on, as a fresh one is: nothing is connected until then, and the hold ends as a sign-in not confirmed in
+// time does.
+func (s *Server) holdSame(ctx context.Context, g *Grant) error {
+	g.FreshLanded = &freshLanded{VendorAccount: g.Connector.VendorAccount, Mode: landedMode(g.Connector.Mode, hasModes(g.Request.Connector.Toolkit)),
+		Name: g.Connector.AccountName, List: []freshMove{{ID: g.ID, Taf: label(g.Request.AgentName)}}, Until: s.now().Add(freshLandedWait)}
+	g.ConfirmBy = g.FreshLanded.Until
+	g.event(s.now(), "signed in again: held for its person's yes over the account it landed on")
+	if err := s.saveGrant(ctx, g); err != nil {
+		return err
+	}
+	return errHeldForYes
 }

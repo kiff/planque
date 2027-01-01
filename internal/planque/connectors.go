@@ -2176,6 +2176,7 @@ func (s *Server) freshMovesRead(ctx context.Context, g *Grant) ([]freshMove, err
 func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 	ctx := r.Context()
 	refused := error(nil)
+	by := accountGo
 	switch {
 	case g.ReconnectName == "" || g.Connector.AccountName == "":
 		refused = errAccountUnknown
@@ -2183,6 +2184,11 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		// Without regard to case: a name now comes from a vendor's own answer
 		// ("Carolina@kiff.dev" for "carolina@kiff.dev" is the same account).
 		refused = errOtherAccount
+	case s.FreshLanded:
+		// A name alike isn't the same account: where the app's read tells its accounts apart, that decides.
+		if by = sameAccountBy(g); by == accountOther {
+			refused = errOtherAccount
+		}
 	}
 	if refused != nil {
 		// Said to the owner with a code and their words, and logged: never a
@@ -2206,6 +2212,15 @@ func (s *Server) reconnectConnector(r *http.Request, g *Grant) error {
 		}
 		return answer
 	}
+	if by == accountAsk {
+		return s.holdSame(ctx, g)
+	}
+	return s.signedInAgainOn(ctx, g)
+}
+
+// signedInAgainOn connects g again on the sign-in it was just given, with the same tools and Card: its account was shown
+// to be the one it had, or its person said yes over it (connectLanded).
+func (s *Server) signedInAgainOn(ctx context.Context, g *Grant) error {
 	g.Request.Connector.Account = g.Connector.Account
 	var err error
 	if g.Digest, err = digest(g.Request); err != nil {

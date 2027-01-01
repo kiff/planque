@@ -362,3 +362,129 @@ func TestALandedYesAfterItsConnectionEndedMovesNothing(t *testing.T) {
 		}
 	}
 }
+
+// sameFixture signs a taf's connection in, with the provider's name for its account kept, keeps beside it the account's
+// id and mode as given (none for one from before they were read), signs it out, and turns the switch on: the app's
+// account read then gives who, and its balance read balance ("" for an app without modes).
+func sameFixture(t *testing.T, keptID, keptMode, who, balance string) (*env, *connectorFixture, *Grant) {
+	t.Helper()
+	entry := whoAmI["stripe"]
+	entry.Tools, entry.Fields, entry.ID, entry.Mode = []string{"DESK_DEMO_GET_ME"}, []string{"name"}, "id", nil
+	if balance != "" {
+		entry.Mode = []string{"DESK_DEMO_GET_BALANCE"}
+	}
+	whoAmI["desk_demo"] = entry
+	t.Cleanup(func() { delete(whoAmI, "desk_demo") })
+	e, f := newConnectorFixture(t)
+	e.tafName = "Refund requests"
+	f.distinct = true
+	g := connectConnector(t, e, f)
+	g, _ = e.s.loadGrant(context.Background(), tenant, g.ID)
+	g.Connector.VendorAccount, g.Connector.Mode = keptID, keptMode
+	if err := e.s.saveGrant(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	signOut401(t, e, f, g)
+	e.s.FreshLanded = true
+	f.who, f.whoBody, f.balanceBody = true, who, balance
+	return e, f, g
+}
+
+// signInAgain takes g through a yes to sign in again and the vendor's page to its confirm, and gives the confirm's answer.
+func signInAgain(t *testing.T, e *env, f *connectorFixture, g *Grant) (int, map[string]any) {
+	t.Helper()
+	g, _ = e.s.loadGrant(context.Background(), tenant, g.ID)
+	e.at(time.Minute)
+	e.phone.Now = func() time.Time { return time.Now().Add(time.Minute) }
+	path := "/v1/accounts/" + tenant + "/grants/" + g.ID
+	if st, out := e.do("POST", path+"/approve", reapprove(g), e.phone, ""); st != 200 || out["sign_in_url"] == nil {
+		t.Fatalf("sign in again: %d %v", st, out)
+	}
+	code := e.signIn(f.callback + "&status=ACTIVE")
+	return e.do("POST", path+"/confirm", map[string]string{"confirm": code}, e.phone, "")
+}
+
+// With the switch on, a sign-in again whose name matches goes back to work only where the account's id and, for an app
+// with modes, its mode are the ones kept: a sandbox and a live account under one name never pass for each other; one kept
+// before they were read, or whose mode moved, is held for its person's yes over the account it landed on; the same id
+// and mode go on at once, as before.
+// Category: authority
+// Attack: a connection signed for a sandbox signed in again on the live account of the same business name
+// Refused: another id refused, nothing resumes; an id not kept or a mode moved held for a yes; the same id and mode connected
+func TestASignInAgainIsBoundByTheAccountsIDAndModeNotItsName(t *testing.T) {
+	sandbox := `{"data":{"response":{"id":"acct_1SyntheticSandbox","name":"Demo Shop"}},"successful":true}`
+	live := `{"data":{"response":{"id":"acct_1SyntheticLive","name":"Demo Shop"}},"successful":true}`
+	inTest := `{"data":{"object":"balance","livemode":false},"successful":true}`
+	inLive := `{"data":{"object":"balance","livemode":true},"successful":true}`
+	for _, c := range []struct {
+		name, keptID, keptMode, who, balance, then, mode string
+	}{
+		{"the same id and mode", "acct_1SyntheticSandbox", "test", sandbox, inTest, "connected", ""},
+		{"a live account with the sandbox's name", "acct_1SyntheticSandbox", "test", live, inLive, "refused", ""},
+		{"the same id, its mode moved to live", "acct_1SyntheticSandbox", "test", sandbox, inLive, "held", "live"},
+		{"kept before its id was read", "", "", live, inLive, "held", "live"},
+		{"kept before its id, its mode seen on a call", "", "live", live, inLive, "held", "live"},
+		{"a mode that wasn't read", "acct_1SyntheticSandbox", "test", sandbox, `{"data":{"error":"no"},"successful":false}`, "held", "unread"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, f, g := sameFixture(t, c.keptID, c.keptMode, c.who, c.balance)
+			st, out := signInAgain(t, e, f, g)
+			after, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+			switch c.then {
+			case "connected":
+				if st != 200 || after.Status != StatusConnected || after.FreshLanded != nil {
+					t.Fatalf("%d %v, %s", st, out, after.Status)
+				}
+			case "refused":
+				if st == 200 || after.Status == StatusConnected || after.Reconnect || after.Request.Connector.Account != g.Request.Connector.Account {
+					t.Fatalf("%d %v, %s on %q", st, out, after.Status, after.Request.Connector.Account)
+				}
+			case "held":
+				landed, _ := out["fresh_landed"].(map[string]any)
+				if st != 200 || landed == nil || landed["mode"] != c.mode || after.Status == StatusConnected || after.statusListed() != StatusNeedsReconnect {
+					t.Fatalf("%d %v, %s", st, out, after.Status)
+				}
+				// Its person's yes over it connects this connection alone, on the new sign-in.
+				right := phonesLanded(landed["vendor_account"].(string), c.mode, []freshMove{{ID: g.ID, Taf: "Refund requests"}})
+				if st, out := connectLanded(e, g, right); st != 200 || out["status"] != StatusConnected {
+					t.Fatalf("the yes over it: %d %v", st, out)
+				}
+				a, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+				if a.Status != StatusConnected || a.Request.Connector.Account != a.Connector.Account || a.Reconnect || len(a.FreshList) != 0 {
+					t.Fatalf("after the yes: %s, bound %q, on %q, list %v", a.Status, a.Request.Connector.Account, a.Connector.Account, a.FreshList)
+				}
+				// Connected again on its own account, as a sign-in again is, and never as a fresh one.
+				if last := a.Events[len(a.Events)-1].What; !strings.HasPrefix(last, "signed in again on ") {
+					t.Fatalf("its record says %q", last)
+				}
+			}
+		})
+	}
+}
+
+// An app without modes is bound by its login: one kept goes on where it's the same and is refused where it isn't, and one
+// kept before it was read goes on where the name kept is that very login, and asks where it's only a display name.
+func TestASignInAgainOfAnAppWithoutModesIsBoundByItsLogin(t *testing.T) {
+	for _, c := range []struct{ name, keptID, who, then string }{
+		{"the same login kept", "someone@example.com", `{"data":{"response":{"id":"someone@example.com"}},"successful":true}`, "connected"},
+		{"another login", "someone@example.com", `{"data":{"response":{"id":"other@example.com"}},"successful":true}`, "refused"},
+		{"kept before, under its login", "", `{"data":{"response":{"id":"Demo Shop"}},"successful":true}`, "connected"},
+		{"kept before, under a display name", "", `{"data":{"response":{"id":"someone@example.com"}},"successful":true}`, "held"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, f, g := sameFixture(t, c.keptID, "", c.who, "")
+			st, out := signInAgain(t, e, f, g)
+			after, _ := e.s.loadGrant(context.Background(), tenant, g.ID)
+			got := "refused"
+			switch {
+			case st == 200 && after.Status == StatusConnected:
+				got = "connected"
+			case st == 200 && out["fresh_landed"] != nil && out["fresh_landed"].(map[string]any)["mode"] == "none":
+				got = "held"
+			}
+			if got != c.then {
+				t.Fatalf("%s, want %s: %d %v", got, c.then, st, out)
+			}
+		})
+	}
+}
