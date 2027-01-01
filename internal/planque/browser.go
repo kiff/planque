@@ -571,11 +571,11 @@ func browserText(w words.Approval, q Request, catalog ...CatalogTool) string {
 	var out strings.Builder
 	switch {
 	case b.Driver == DriverExtension:
-		fmt.Fprintf(&out, w.ChromeSitesF, tafWordsFirst(w, q), strings.Join(b.Sites, ", "), w.Name(b.ChromeName))
+		fmt.Fprintf(&out, w.ChromeSitesF, w.ThisTafFirst, strings.Join(b.Sites, ", "), w.Name(b.ChromeName))
 	case len(b.Sites) == 0:
-		fmt.Fprintf(&out, w.AnySiteF, tafWordsFirst(w, q))
+		fmt.Fprintf(&out, w.AnySiteF, w.ThisTafFirst)
 	default:
-		fmt.Fprintf(&out, w.TheseSitesF, tafWordsFirst(w, q), strings.Join(b.Sites, ", "))
+		fmt.Fprintf(&out, w.TheseSitesF, w.ThisTafFirst, strings.Join(b.Sites, ", "))
 	}
 	for _, t := range q.Tools {
 		how := w.Changes

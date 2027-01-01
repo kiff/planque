@@ -86,9 +86,9 @@ func (s *Server) telegramAPIBase() string {
 // telegramText is what the owner reads for a Telegram bot grant: the token
 // they give, the webhook it sets, what reaches the taf, and the tools.
 func telegramText(w words.Approval, q Request, held bool, account string, catalog ...CatalogTool) string {
-	hook := fmt.Sprintf(w.TelegramHookF, tafWords(w, q))
+	hook := fmt.Sprintf(w.TelegramHookF, w.ThisTaf)
 	if len(q.Tools) == 0 {
-		return fmt.Sprintf(w.TelegramConnectF, tafWords(w, q), hook, w.TelegramVault)
+		return fmt.Sprintf(w.TelegramConnectF, w.ThisTaf, hook, w.TelegramVault)
 	}
 	var b strings.Builder
 	if !held {

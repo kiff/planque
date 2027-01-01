@@ -7,7 +7,8 @@ import (
 	"github.com/kiff/planque/internal/words"
 )
 
-// Invariant: a name somebody else chose is a name in the words a person signs, and never a part of planque's sentence
+// Invariant: a name somebody else chose is a name in the words a person signs, and never a part of planque's sentence; a taf's
+// name isn't written at all
 // Category: truth
 // Attack: an account, a taf or a Chrome is named as a sentence, with marks of its own
 // Refused: in every language each of them stands whole between the language's marks, wherever it's written
@@ -30,6 +31,13 @@ func TestANameIsNeverPartOfWhatPlanqueSays(t *testing.T) {
 			"a Chrome":          connectionText(w, chrome, false, ""),
 		} {
 			whole, all := strings.Count(got, w.Name(sly)), strings.Count(got, says)
+			// A taf's name alone is never written: the card names the taf, and planque's words say "this taf".
+			if name == "a server not read" {
+				if all != 0 || !strings.Contains(got, w.ThisTaf) {
+					t.Errorf("%s, %s: the taf's name is written: %q", lang, name, got)
+				}
+				continue
+			}
 			if whole == 0 || whole != all {
 				t.Errorf("%s, %s: %d of %d stand between their marks: %q", lang, name, whole, all, got)
 			}
