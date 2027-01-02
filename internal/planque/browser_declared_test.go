@@ -266,6 +266,40 @@ func TestTheJobsOneYesConnectsItsBrowser(t *testing.T) {
 	}
 }
 
+// A site the agent suggested for the job is stated as one beside the connection a job's one yes names, for the card to say
+// so: its digest holds it, so a connection read back without the mark (KIFF's, before it reads the field) is the same one,
+// connects the same, and the version signed doesn't move.
+func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
+	e := newBrowserEnv(t)
+	key := e.approvalKey()
+	st, out := e.ask(map[string]any{"browser": map[string]any{"sites": []string{"carrier.example", "shop.example"}, "suggested": []string{"carrier.example"}, "currency": "EUR"}})
+	if st != 201 || out["declared"] != true {
+		t.Fatalf("ask: %d %v", st, out)
+	}
+	g := e.reload(&Grant{ID: out["id"].(string)})
+	c, ok := e.named(g)
+	if !ok || c.App != "carrier.example, shop.example" || !slices.Equal(c.Suggested, []string{"carrier.example"}) {
+		t.Fatalf("as served: %v %+v", ok, c)
+	}
+	if raw, _ := json.Marshal(c); !strings.Contains(string(raw), `"suggested":["carrier.example"]`) {
+		t.Errorf("not stated in what KIFF reads: %s", raw)
+	}
+	none := c
+	none.Suggested = nil
+	if !sameJobConnection(c, none) || kiff.VersionConnecting("v1", []kiff.JobConnection{c}) != kiff.VersionConnecting("v1", []kiff.JobConnection{none}) {
+		t.Fatal("the mark moves what's signed: a connection read back without it would read as changed")
+	}
+	e.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{none}, key, e.s.now())
+	st, out = e.do("POST", "/v1/accounts/"+tenant+"/drafts/drf_1/connect", nil, nil, "k_taf")
+	if cs, _ := out["connections"].([]any); st != 200 || len(cs) != 1 || cs[0].(map[string]any)["status"] != jobConnected {
+		t.Fatalf("a yes read back without the mark: %d %v", st, out)
+	}
+	// A browser whose sites its person named states none as suggested.
+	if plain, ok := e.named(e.askShop("shop.example")); !ok || plain.Suggested != nil {
+		t.Errorf("a site the owner named is stated as suggested: %v %+v", ok, plain)
+	}
+}
+
 // Invariant: a person reads every site they open before their yes
 // Category: consent
 // Attack: more sites than a connection's name holds, so the job's line would end in "…"; the owner's own Chrome, approved apart

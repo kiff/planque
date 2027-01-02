@@ -24,6 +24,10 @@ type JobConnection struct {
 	// Profile is the SHA-256 of the profile its tools come with; "" for none.
 	Profile string   `json:"profile"`
 	Tools   []string `json:"tools"`
+	// Suggested are a browser's sites, each one of App's, that the agent setting it up suggested for the job rather than
+	// its person named, for the card to say so beside each. Digest covers them, with the rest of the request, so they're
+	// signed with it; VersionConnecting doesn't name them, and a connection read back without them is the same one.
+	Suggested []string `json:"suggested,omitempty"`
 }
 
 // JobYes is a confirmed draft's approval, as its person signed it to KIFF. Nothing in it is believed: whoever acts on it

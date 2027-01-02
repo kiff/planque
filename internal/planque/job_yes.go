@@ -57,6 +57,8 @@ func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	}
 	if b := g.Request.Browser; ownBrowser(g) && (b == nil || c.App != strings.Join(b.Sites, ", ")) {
 		return kiff.JobConnection{}, false
+	} else if ownBrowser(g) && len(b.Suggested) > 0 {
+		c.Suggested = slices.Clone(b.Suggested) // each is one of the sites (browserRequest), so it's said beside one the card names
 	}
 	return c, len(c.Tools) > 0 && c.App != "" && c.Digest != ""
 }
