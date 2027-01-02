@@ -25,8 +25,8 @@ type JobConnection struct {
 	Profile string   `json:"profile"`
 	Tools   []string `json:"tools"`
 	// Suggested are a browser's sites, each one of App's, that the agent setting it up suggested for the job rather than
-	// its person named, for the card to say so beside each. Digest covers them, with the rest of the request, so they're
-	// signed with it; VersionConnecting doesn't name them, and a connection read back without them is the same one.
+	// its person named, for the card to say so beside each. The version its person signs names them where there are any
+	// (VersionConnecting), so what the card said is what was signed: a connection read back without them isn't this one.
 	Suggested []string `json:"suggested,omitempty"`
 }
 
@@ -89,6 +89,15 @@ func VersionConnecting(version string, cs []JobConnection) string {
 		put(strconv.Itoa(len(c.Tools)))
 		for _, t := range c.Tools {
 			put(t)
+		}
+		// Only where there are any: a connection with none signs the same version it did before they were stated
+		// (testdata/connects-v1.json), and one with some signs them (testdata/connects-suggested.json).
+		if len(c.Suggested) > 0 {
+			put("suggested")
+			put(strconv.Itoa(len(c.Suggested)))
+			for _, site := range c.Suggested {
+				put(site)
+			}
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))

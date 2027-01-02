@@ -75,7 +75,8 @@ func plainWords(s string, n int) string {
 }
 
 func sameJobConnection(a, b kiff.JobConnection) bool {
-	return a.Grant == b.Grant && a.Digest == b.Digest && a.App == b.App && a.Account == b.Account && a.Profile == b.Profile && slices.Equal(a.Tools, b.Tools)
+	return a.Grant == b.Grant && a.Digest == b.Digest && a.App == b.App && a.Account == b.Account && a.Profile == b.Profile && slices.Equal(a.Tools, b.Tools) &&
+		slices.Equal(a.Suggested, b.Suggested)
 }
 
 // What came of each connection an approval names.

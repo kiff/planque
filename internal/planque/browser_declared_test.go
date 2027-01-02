@@ -267,8 +267,8 @@ func TestTheJobsOneYesConnectsItsBrowser(t *testing.T) {
 }
 
 // A site the agent suggested for the job is stated as one beside the connection a job's one yes names, for the card to say
-// so: its digest holds it, so a connection read back without the mark (KIFF's, before it reads the field) is the same one,
-// connects the same, and the version signed doesn't move.
+// so, and the version its person signs names it: a yes read back without the mark, as a KIFF that doesn't draw it gives it,
+// isn't that connection, and connects nothing; read back with it, it connects.
 func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	e := newBrowserEnv(t)
 	key := e.approvalKey()
@@ -286,13 +286,23 @@ func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	}
 	none := c
 	none.Suggested = nil
-	if !sameJobConnection(c, none) || kiff.VersionConnecting("v1", []kiff.JobConnection{c}) != kiff.VersionConnecting("v1", []kiff.JobConnection{none}) {
-		t.Fatal("the mark moves what's signed: a connection read back without it would read as changed")
+	if sameJobConnection(c, none) || kiff.VersionConnecting("v1", []kiff.JobConnection{c}) == kiff.VersionConnecting("v1", []kiff.JobConnection{none}) {
+		t.Fatal("the mark isn't in what's signed: a card that drops it would connect all the same")
 	}
-	e.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{none}, key, e.s.now())
-	st, out = e.do("POST", "/v1/accounts/"+tenant+"/drafts/drf_1/connect", nil, nil, "k_taf")
-	if cs, _ := out["connections"].([]any); st != 200 || len(cs) != 1 || cs[0].(map[string]any)["status"] != jobConnected {
-		t.Fatalf("a yes read back without the mark: %d %v", st, out)
+	connect := func(draft string) (int, string) {
+		st, out := e.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_taf")
+		if cs, _ := out["connections"].([]any); len(cs) == 1 {
+			return st, cs[0].(map[string]any)["status"].(string)
+		}
+		return st, ""
+	}
+	e.kiff.ApproveJob(tenant, "agt_taf", "drf_2", []kiff.JobConnection{none}, key, e.s.now())
+	if st, status := connect("drf_2"); st != 200 || status != jobChanged {
+		t.Fatalf("a yes read back without the mark: %d %s", st, status)
+	}
+	e.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{c}, key, e.s.now())
+	if st, status := connect("drf_1"); st != 200 || status != jobConnected {
+		t.Fatalf("a yes with the mark: %d %s", st, status)
 	}
 	// A browser whose sites its person named states none as suggested.
 	if plain, ok := e.named(e.askShop("shop.example")); !ok || plain.Suggested != nil {
