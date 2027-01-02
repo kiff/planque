@@ -57,6 +57,8 @@ func (s *Server) jobConnection(g *Grant) (kiff.JobConnection, bool) {
 	}
 	if b := g.Request.Browser; ownBrowser(g) && (b == nil || c.App != strings.Join(b.Sites, ", ")) {
 		return kiff.JobConnection{}, false
+	} else if ownBrowser(g) {
+		c.Suggested = append([]string{}, b.Suggested...) // each is one of the sites (browserRequest); [] where its person named them all
 	}
 	return c, len(c.Tools) > 0 && c.App != "" && c.Digest != ""
 }
@@ -72,8 +74,14 @@ func plainWords(s string, n int) string {
 	return strings.TrimSpace(string(r[:min(len(r), n)]))
 }
 
-func sameJobConnection(a, b kiff.JobConnection) bool {
-	return a.Grant == b.Grant && a.Digest == b.Digest && a.App == b.App && a.Account == b.Account && a.Profile == b.Profile && slices.Equal(a.Tools, b.Tools)
+// sameJobConnection says whether named, as a job's yes names it, is still now. Its suggested sites are held whole: a
+// browser with one that the yes names as none, or says nothing of, isn't the connection its person was shown, whatever
+// dropped the list, so it connects nothing. No list and [] are one (no site was suggested), as in what's signed
+// (VersionConnecting). A yes for a browser with a suggested site drafted before planque stated them, and answered after,
+// is refused so, and its person approves it again: at most a day's yeses (jobYesLasts), where a mark may have been unseen.
+func sameJobConnection(now, named kiff.JobConnection) bool {
+	return now.Grant == named.Grant && now.Digest == named.Digest && now.App == named.App && now.Account == named.Account && now.Profile == named.Profile &&
+		slices.Equal(now.Tools, named.Tools) && slices.Equal(now.Suggested, named.Suggested)
 }
 
 // What came of each connection an approval names.

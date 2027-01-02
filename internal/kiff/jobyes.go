@@ -24,6 +24,12 @@ type JobConnection struct {
 	// Profile is the SHA-256 of the profile its tools come with; "" for none.
 	Profile string   `json:"profile"`
 	Tools   []string `json:"tools"`
+	// Suggested are a browser's sites, each one of App's, that the agent setting it up suggested for the job rather than
+	// its person named, for the card to say so beside each. The version its person signs names them where there are any
+	// (VersionConnecting), so what the card said is what was signed: a list read back unlike the one stated isn't this one.
+	// A browser always says it, [] where its person named every site, so that KIFF tells "nobody suggested any" from
+	// "nobody said" (null, an app with a sign-in, which has no sites); in the signed version the two are the same.
+	Suggested []string `json:"suggested"`
 }
 
 // JobYes is a confirmed draft's approval, as its person signed it to KIFF. Nothing in it is believed: whoever acts on it
@@ -85,6 +91,17 @@ func VersionConnecting(version string, cs []JobConnection) string {
 		put(strconv.Itoa(len(c.Tools)))
 		for _, t := range c.Tools {
 			put(t)
+		}
+		// Only where there are any: a connection with none signs the same version it did before they were stated
+		// (testdata/connects-v1.json), and one with some signs them (testdata/connects-suggested.json). What follows a
+		// connection's tools is read one way only: a grant id always begins "grt_" (KIFF's grantShape refuses any other,
+		// and planque loads each by its id), so it's the next connection, this tag, or the end, never one for another.
+		if len(c.Suggested) > 0 {
+			put("suggested")
+			put(strconv.Itoa(len(c.Suggested)))
+			for _, site := range c.Suggested {
+				put(site)
+			}
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))

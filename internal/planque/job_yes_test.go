@@ -140,6 +140,10 @@ func TestOneYesConnectsEveryAppOfTheJob(t *testing.T) {
 	if cs[0].App == "" || cs[0].Profile == "" || !slices.Equal(cs[0].Tools, []string{"reply_ticket"}) || cs[1].Profile != "" || !slices.Equal(cs[1].Tools, []string{"list_charges"}) {
 		t.Fatalf("as served: %+v", cs)
 	}
+	// An app with a sign-in has no sites, so it says nothing of whose idea one was: no list, which KIFF reads as nobody said.
+	if _, out := r.do("GET", "/v1/accounts/"+tenant+"/grants/"+r.desk, nil, nil, "k_setup"); cs[0].Suggested != nil || out["job_connection"].(map[string]any)["suggested"] != nil {
+		t.Fatalf("an app says suggested sites: %+v %v", cs[0], out["job_connection"])
+	}
 	// The shop's server says a name of its own. The yes names where it is, since nothing of planque's names it.
 	if g, err := r.s.loadGrant(t.Context(), tenant, r.shop); err != nil || g.VendorName == "" || cs[1].App != hostOf(r.vendor.MCPURL()) {
 		t.Fatalf("a server that calls itself %q is named %q on the yes: %v", g.VendorName, cs[1].App, err)

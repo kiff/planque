@@ -1,0 +1,21 @@
+{
+  "inner_version": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "connections": [
+    {
+      "grant": "grt_browser",
+      "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "app": "carrier.example, shop.example",
+      "account": "",
+      "profile": "",
+      "tools": [
+        "browse_open",
+        "browse_read"
+      ],
+      "suggested": [
+        "carrier.example"
+      ]
+    }
+  ],
+  "version": "8244b8d8237925c1c0e37c21cfd19db4dbe2ad06327fcb94a13ea9278a654659",
+  "version_without_suggested": "9a2246dcf445c871854580214699ffca966b0a5b4d3852e6f53b56431586232b"
+}
