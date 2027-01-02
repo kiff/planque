@@ -93,7 +93,9 @@ func VersionConnecting(version string, cs []JobConnection) string {
 			put(t)
 		}
 		// Only where there are any: a connection with none signs the same version it did before they were stated
-		// (testdata/connects-v1.json), and one with some signs them (testdata/connects-suggested.json).
+		// (testdata/connects-v1.json), and one with some signs them (testdata/connects-suggested.json). What follows a
+		// connection's tools is read one way only: a grant id always begins "grt_" (KIFF's grantShape refuses any other,
+		// and planque loads each by its id), so it's the next connection, this tag, or the end, never one for another.
 		if len(c.Suggested) > 0 {
 			put("suggested")
 			put(strconv.Itoa(len(c.Suggested)))
