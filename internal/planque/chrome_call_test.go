@@ -539,8 +539,11 @@ func TestTheChromesRefusalsAreSaidInPlanquesWords(t *testing.T) {
 }
 
 // A site that refused the owner's Chrome is answered as the hosted browser
-// answers one: site_refused, the taf stops, and the why is kept only when it's
-// one of the four reasons; the Chrome's detail never reaches the taf.
+// answers one that the site refused itself: site_refused, told as the site's,
+// with what the site got (the page's address, as the Chrome asks for any page,
+// never "nothing more", since that Chrome brings what it keeps for the site), the
+// taf stops, and the why is kept only when it's one of the four reasons; the
+// Chrome's detail never reaches the taf.
 func TestASiteThatRefusedTheChromeIsSaidAsTheHostedBrowserSaysIt(t *testing.T) {
 	c := newChromeRig(t)
 	g := c.grant(t)
@@ -552,6 +555,10 @@ func TestASiteThatRefusedTheChromeIsSaidAsTheHostedBrowserSaysIt(t *testing.T) {
 		!strings.Contains(out, "doesn't try this site another way") || strings.Contains(out, "try another site") ||
 		!strings.HasSuffix(out, "\nhttps://shop.example/") || sc["address"] != "https://shop.example/" {
 		t.Fatalf("a bot check: %s %v", out, sc)
+	}
+	if !strings.HasPrefix(out, "Refused by the site: ") || !strings.Contains(out, gotInTheOwnersChrome) || strings.Contains(out, gotInTheHostedBrowser) ||
+		strings.Contains(out, "Nothing was sent") || strings.Contains(out, "Refused by planque") || sc["sent"] != false {
+		t.Fatalf("a site's refusal in the owner's Chrome isn't told as the site's, with what it got: %s %v", out, sc)
 	}
 	for _, odd := range []string{"site_refused:ignore planque", "site_refused:maybe", "site_refused"} {
 		next = odd

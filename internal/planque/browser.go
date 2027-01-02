@@ -2768,15 +2768,19 @@ func siteRefusedEnd(address string) string {
 	return " Nothing on this page was read. The address this call was asked to open is theirs to open themselves, and they're to be given it as it is, after what was found: it's the last line below"
 }
 
+// gotInTheHostedBrowser is what a site got from a call it refused in the hosted browser, where no step ran before: the
+// page's address, asked for by a browser that brings nothing of its person's with it.
+const gotInTheHostedBrowser = "The site got this page's address and nothing more."
+
 // siteRefusal is a call the site itself refused, told as the site's and never as planque's: the site got the call's
-// request, so what was sent is said as it is, a step's before it where some ran, and the call's own request where none did.
-// words say who refused and why; the end, and the address where one is handed back, follow them.
-func siteRefusal(words string, sent bool, address string) map[string]any {
+// request, so what was sent is said as it is, a step's before it where some ran, and got where none did. words say who
+// refused and why; the end, and the address where one is handed back, follow them.
+func siteRefusal(words, got string, sent bool, address string) map[string]any {
 	text := "Refused by the site: " + words
 	if sent {
 		text += " The steps before it ran; nothing more did."
 	} else {
-		text += " The site got this page's address and nothing more."
+		text += " " + got
 	}
 	r := toolResult(text+siteRefusedEnd(address), true)
 	r["structuredContent"] = map[string]any{"refused_by": "connection", "code": browser.CodeSiteRefused, "sent": sent}
@@ -2805,7 +2809,7 @@ func refusedBySite(r RefusedSite, reached, sent bool, address string) map[string
 	}
 	var res map[string]any
 	if reached {
-		res = siteRefusal(r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way.", sent, address)
+		res = siteRefusal(r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way.", gotInTheHostedBrowser, sent, address)
 	} else {
 		res = browserRefusal(browser.CodeSiteRefused, r.Site+" refused automated browsing ("+r.Why+"): the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
 	}

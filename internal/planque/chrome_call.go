@@ -569,10 +569,18 @@ func chromeFailedAt(err error, ran int, address string) map[string]any {
 	}
 }
 
+// gotInTheOwnersChrome is what a site got from a call it refused in the owner's
+// Chrome, where no step ran before: the page's address, asked for as that
+// Chrome asks for any page, so with what it keeps for that site, such as a
+// sign-in there; nothing else of the taf's.
+const gotInTheOwnersChrome = "The site got this page's address from the owner's Chrome, as it gets any visit from it, and nothing more from the taf."
+
 // chromeSiteRefused answers a step the site refused in the owner's Chrome as
-// the hosted browser answers one (refusedBySite): the site's answer stands,
-// the taf stops, and nothing moves it to another browser to get past it. why
-// is one of browser.RefusedReason's four, or "" when the Chrome named none.
+// the hosted browser answers one the site refused itself (refusedBySite,
+// reached): the site's answer stands, told as the site's, and what reached it
+// is said as it is, since the Chrome loaded the page it was asked for. The taf
+// stops, and nothing moves it to another browser to get past it. why is one of
+// browser.RefusedReason's four, or "" when the Chrome named none.
 func chromeSiteRefused(why string, sent bool, address string) map[string]any {
 	if sent {
 		address = "" // a step reached the site: not the end where its address is handed back
@@ -581,7 +589,7 @@ func chromeSiteRefused(why string, sent bool, address string) map[string]any {
 	if why != "" {
 		words += " (" + why + ")"
 	}
-	res := browserRefusal(browser.CodeSiteRefused, words+": the taf stops here, and doesn't try this site another way."+siteRefusedEnd(address), sent)
+	res := siteRefusal(words+": the taf stops here, and doesn't try this site another way.", gotInTheOwnersChrome, sent, address)
 	if why != "" {
 		res["structuredContent"].(map[string]any)["why"] = why
 	}
