@@ -267,8 +267,9 @@ func TestTheJobsOneYesConnectsItsBrowser(t *testing.T) {
 }
 
 // A site the agent suggested for the job is stated as one beside the connection a job's one yes names, for the card to say
-// so, and the version its person signs names it: a yes read back without the mark, as a KIFF that doesn't draw it gives it,
-// isn't that connection, and connects nothing; read back with it, it connects.
+// so, and the version its person signs names it: a yes read back with another list, an empty one among them, isn't that
+// connection, and connects nothing; read back with it, it connects; and one drafted before the mark was stated, which says
+// no list at all, connects as every yes did before it.
 func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	e := newBrowserEnv(t)
 	key := e.approvalKey()
@@ -284,10 +285,14 @@ func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	if raw, _ := json.Marshal(c); !strings.Contains(string(raw), `"suggested":["carrier.example"]`) {
 		t.Errorf("not stated in what KIFF reads: %s", raw)
 	}
-	none := c
-	none.Suggested = nil
-	if sameJobConnection(c, none) || kiff.VersionConnecting("v1", []kiff.JobConnection{c}) == kiff.VersionConnecting("v1", []kiff.JobConnection{none}) {
-		t.Fatal("the mark isn't in what's signed: a card that drops it would connect all the same")
+	none, empty := c, c
+	none.Suggested, empty.Suggested = nil, []string{}
+	if sameJobConnection(c, empty) || kiff.VersionConnecting("v1", []kiff.JobConnection{c}) == kiff.VersionConnecting("v1", []kiff.JobConnection{empty}) {
+		t.Fatal("the mark isn't in what's signed: a card that says no site was suggested would connect all the same")
+	}
+	// Drafted before the mark was stated: no list at all, as every yes said before, is the rest of it, as it was.
+	if !sameJobConnection(c, none) || kiff.VersionConnecting("v1", []kiff.JobConnection{none}) != kiff.VersionConnecting("v1", []kiff.JobConnection{empty}) {
+		t.Fatal("a yes drafted before the mark was stated reads as another connection")
 	}
 	connect := func(draft string) (int, string) {
 		st, out := e.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_taf")
@@ -296,14 +301,15 @@ func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 		}
 		return st, ""
 	}
-	e.kiff.ApproveJob(tenant, "agt_taf", "drf_2", []kiff.JobConnection{none}, key, e.s.now())
+	e.kiff.ApproveJob(tenant, "agt_taf", "drf_2", []kiff.JobConnection{empty}, key, e.s.now())
 	if st, status := connect("drf_2"); st != 200 || status != jobChanged {
-		t.Fatalf("a yes read back without the mark: %d %s", st, status)
+		t.Fatalf("a yes read back saying no site was suggested: %d %s", st, status)
 	}
 	e.kiff.ApproveJob(tenant, "agt_taf", "drf_1", []kiff.JobConnection{c}, key, e.s.now())
 	if st, status := connect("drf_1"); st != 200 || status != jobConnected {
 		t.Fatalf("a yes with the mark: %d %s", st, status)
 	}
+
 	// A browser whose sites its person named states that, as an empty list: nobody suggested any, not "nobody said".
 	plain, ok := e.named(e.askShop("shop.example"))
 	if raw, _ := json.Marshal(plain); !ok || plain.Suggested == nil || len(plain.Suggested) != 0 || !strings.Contains(string(raw), `"suggested":[]`) {

@@ -26,7 +26,7 @@ type JobConnection struct {
 	Tools   []string `json:"tools"`
 	// Suggested are a browser's sites, each one of App's, that the agent setting it up suggested for the job rather than
 	// its person named, for the card to say so beside each. The version its person signs names them where there are any
-	// (VersionConnecting), so what the card said is what was signed: a connection read back without them isn't this one.
+	// (VersionConnecting), so what the card said is what was signed: a list read back unlike the one stated isn't this one.
 	// A browser always says it, [] where its person named every site, so that KIFF tells "nobody suggested any" from
 	// "nobody said" (null, an app with a sign-in, which has no sites); in the signed version the two are the same.
 	Suggested []string `json:"suggested"`
