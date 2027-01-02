@@ -107,7 +107,7 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 	g, v := browserGrant(t, e)
 
 	fr := words.Approve("fr")
-	if v["lang"] != "fr" || v["text"] != wordsIn(g, "fr") || !strings.Contains(wordsIn(g, "fr"), strings.SplitN(fmt.Sprintf(fr.TheseSitesF, fr.Name("Shop"), "shop.example"), "\n", 2)[0]) {
+	if v["lang"] != "fr" || v["text"] != wordsIn(g, "fr") || !strings.Contains(wordsIn(g, "fr"), strings.SplitN(fmt.Sprintf(fr.TheseSitesF, fr.ThisTafFirst, "shop.example"), "\n", 2)[0]) {
 		t.Fatalf("the view: lang %v, text %q", v["lang"], v["text"])
 	}
 	if v["status_words"] != fr.WaitingForYou {
@@ -125,7 +125,11 @@ func TestAGrantIsShownAndSignedInItsPersonsLanguage(t *testing.T) {
 
 	// Words the phone didn't show, or another language's: nothing is approved.
 	request, _ = json.Marshal(g.Request)
-	changed, _ := asAPhoneDigests(request, "fr", strings.Replace(wordsIn(g, "fr"), "Shop", "Shoq", 1))
+	shown := wordsIn(g, "fr")
+	if !strings.Contains(shown, "shop.example") {
+		t.Fatalf("the words name no site to change: %q", shown)
+	}
+	changed, _ := asAPhoneDigests(request, "fr", strings.Replace(shown, "shop.example", "shoq.example", 1))
 	relabeled, _ := asAPhoneDigests(request, "de", wordsIn(g, "fr"))
 	for _, sum := range []string{changed, relabeled} {
 		if st, out := approveWith(e, g, sum); st != 409 {

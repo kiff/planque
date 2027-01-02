@@ -13,10 +13,9 @@ import (
 	"github.com/kiff/planque/internal/words"
 )
 
-// What the owner reads names the taf by its name, else "this taf", and no
-// card shows its agent id, Details included (kiff/tafs#476): it's only in the
-// request the phone signs. A request without a name keeps its encoding, so
-// its digest is as before.
+// What the owner reads says "this taf", named or not: the card names the taf, from where its name is kept, and planque's
+// words never write it again. No card shows its agent id, Details included (kiff/tafs#476): it's only in the request the
+// phone signs, beside its name. A request without a name keeps its encoding, so its digest is as before.
 func TestApprovalWordsNameTheTafNotItsAgent(t *testing.T) {
 	e := newEnv(t)
 	e.enrol()
@@ -33,7 +32,7 @@ func TestApprovalWordsNameTheTafNotItsAgent(t *testing.T) {
 		t.Fatalf("request: %d %v", st, out)
 	}
 	text := out["text"].(string)
-	if !strings.Contains(text, " for \"Overdue invoice reminders\".\n") || strings.Contains(text, "agt_reminders_5m") {
+	if !strings.Contains(text, " for this taf.\n") || strings.Contains(text, "Overdue invoice reminders") || strings.Contains(text, "agt_reminders_5m") {
 		t.Fatalf("named: %q", text)
 	}
 	if terms := mustJSONString(out["terms"]); strings.Contains(terms, "agt_reminders_5m") {
@@ -74,7 +73,8 @@ func TestTheTafsToolsAndSetupsReadsAreTwoLists(t *testing.T) {
 	}
 	text := out["text"].(string)
 	taf, setup, ok := strings.Cut(text, "Setup reads, to set this up: ")
-	if !ok || !strings.Contains(taf, "\"Refunds\" may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "Look up an operation's fields") ||
+	// The card names the taf, from tafs cloud; this line says what this taf may do, and never writes the name again.
+	if !ok || !strings.Contains(taf, english.ThisTafFirst+" may:\n• Refund a charge: moves money, only within the taf's Card") || strings.Contains(taf, "\"Refunds\" may:") || strings.Contains(taf, "Look up an operation's fields") ||
 		!strings.HasPrefix(setup, "Look up an operation's fields.") || strings.Contains(text, "The taf may:") {
 		t.Fatalf("text:\n%s", text)
 	}

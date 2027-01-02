@@ -968,24 +968,6 @@ func grantText(q Request) string { return requestText(english, q, false, "") }
 // when its app asks in no language planque speaks.
 var english = words.Approve("en")
 
-// tafWords names the taf for the owner: its name when the request gave one,
-// else "this taf", never its agent id, which no card shows
-// (kiff/tafs#476: the owner read "for the taf reminders-5mgnsmce").
-func tafWords(w words.Approval, q Request) string {
-	if words.Named(q.AgentName) != "" {
-		return w.Name(q.AgentName)
-	}
-	return w.ThisTaf
-}
-
-// tafWordsFirst is tafWords to open a sentence.
-func tafWordsFirst(w words.Approval, q Request) string {
-	if words.Named(q.AgentName) != "" {
-		return w.Name(q.AgentName)
-	}
-	return w.ThisTafFirst
-}
-
 // requestText is what the owner reads. held is for tools asked for on a
 // grant whose sign-in planque already holds: there is no second sign-in,
 // and the text names the account it acts in, when the vendor names it.
@@ -1052,7 +1034,7 @@ func connectionText(w words.Approval, q Request, held bool, account string, cata
 		return apiKeyText(w, q, held, account, catalog...)
 	}
 	if len(q.Tools) == 0 {
-		return fmt.Sprintf(w.DiscoverF, hostOf(q.Server), tafWords(w, q), hostOf(q.SignInAt)) + setupReadWords(w, q.SetupReads)
+		return fmt.Sprintf(w.DiscoverF, hostOf(q.Server), w.ThisTaf, hostOf(q.SignInAt)) + setupReadWords(w, q.SetupReads)
 	}
 	return toolLines(w, q, held, account, catalog...) + w.ConnectionVault
 }
@@ -1075,7 +1057,8 @@ func toolLines(w words.Approval, q Request, held bool, account string, catalog .
 	// The taf's own tools, under their own heading; Setup's reads follow
 	// apart, never listed as the taf's (kiff/tafs#476).
 	if slices.ContainsFunc(q.Tools, func(t ToolRequest) bool { return !t.SetupReads }) {
-		fmt.Fprintf(&b, w.MayF, tafWordsFirst(w, q))
+		// The card names the taf, from tafs cloud, which owns its name: this line says only what "this taf" may do.
+		fmt.Fprintf(&b, w.MayF, w.ThisTafFirst)
 	}
 	for _, t := range q.Tools {
 		if t.SetupReads {
@@ -1203,7 +1186,7 @@ func apiKeyText(w words.Approval, q Request, held bool, account string, catalog 
 	api := fmt.Sprintf(listedBy, hostOf(q.API.Base))
 	vault := fmt.Sprintf(w.KeyVaultF, hostOf(q.API.Base), where)
 	if len(q.Tools) == 0 {
-		return fmt.Sprintf(w.DiscoverAPIF, hostOf(q.API.Base), tafWords(w, q), api, vault)
+		return fmt.Sprintf(w.DiscoverAPIF, hostOf(q.API.Base), w.ThisTaf, api, vault)
 	}
 	var b strings.Builder
 	if !held {
