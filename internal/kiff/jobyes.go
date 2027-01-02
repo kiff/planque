@@ -27,7 +27,9 @@ type JobConnection struct {
 	// Suggested are a browser's sites, each one of App's, that the agent setting it up suggested for the job rather than
 	// its person named, for the card to say so beside each. The version its person signs names them where there are any
 	// (VersionConnecting), so what the card said is what was signed: a connection read back without them isn't this one.
-	Suggested []string `json:"suggested,omitempty"`
+	// A browser always says it, [] where its person named every site, so that KIFF tells "nobody suggested any" from
+	// "nobody said" (null, an app with a sign-in, which has no sites); in the signed version the two are the same.
+	Suggested []string `json:"suggested"`
 }
 
 // JobYes is a confirmed draft's approval, as its person signed it to KIFF. Nothing in it is believed: whoever acts on it

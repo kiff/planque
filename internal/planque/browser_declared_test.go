@@ -304,9 +304,10 @@ func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	if st, status := connect("drf_1"); st != 200 || status != jobConnected {
 		t.Fatalf("a yes with the mark: %d %s", st, status)
 	}
-	// A browser whose sites its person named states none as suggested.
-	if plain, ok := e.named(e.askShop("shop.example")); !ok || plain.Suggested != nil {
-		t.Errorf("a site the owner named is stated as suggested: %v %+v", ok, plain)
+	// A browser whose sites its person named states that, as an empty list: nobody suggested any, not "nobody said".
+	plain, ok := e.named(e.askShop("shop.example"))
+	if raw, _ := json.Marshal(plain); !ok || plain.Suggested == nil || len(plain.Suggested) != 0 || !strings.Contains(string(raw), `"suggested":[]`) {
+		t.Errorf("a browser whose sites its person named: %v %s", ok, raw)
 	}
 }
 
