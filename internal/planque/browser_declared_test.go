@@ -267,9 +267,8 @@ func TestTheJobsOneYesConnectsItsBrowser(t *testing.T) {
 }
 
 // A site the agent suggested for the job is stated as one beside the connection a job's one yes names, for the card to say
-// so, and the version its person signs names it: a yes read back with another list, an empty one among them, isn't that
-// connection, and connects nothing; read back with it, it connects; and one drafted before the mark was stated, which says
-// no list at all, connects as every yes did before it.
+// so, and the version its person signs names it: a yes read back with another list, or none, whatever dropped it, isn't that
+// connection, and connects nothing; read back with it, it connects. Where no site was suggested, no list and [] are one.
 func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	e := newBrowserEnv(t)
 	key := e.approvalKey()
@@ -290,9 +289,11 @@ func TestAJobsBrowserStatesWhichOfItsSitesWereSuggested(t *testing.T) {
 	if sameJobConnection(c, empty) || kiff.VersionConnecting("v1", []kiff.JobConnection{c}) == kiff.VersionConnecting("v1", []kiff.JobConnection{empty}) {
 		t.Fatal("the mark isn't in what's signed: a card that says no site was suggested would connect all the same")
 	}
-	// Drafted before the mark was stated: no list at all, as every yes said before, is the rest of it, as it was.
-	if !sameJobConnection(c, none) || kiff.VersionConnecting("v1", []kiff.JobConnection{none}) != kiff.VersionConnecting("v1", []kiff.JobConnection{empty}) {
-		t.Fatal("a yes drafted before the mark was stated reads as another connection")
+	// A list dropped, by whatever carried it, is no way round the mark; where no site was suggested, no list is [].
+	plainNow, plainNamed := c, c
+	plainNow.Suggested, plainNamed.Suggested = []string{}, nil
+	if sameJobConnection(c, none) || !sameJobConnection(plainNow, plainNamed) || kiff.VersionConnecting("v1", []kiff.JobConnection{none}) != kiff.VersionConnecting("v1", []kiff.JobConnection{empty}) {
+		t.Fatal("a dropped list connects a suggested site, or no list isn't [] where none was suggested")
 	}
 	connect := func(draft string) (int, string) {
 		st, out := e.do("POST", "/v1/accounts/"+tenant+"/drafts/"+draft+"/connect", nil, nil, "k_taf")

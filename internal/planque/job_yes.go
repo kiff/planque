@@ -74,13 +74,14 @@ func plainWords(s string, n int) string {
 	return strings.TrimSpace(string(r[:min(len(r), n)]))
 }
 
-// sameJobConnection says whether named, as a job's yes names it, is still now. Its suggested sites are held where it says
-// any, [] included, so a list read back unlike the one planque stated is another connection. A yes that says none at all
-// (nil) is one drafted before planque stated them, whose card could draw no mark, as every card did before: it's held to
-// the rest, and the version its person signed says no more than that either (VersionConnecting).
+// sameJobConnection says whether named, as a job's yes names it, is still now. Its suggested sites are held whole: a
+// browser with one that the yes names as none, or says nothing of, isn't the connection its person was shown, whatever
+// dropped the list, so it connects nothing. No list and [] are one (no site was suggested), as in what's signed
+// (VersionConnecting). A yes for a browser with a suggested site drafted before planque stated them, and answered after,
+// is refused so, and its person approves it again: at most a day's yeses (jobYesLasts), where a mark may have been unseen.
 func sameJobConnection(now, named kiff.JobConnection) bool {
 	return now.Grant == named.Grant && now.Digest == named.Digest && now.App == named.App && now.Account == named.Account && now.Profile == named.Profile &&
-		slices.Equal(now.Tools, named.Tools) && (named.Suggested == nil || slices.Equal(now.Suggested, named.Suggested))
+		slices.Equal(now.Tools, named.Tools) && slices.Equal(now.Suggested, named.Suggested)
 }
 
 // What came of each connection an approval names.
